@@ -44,14 +44,16 @@ diagnostics, and a top-level **ONU** LuCI menu for identity, authentication, int
   / H.248/SIP/IMS SIP voice profile captured from a carrier ONT.
 - **内网主机**：抄自运营商固件状态页的「在线主机」表——在线判定走 ARP，主机名取 DHCP 租约并配厂商
   图标（随包内置 OUI 素材），上传/下载/总流量与连接数取自 conntrack 计费（硬件卸载的流同样计数），
-  IPv6 地址按 DHCPv6 / SLAAC 分色（SLAAC 由邻居表廉价发现），同一设备两种地址并列显示；表头另有
-  活动连接数、在线用户数与上/下行总带宽（Mbps）四行统计。主机流量与主机名会写入 `/tmp` 下的历史
-  （保留 7 天，**不写 Flash**），离线的设备在历史期内仍以灰显行保留；OUI 库由 IEEE 注册表生成，
-  1.9 万条前缀 / 78 个品牌图标。表头可点击排序（状态、主机名、IPv4/IPv6、MAC、上/下行、总流量、
-  连接数）。页面没有可写配置项。
+  IPv6 地址按 DHCPv6 / SLAAC 分色（SLAAC 由邻居表廉价发现），同一设备两种地址并列显示；IPv4 地址按
+  动态租约 / 静态保留 / 手动配置三色区分（保留取自 `dhcp` 的 host 段，因为本固件的保留租约仍带普通
+  有效期）；表头另有活动连接数、在线用户数与上/下行总带宽（Mbps）四行统计。主机流量与主机名会写入
+  `/tmp` 下的历史（保留 7 天，**不写 Flash**），离线的设备在历史期内仍以灰显行保留；OUI 库由 IEEE
+  注册表生成，1.9 万条前缀 / 78 个品牌图标。表头可点击排序（状态、主机名、IPv4/IPv6、MAC、上/下行、
+  总流量、连接数）。页面没有可写配置项。
   / Online-host table ported from the carrier firmware: ARP liveness, DHCP-lease names with vendor
   icons, conntrack accounting for rates (offloaded flows included), DHCPv6/SLAAC-coloured IPv6
-  addresses discovered from the neighbour cache and the overview's four summary figures (bandwidth in
+  addresses discovered from the neighbour cache, IPv4 addresses coloured by source (dynamic lease,
+  static reservation, or set by hand), and the overview's four summary figures (bandwidth in
   Mbps). Per-host totals and names are kept in a /tmp history (7 days, never on flash) so offline
   hosts keep a greyed row, and the OUI table is generated from the IEEE registries (19.7k prefixes,
   78 brand icons). Every column is sortable from its header, and the page has no writable settings.

@@ -53,6 +53,13 @@
 	 * on a projector), which a blue/violet pair is not. */
 	--pon-ip6-dhcpv6: #1d4ed8;
 	--pon-ip6-slaac: #c2410c;
+	/* IPv4 assignment source: a DHCP lease, a reservation, an address set on the
+	 * device. Green / violet / rose, three hues far enough apart to stay apart
+	 * on a projector, and none of them the blue or the orange that already
+	 * carries the two IPv6 mechanisms. */
+	--pon-ip4-dhcp: #15803d;
+	--pon-ip4-static: #6d28d9;
+	--pon-ip4-manual: #be123c;
 }
 
 /* The theme's explicit dark mode. */
@@ -64,9 +71,15 @@ html[data-argon-mode="dark"] {
 	--pon-muted: #a1a1aa;
 	--pon-ip6-dhcpv6: #8ab4ff;
 	--pon-ip6-slaac: #ffb27a;
+	--pon-ip4-dhcp: #6ee7a0;
+	--pon-ip4-static: #c4b5fd;
+	--pon-ip4-manual: #fda4af;
 }
 
-/* "normal" follows the system; a theme that stamps no mode follows it too. */
+/* "normal" follows the system; a theme that stamps no mode follows it too.
+ * The surfaces are the same as the explicit dark mode above, so the two source
+ * palettes are the same as well - they had drifted into a dull violet pair,
+ * which now collides with the violet that marks an IPv4 static lease. */
 @media (prefers-color-scheme: dark) {
 	html[data-argon-mode="normal"],
 	html:not([data-argon-mode]) {
@@ -75,8 +88,11 @@ html[data-argon-mode="dark"] {
 		--pon-rule: #3c3c3c;
 		--pon-text: #ccc;
 		--pon-muted: #a1a1aa;
-		--pon-ip6-dhcpv6: #8fa1ff;
-		--pon-ip6-slaac: #c4a7ff;
+		--pon-ip6-dhcpv6: #8ab4ff;
+		--pon-ip6-slaac: #ffb27a;
+		--pon-ip4-dhcp: #6ee7a0;
+		--pon-ip4-static: #c4b5fd;
+		--pon-ip4-manual: #fda4af;
 	}
 }
 
@@ -384,8 +400,8 @@ html[data-argon-mode="dark"] {
 	 * address) or stole the width the counters need. */
 	table-layout: fixed;
 	/* Below this the card scrolls; the column budget in hosts.js adds up to
-	 * 63rem. The 13px body keeps the addresses inside their columns. */
-	min-width: 63rem;
+	 * 64.5rem. The 13px body keeps the addresses inside their columns. */
+	min-width: 64.5rem;
 	border-collapse: collapse;
 	font-size: 0.8125rem;
 	color: var(--pon-text);
@@ -585,11 +601,62 @@ html[data-argon-mode="dark"] {
 	color: var(--pon-ip6-slaac);
 }
 
+/*
+ * IPv4 address colour = who assigned the address: a DHCP lease, a static lease
+ * from the DHCP configuration, or an address set on the device itself. Same
+ * contract as the IPv6 pair - the legend names all three, and the left bar
+ * carries the distinction a second time without relying on hue. The base class
+ * keeps a transparent bar on the addresses that have no source, so the column
+ * does not go ragged when one host has no attribution.
+ */
+.onu-hosts__ip4 {
+	padding-left: 0.375rem;
+	border-left: 2px solid transparent;
+}
+
+.onu-hosts__ip4--dynamic {
+	color: var(--pon-ip4-dhcp);
+	border-left-color: currentColor;
+}
+
+.onu-hosts__ip4--static {
+	color: var(--pon-ip4-static);
+	border-left-color: currentColor;
+}
+
+.onu-hosts__ip4--manual {
+	color: var(--pon-ip4-manual);
+	border-left-color: currentColor;
+}
+
+/*
+ * An offline row is muted as a whole, and an address colour inside it would
+ * otherwise undo that: the IPv4 addresses already dim through .__stale, the
+ * IPv6 ones had nothing, so a sleeping host kept a fully saturated address.
+ */
+.onu-hosts > tbody > tr.onu-hosts__offline .onu-hosts__ip6 {
+	opacity: 0.55;
+}
+
 .onu-hosts__legend {
 	padding: 0 0.4375rem;
 	border-radius: 0.625rem;
 	background: var(--pon-chip);
 	font-weight: 600;
+}
+
+.onu-hosts__legend--ip4-dhcp {
+	color: var(--pon-ip4-dhcp);
+}
+
+.onu-hosts__legend--ip4-static {
+	margin-left: 0.5rem;
+	color: var(--pon-ip4-static);
+}
+
+.onu-hosts__legend--ip4-manual {
+	margin-left: 0.5rem;
+	color: var(--pon-ip4-manual);
 }
 
 .onu-hosts__legend--dhcpv6 {

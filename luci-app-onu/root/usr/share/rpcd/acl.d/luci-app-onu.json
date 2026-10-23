@@ -3,7 +3,7 @@
 		"description": "Grant access to PON configuration, board identity, calibration data, the internet service, the IPTV bridge, voice and the LAN host list with its traffic history",
 		"read": {
 			"cgi-io": [ "exec" ],
-			"uci": [ "pon", "airoha-pon-debug", "onu-internet", "onu-iptv", "onu-voice", "network" ],
+			"uci": [ "pon", "airoha-pon-debug", "onu-internet", "onu-iptv", "onu-voice", "network", "dhcp" ],
 			"ubus": {
 				"file": [ "read", "exec" ],
 				"network.device": [ "status" ],

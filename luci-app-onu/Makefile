@@ -140,7 +140,13 @@ PKG_VERSION:=0.1.0
 # direction, a different column starts ascending, missing values always sink, and
 # the choice is remembered in localStorage. Addresses sort by value (IPv4 as an
 # integer, IPv6 expanded to eight hextets) rather than by text.
-PKG_RELEASE:=36
+# 37: IPv4 addresses carry their assignment source the way IPv6 ones already do:
+# a DHCP lease (green), a static lease from the DHCP configuration (violet) or an
+# address set on the device itself (rose). The dhcp host sections are read for
+# the middle case, because this firmware reports a reserved host with an ordinary
+# lease expiry, so the lease table cannot separate it from a dynamic one; the
+# grant is read-only and the page stays unable to change a reservation.
+PKG_RELEASE:=37
 
 PKG_LICENSE:=Apache-2.0 GPL-2.0-only
 

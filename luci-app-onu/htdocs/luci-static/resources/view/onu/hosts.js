@@ -6,6 +6,7 @@
 'require network';
 'require poll';
 'require rpc';
+'require uci';
 'require ui';
 'require view';
 
@@ -33,6 +34,14 @@
  * "Total traffic" is therefore cumulative since the page was opened, not since
  * boot: the caption under the table says so rather than pretending the number
  * covers a lifetime this view never observed.
+ *
+ * Both address families say how the address got there, and both need more than
+ * one source to say it. IPv6: a DHCPv6 lease or SLAAC. IPv4: a DHCP lease, a
+ * static lease, or an address configured by hand. The lease table alone cannot
+ * separate the last two on this firmware - a reserved host still reports an
+ * ordinary expiry, so `expires` never becomes false the way LuCI's own DHCP
+ * table expects - hence the dhcp host sections are read as well, which also
+ * covers a reserved host that is currently offline.
  */
 
 var HELPER = '/usr/libexec/onu-online-hosts';
@@ -73,6 +82,35 @@ var callDHCPLeases = rpc.declare({
 });
 
 /*
+ * Addresses reserved in the DHCP configuration (a `config host` section with an
+ * `ip`). This is the only reliable mark of a static lease on this firmware:
+ * dnsmasq writes an ordinary expiry for a reserved host as well, so the lease
+ * table reports it exactly like a dynamic one - checked against a firmware that
+ * has seven reservations, one of them leased, and its expires was a normal
+ * remaining time. Reading the sections also colours a reserved host that is not
+ * on the LAN right now, which the lease table cannot do at all.
+ *
+ * The list is tiny (one entry per reservation), so a map of addresses is
+ * cheaper to consult per rendered cell than to scan per host.
+ */
+function reservedAddresses() {
+	var map = Object.create(null);
+	var sections = uci.sections('dhcp', 'host') || [];
+
+	sections.forEach(function(section) {
+		/* `ip` may be a list: dhcp-host accepts several addresses per host. */
+		L.toArray(section.ip).forEach(function(address) {
+			var bare = String(address || '').replace(/\/\d+$/, '');
+
+			if (bare)
+				map[bare] = true;
+		});
+	});
+
+	return map;
+}
+
+/*
  * The PON views follow luci-theme-argon: cards, buttons and the type scale come
  * from the theme, and only the metric grid and the status dots are ours. The
  * stylesheet is loaded once per document, so several ONU pages can share it.
@@ -93,6 +131,24 @@ function ensureStylesheet() {
 		'href': href,
 		'data-pon-stylesheet': ''
 	}));
+}
+
+/*
+ * How an address got onto its host, spelled out for the tooltip. The two IPv4
+ * cases that are not plain DHCP need a sentence rather than a word: "static" is
+ * a reservation in the DHCP configuration, "manual" is an address that appears
+ * in no DHCP table at all and was set on the device.
+ */
+function sourceTitle(source) {
+	switch (source) {
+	case 'dhcpv6': return _('Assigned by %s').format('DHCPv6');
+	case 'slaac': return _('Assigned by %s').format('SLAAC');
+	case 'dynamic': return _('Assigned by %s').format('DHCP');
+	case 'static': return _('Static lease: reserved in the DHCP configuration, so the address never changes');
+	case 'manual': return _('Configured on the device itself, not handed out by DHCP');
+	}
+
+	return null;
 }
 
 function normalizeMAC(mac) {
@@ -195,6 +251,12 @@ function addAddress(list, address) {
  * router advertisements, i.e. SLAAC - the kernel resolves it as a side effect of
  * talking to the host, so discovering it costs nothing beyond reading the cache.
  * The map is filled into state.ip6Source (address -> "dhcpv6" | "slaac").
+ *
+ * IPv4 has the same map, but only two of its three cases are decidable here:
+ * "dynamic" is a lease, and "manual" is an address ARP sees that no lease and no
+ * reservation covers. "static" is decided by the caller from the reservation
+ * list, so a reserved host keeps its colour even while it is offline; this
+ * function therefore never writes it into state.ip4Source.
  */
 function buildClients(state) {
 	var clients = Object.create(null);
@@ -258,6 +320,7 @@ function buildClients(state) {
 		if (family == 4) {
 			addAddress(entry.ipv4, lease.ipaddr);
 			entry.leases4.push(lease);
+			state.ip4Source[String(lease.ipaddr).replace(/\/\d+$/, '')] = 'dynamic';
 		}
 		else {
 			/* Field names differ between LuCI releases and between a lease taken
@@ -388,6 +451,28 @@ function buildClients(state) {
 		target.online = target.online || orphan.online;
 
 		delete clients[id];
+	});
+
+	/*
+	 * IPv4: an address with no lease behind it was set on the device by hand -
+	 * but only once this box has shown that it hands addresses out at all. On a
+	 * box that serves no DHCP (bridge mode, or the server lives upstream) every
+	 * address would otherwise be labelled "manual", which would be a guess, not
+	 * an observation. A lease or a single reservation is that evidence.
+	 */
+	var arpAddresses = Object.create(null);
+	var dhcpKnown = state.leases4.length > 0 ||
+		Object.keys(state.reserved4 || {}).length > 0;
+
+	state.arp.forEach(function(neighbour) {
+		arpAddresses[neighbour.ip] = true;
+	});
+
+	Object.keys(clients).forEach(function(id) {
+		clients[id].ipv4.forEach(function(ip) {
+			if (!state.ip4Source[ip] && dhcpKnown && arpAddresses[ip])
+				state.ip4Source[ip] = 'manual';
+		});
 	});
 
 	Object.keys(clients).forEach(function(id) {
@@ -650,13 +735,24 @@ return view.extend({
 
 		return Promise.all([
 			L.resolveDefault(callDHCPLeases(), {}),
-			L.resolveDefault(network.getHostHints(), null)
+			L.resolveDefault(network.getHostHints(), null),
+			L.resolveDefault(uci.load('dhcp'), null)
 		]).then(function(results) {
 			var leases = results[0] || {};
 
 			self.state.leases4 = Array.isArray(leases.dhcp_leases) ? leases.dhcp_leases : [];
 			self.state.leases6 = Array.isArray(leases.dhcp6_leases) ? leases.dhcp6_leases : [];
 			self.state.hints = results[1];
+
+			/* Reading the sections needs a successful load; without the ACL grant
+			 * the load rejects and the page falls back to lease-only colouring
+			 * rather than failing. */
+			try {
+				self.state.reserved4 = reservedAddresses();
+			}
+			catch (e) {
+				self.state.reserved4 = Object.create(null);
+			}
 		});
 	},
 
@@ -672,9 +768,24 @@ return view.extend({
 		}, text);
 	},
 
+	/*
+	 * What put this IPv4 address on the host. A reservation wins over a lease: a
+	 * host listed in a `config host` section may still hold an ordinary lease,
+	 * and what matters is that its address is pinned, not that dnsmasq wrote a
+	 * line for it.
+	 */
+	ipv4SourceOf: function(ip) {
+		if (this.reserved4[ip])
+			return 'static';
+
+		return this.ip4Source[ip] || null;
+	},
+
 	addressCell: function(entry, list, className, checkable) {
 		if (!list.length)
 			return '-';
+
+		var family = (className == 'onu-hosts__ip6') ? 6 : 4;
 
 		return E('div', {}, list.map(L.bind(function(ip) {
 			/* Only ARP can prove an address is still in use, and ARP is IPv4:
@@ -682,28 +793,25 @@ return view.extend({
 			 * appear in a table that cannot describe it. */
 			var stale = checkable && !this.activeAddresses[ip];
 			var classes = [ className ];
+			var source = (family == 6) ? (this.ip6Source[ip] || null) : this.ipv4SourceOf(ip);
 
 			if (stale)
 				classes.push('onu-hosts__stale');
 
-			var source = null;
+			/* One colour per mechanism. The legend under the table spells every
+			 * one of them out, so colour is a shortcut here, never the only
+			 * carrier. The IPv4 marker classes keep a transparent left bar on
+			 * the addresses that have no source, so the column stays aligned. */
+			if (family == 4)
+				classes.push('onu-hosts__ip4');
 
-			if (className == 'onu-hosts__ip6') {
-				source = this.ip6Source[ip] || null;
-
-				/* One colour per mechanism. The legend under the table spells the
-				 * two out, so colour is a shortcut here, never the only carrier. */
-				if (source == 'dhcpv6')
-					classes.push('onu-hosts__ip6--dhcpv6');
-				else if (source == 'slaac')
-					classes.push('onu-hosts__ip6--slaac');
-			}
+			if (source)
+				classes.push('onu-hosts__ip' + family + '--' + source);
 
 			return E('div', {
 				'class': classes.join(' '),
-				'title': source ? _('Assigned by %s').format(source == 'dhcpv6' ? 'DHCPv6' : 'SLAAC')
-					: (stale ? _('Expired') : null)
-			}, (className == 'onu-hosts__ip6') ? ipv6Nodes(ip) : ip);
+				'title': sourceTitle(source) || (stale ? _('Expired') : null)
+			}, (family == 6) ? ipv6Nodes(ip) : ip);
 		}, this)));
 	},
 
@@ -825,11 +933,17 @@ return view.extend({
 		/*
 		 * Fixed column widths, because automatic layout sizes the IPv6 column by
 		 * its widest hextet and then pushes the counters out of the card. These
-		 * add up to 67.25rem, which fits the theme's content area on a 1366px
+		 * add up to 64.5rem, which fits the theme's content area on a 1366px
 		 * screen; anything narrower scrolls horizontally instead of squeezing a
 		 * 39-character address into a ribbon.
+		 *
+		 * Two columns carry the measured width of their longest fixed string
+		 * rather than a round number: "10.10.10.185" is 86px at 13px with
+		 * tabular figures and the colour bar takes another 8px (6px gap + 2px
+		 * rule), and a MAC address is 121.5px. Both were a few pixels short and
+		 * rendered as an ellipsis once the row was under pressure.
 		 */
-		var widths = [ '4.25rem', '8rem', '6.25rem', '10rem', '8.5rem', '5.25rem', '5.75rem', '9.5rem', '5.5rem' ];
+		var widths = [ '4.25rem', '8rem', '7.25rem', '10rem', '9rem', '5.25rem', '5.75rem', '9.5rem', '5.5rem' ];
 
 		return E('table', { 'class': 'onu-hosts' }, [
 			E('colgroup', {}, widths.map(function(width) {
@@ -944,13 +1058,16 @@ return view.extend({
 
 	updateTable: function() {
 		var ip6Source = Object.create(null);
+		var ip4Source = Object.create(null);
 		var clients = buildClients({
 			leases4: this.state.leases4 || [],
 			leases6: this.state.leases6 || [],
 			hints: this.state.hints || null,
 			arp: this.state.arp || [],
 			neigh6: this.state.neigh6 || [],
+			reserved4: this.state.reserved4 || Object.create(null),
 			ip6Source: ip6Source,
+			ip4Source: ip4Source,
 			traffic: this.traffic || {},
 			rates: this.rates || {},
 			totals: this.totals || {}
@@ -959,6 +1076,8 @@ return view.extend({
 		var history = (this.history && this.history.hosts) || {};
 
 		this.ip6Source = ip6Source;
+		this.ip4Source = ip4Source;
+		this.reserved4 = this.state.reserved4 || Object.create(null);
 		this.clients = clients;
 
 		clients.forEach(function(entry) {
@@ -1164,6 +1283,7 @@ return view.extend({
 			arp: [],
 			neigh6: [],
 			stats: null,
+			reserved4: Object.create(null),
 			ip6Source: Object.create(null)
 		};
 
@@ -1258,6 +1378,12 @@ return view.extend({
 				]),
 				this.summary,
 				E('div', { 'class': 'onu-hosts-wrap' }, this.table),
+				E('p', { 'class': 'onu-hosts-note' }, [
+					E('span', { 'class': 'onu-hosts__legend onu-hosts__legend--ip4-dhcp' }, 'DHCP'),
+					E('span', { 'class': 'onu-hosts__legend onu-hosts__legend--ip4-static' }, _('Static lease')),
+					E('span', { 'class': 'onu-hosts__legend onu-hosts__legend--ip4-manual' }, _('Manual')),
+					_('IPv4 addresses are coloured by who assigned them: a DHCP lease, a static lease reserved in the DHCP configuration, or an address set on the device itself.')
+				]),
 				E('p', { 'class': 'onu-hosts-note' }, [
 					E('span', { 'class': 'onu-hosts__legend onu-hosts__legend--dhcpv6' }, 'DHCPv6'),
 					E('span', { 'class': 'onu-hosts__legend onu-hosts__legend--slaac' }, 'SLAAC'),
