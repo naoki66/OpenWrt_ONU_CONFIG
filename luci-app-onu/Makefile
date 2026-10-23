@@ -27,7 +27,10 @@ LUCI_TITLE:=LuCI ONU configuration
 # flow sits in a non-default conntrack zone. internet-apply sets that zone on
 # every frame crossing br-wanup; without this package the `nft -c` probe fails
 # and the bridge silently stays in the software path.
-LUCI_DEPENDS:=+luci-base +airoha-ponctl +airoha-pond \
+# ucode backs onu-online-hosts, the data source of the Intranet page. It arrives
+# with luci-base anyway; naming it keeps the helper's shebang honest if that ever
+# stops being true.
+LUCI_DEPENDS:=+luci-base +ucode +airoha-ponctl +airoha-pond \
 	+mtd +ubi-utils +nand-utils +jshn +jsonfilter \
 	+firewall4 +kmod-nft-bridge +kmod-nft-offload +kmod-nf-conntrack-bridge \
 	+omcproxy +ppp-mod-pppoe
@@ -101,7 +104,43 @@ PKG_VERSION:=0.1.0
 # dark on a light-preference machine the tiles stayed white on a dark card. The
 # --pon-* palette now keys on data-argon-mode (dark / light / normal), and the
 # media query is used only for the "normal" and non-Argon cases.
-PKG_RELEASE:=30
+# 31: the Intranet page (admin/onu/hosts, order 47) ports the online-host table
+# of the carrier firmware's status overview. Its data comes from a ucode helper
+# over ARP and conntrack accounting instead of the vendor's luci.client-rates
+# rpcd object, which this firmware does not ship; rates are differentiated in
+# the browser, and "Reserve IP" writes a dhcp host section.
+# 32: the Intranet page gains the four summary figures of the carrier overview
+# (active connections, online users, total up/down bandwidth), the vendor icons
+# that page puts in front of each hostname (the oui bundle is shipped under
+# resources/onu-oui, with its own notices), and DHCPv6/SLAAC colouring of IPv6
+# addresses. SLAAC addresses are discovered from the NDP neighbour cache, which
+# the kernel maintains anyway; the helper gained one `ip -6 neigh show` call.
+# 33: the Intranet page loses its "Static lease" column and with it every write:
+# the dhcp UCI read/write grant is withdrawn from the ACL and the page is now
+# read-only. DHCPv6/SLAAC colours move to a blue/orange pair with a colour bar
+# per address, a DUID-keyed DHCPv6 lease is folded back into its MAC row so one
+# device shows both kinds of address, and the two bandwidth tiles switch to Mbps.
+# Per-host counters scale their unit and their decimals with the magnitude, so a
+# 999.9 KiB/s reading no longer paints over the next column.
+# 34: the Intranet page gains an optional traffic history with its own settings
+# card at the bottom: /etc/config/onu-hosts carries enabled / retention (days) /
+# path, the helper grew `status` and `store` subcommands, and the page flushes
+# this session's deltas every 30 seconds. Unlike the carrier firmware, which
+# keeps its totals in /tmp for the lifetime of a boot and offers no controls, both
+# the location and the retention are configurable, and entries are pruned on
+# write.
+# 35: the Intranet page has no settings card and no UCI at all: the history path
+# (/tmp) and its 7-day retention are constants, so nothing on this page can be
+# pointed at flash. The history now also keeps the hostname and address, which
+# lets a host that left the LAN keep a greyed "offline" row - the same mechanism
+# the carrier firmware gets from its lease history. The OUI table is regenerated
+# from the IEEE MA-L/MA-M/MA-S registries by tools/build-oui.py: 8712 -> 19783
+# prefixes, 42 -> 278 vendors, and 15 more brand icons (Simple Icons, CC0).
+# 36: every column of the Intranet table sorts from its header - click toggles the
+# direction, a different column starts ascending, missing values always sink, and
+# the choice is remembered in localStorage. Addresses sort by value (IPv4 as an
+# integer, IPv6 expanded to eight hextets) rather than by text.
+PKG_RELEASE:=36
 
 PKG_LICENSE:=Apache-2.0 GPL-2.0-only
 

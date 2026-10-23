@@ -48,6 +48,11 @@
 	--pon-rule: #dee2e6;
 	--pon-text: #32325d;
 	--pon-muted: #8898aa;
+	/* IPv6 assignment source: DHCPv6 vs SLAAC. Blue against orange is the pair
+	 * that stays distinguishable for the common colour-vision deficiencies (and
+	 * on a projector), which a blue/violet pair is not. */
+	--pon-ip6-dhcpv6: #1d4ed8;
+	--pon-ip6-slaac: #c2410c;
 }
 
 /* The theme's explicit dark mode. */
@@ -57,6 +62,8 @@ html[data-argon-mode="dark"] {
 	--pon-rule: #3c3c3c;
 	--pon-text: #ccc;
 	--pon-muted: #a1a1aa;
+	--pon-ip6-dhcpv6: #8ab4ff;
+	--pon-ip6-slaac: #ffb27a;
 }
 
 /* "normal" follows the system; a theme that stamps no mode follows it too. */
@@ -68,6 +75,8 @@ html[data-argon-mode="dark"] {
 		--pon-rule: #3c3c3c;
 		--pon-text: #ccc;
 		--pon-muted: #a1a1aa;
+		--pon-ip6-dhcpv6: #8fa1ff;
+		--pon-ip6-slaac: #c4a7ff;
 	}
 }
 
@@ -352,3 +361,247 @@ html[data-argon-mode="dark"] {
 #cbi-onu-internet .cbi-value.cbi-value-disabled select {
 	cursor: not-allowed;
 }
+
+/*
+ * "Online hosts": the LAN client table ported from the status overview page.
+ * The theme styles generic tables, but this one stacks several addresses in a
+ * single cell and right-aligns four numeric columns, so it keeps its own rules.
+ * Everything is scoped to .onu-hosts so no other table in the UI is touched.
+ *
+ * Colours come from the --pon-* palette, which already follows the theme's mode
+ * (see the head of this file): the table sits inside a card, and in dark mode
+ * inheriting Argon's light text colour would make it unreadable.
+ */
+.onu-hosts-wrap {
+	margin: 0 1rem;
+	overflow-x: auto;
+}
+
+.onu-hosts {
+	width: 100%;
+	/* The view supplies a <colgroup>: with automatic layout the IPv6 column was
+	 * sized by its widest hextet, which either starved it (four lines per
+	 * address) or stole the width the counters need. */
+	table-layout: fixed;
+	/* Below this the card scrolls; the column budget in hosts.js adds up to
+	 * 63rem. The 13px body keeps the addresses inside their columns. */
+	min-width: 63rem;
+	border-collapse: collapse;
+	font-size: 0.8125rem;
+	color: var(--pon-text);
+}
+
+.onu-hosts > thead > tr > th {
+	padding: 0.5rem 0.625rem;
+	border-bottom: 1px solid var(--pon-rule);
+	font-size: 0.75rem;
+	font-weight: 600;
+	line-height: 1.3;
+	color: var(--pon-muted);
+	text-align: left;
+	/* Labels wrap instead of ellipsising: "Connection count" and
+	 * "Total traffic (↑ / ↓)" are wider than the numeric columns they head, and a
+	 * second header line costs less than truncating the name of the column. */
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.onu-hosts > tbody > tr > td {
+	padding: 0.5rem 0.625rem;
+	border-bottom: 1px solid var(--pon-rule);
+	vertical-align: middle;
+}
+
+.onu-hosts > tbody > tr:last-child > td {
+	border-bottom: 0;
+}
+
+.onu-hosts > tbody > tr:hover > td {
+	background: var(--pon-chip);
+}
+
+.onu-hosts__host {
+	font-weight: 600;
+	overflow: hidden;
+}
+
+/* Addresses and counters are figures: fixed-width digits keep the columns from
+ * breathing every time a rate changes. */
+.onu-hosts__addr {
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* The IPv6 column is the widest one and is the first to be sacrificed: a global
+ * address is 39 characters, and keeping it on one line pushes the counters out
+ * of reach on a 1366px screen. It wraps at the colons instead (the view emits a
+ * <wbr> after each one), so a break never lands inside a hextet. */
+.onu-hosts__ip6 {
+	font-size: 0.8125rem;
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: normal;
+}
+
+/*
+ * Below the phone breakpoint the address is put back on one line. Wrapping it
+ * at all was a desktop trade-off - it keeps the counters reachable at 1366px -
+ * but in a 400px card the same rule stacked an address over four lines and made
+ * every row tall. There the table scrolls horizontally anyway, so one line per
+ * address reads better than a column of hextets.
+ */
+@media (max-width: 40rem) {
+	.onu-hosts__ip6 {
+		white-space: nowrap;
+	}
+}
+
+.onu-hosts__num {
+	font-variant-numeric: tabular-nums;
+	text-align: right;
+	white-space: nowrap;
+	/* Last line of defence: the formatter already keeps readings short, but a
+	 * clipped cell must never paint over its neighbour. */
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.onu-hosts > thead > tr > th.onu-hosts__num {
+	text-align: right;
+}
+
+/* An address the host no longer answers on: still listed, visibly secondary. */
+.onu-hosts__stale {
+	opacity: 0.55;
+}
+
+/* An offline row keeps its place in the table but never competes for attention
+ * with the hosts that are actually up. */
+.onu-hosts > tbody > tr.onu-hosts__offline > td {
+	color: var(--pon-muted);
+}
+
+.onu-hosts > tbody > tr > td.onu-hosts__empty {
+	padding: 1.5rem 0.75rem;
+	text-align: center;
+	color: var(--pon-muted);
+}
+
+/* Caption under the table: it qualifies the numbers, so it stays quiet. */
+.onu-hosts-note {
+	margin: 0.75rem 1rem 1rem;
+	font-size: 0.75rem;
+	line-height: 1.5;
+	color: var(--pon-muted);
+}
+
+/*
+ * Sortable headers: the whole cell is the control, so it has to look pressable
+ * and stay keyboard-reachable. The arrow only exists on the active column, and
+ * it is the one piece of the header that is not muted - it answers "sorted by
+ * what, in which direction" at a glance.
+ */
+.onu-hosts > thead > tr > th[data-key] {
+	cursor: pointer;
+	user-select: none;
+}
+
+.onu-hosts > thead > tr > th[data-key]:hover,
+.onu-hosts > thead > tr > th.onu-hosts__sorted {
+	color: var(--pon-text);
+}
+
+.onu-hosts > thead > tr > th[data-key]:focus-visible {
+	outline: 2px solid var(--pon-ip6-dhcpv6);
+	outline-offset: -2px;
+}
+
+.onu-hosts__arrow {
+	margin-left: 0.25rem;
+	font-size: 0.625rem;
+	line-height: 1;
+	color: var(--pon-ip6-dhcpv6);
+}
+
+/* A second caption sits above the first, so only the last one owns the bottom
+ * spacing. */
+.onu-hosts-note + .onu-hosts-note {
+	margin-top: -0.5rem;
+}
+
+/*
+ * Summary strip above the host table: the same metric tiles the status page
+ * uses, held to the card's horizontal rhythm. Four figures fit one row on a
+ * desktop and wrap to two on a phone through .pon-grid's own breakpoints.
+ */
+.onu-hosts__summary {
+	margin: 0 1rem 0.75rem;
+}
+
+.onu-hosts__tile-note {
+	margin-left: 0.375rem;
+	font-size: 0.8125rem;
+	font-weight: 500;
+	color: var(--pon-muted);
+}
+
+/* Hostname cell: icon, then the name. The icon itself is sized by the bundle
+ * (20px box with its own padding and a light plate behind brand artwork, which
+ * stays legible on the dark card). */
+.onu-hosts__hostwrap {
+	display: flex;
+	align-items: center;
+	min-width: 0;
+	gap: 0.375rem;
+}
+
+/* A hostname column that grows without bound (reverse-DNS names run to 40+
+ * characters) would take the width the IPv6 column needs, so it stops at a
+ * fixed width and ellipsises; the cell carries the full name in `title`. */
+.onu-hosts__name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/*
+ * IPv6 address colour = how the address was assigned. The legend under the table
+ * names both, so the colour is a shortcut here, never the only carrier - and the
+ * left bar gives the distinction a second, colour-independent cue.
+ */
+.onu-hosts__ip6--dhcpv6,
+.onu-hosts__ip6--slaac {
+	padding-left: 0.375rem;
+	border-left: 2px solid currentColor;
+}
+
+.onu-hosts__ip6--dhcpv6 {
+	color: var(--pon-ip6-dhcpv6);
+}
+
+.onu-hosts__ip6--slaac {
+	color: var(--pon-ip6-slaac);
+}
+
+.onu-hosts__legend {
+	padding: 0 0.4375rem;
+	border-radius: 0.625rem;
+	background: var(--pon-chip);
+	font-weight: 600;
+}
+
+.onu-hosts__legend--dhcpv6 {
+	color: var(--pon-ip6-dhcpv6);
+}
+
+.onu-hosts__legend--slaac {
+	margin-left: 0.5rem;
+	color: var(--pon-ip6-slaac);
+}
+
+.onu-hosts__legend:last-of-type {
+	margin-right: 0.5rem;
+}
+

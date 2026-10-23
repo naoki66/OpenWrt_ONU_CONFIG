@@ -155,7 +155,12 @@ luci-app-onu 只补充主题没有提供的东西，全部集中在 `view/onu/on
 | **35** | **上网** | `onu/internet` | 始终显示 |
 | 40 | **IPTV** | `onu/iptv` | 始终显示 |
 | 45 | **语音配置** | `onu/voice` | 始终显示 |
+| **47** | **内网** | `onu/hosts` | 始终显示 |
 | 50 | **网络诊断** | `onu/diagnostics` | 始终显示 |
+
+> **「内网」用 47**：它按需求排在语音（45）之后、网络诊断（50）之前，取中间的 47 而不是 46，
+> 留出 46 给将来插在语音之后、内网之前的页面，同时不与 45/50 抢同一个值（`order` 相同会退化成按
+> 节点名字母序排）。
 
 > ⚠️ **「上网」插在 30 与 40 之间，所以用的是 35 而不是 40 之后的值。** 现有两边分别是 30（认证）与
 > 40（IPTV），中间还有空位；直接挤到 45/46 会把语音页顶乱。LuCI 在 `menu.d/*.json` 里按 `order`
@@ -1147,3 +1152,172 @@ CTC 的 fast-leave / leave retry。其中只有 fast-leave 能直接用（bridge
 > 手动清一次即可：
 > `rm -rf /www/luci-static/resources/view/pon /usr/share/rpcd/acl.d/luci-app-pon.json`
 > 再清索引缓存 `/etc/init.d/rpcd reload`（这一步包的 `postinst` 已经自带）。
+
+## 10. 内网页面（在线主机）
+
+`admin/onu/hosts` 把运营商固件状态页的「在线主机」表搬进 ONU 菜单，页面名 `ONU 内网`
+（`menu.d` 里是英文键 `ONU Intranet`，中文由 `po/zh_Hans/onu.po` 提供，与其余子页一致）。
+
+### 为什么不是直接复用状态页的模块
+
+运营商固件（QWRT）的状态页用 `view/status/include/40_dhcp.js` 渲染这张表，但它绑定了两个厂商私有的
+rpcd 对象——`luci.client-rates`（速率/累计/连接数）与 `luci.client-web`（客户端 Web 端口探测）。
+本仓库的目标固件（ImmortalWrt）不带这两个对象，`ubus list` 里没有，直接 `L.require` 只会在运行时报
+"object not found"，因此数据通路按「本机确实有的东西」重建：
+
+| 数据 | 来源 |
+| --- | --- |
+| 在线判定 | `/proc/net/arp`（`ATF_COM` 且 MAC 非零/单播），仅取 LAN 接口所在的设备 |
+| 主机名 | `luci-rpc getDHCPLeases` + `luci-rpc getHostHints`（只用来补名字与地址） |
+| 上传 / 下载 / 连接数 | `/proc/net/nf_conntrack` 的 `bytes=` / 条目数 |
+| 累计流量 | 页面自己对着两次采样做差分后累加 |
+
+这两件事都写进了 `root/usr/libexec/onu-online-hosts`（ucode）：一次调用输出一份 JSON
+（`lan` / `subnets` / `arp` / `hosts`），页面每 2 秒执行一次并做差分。
+
+### 关键取舍
+
+1. **计费挂在 conntrack 上，不是挂在接口上。** 本机 `nf_conntrack_acct=1`，且实测硬件卸载
+   （`[HW_OFFLOAD]`）的流计数器仍在增长——驱动会回写。所以 PPE 卸载开着也不影响这张表。
+   若换成 `nf_conntrack_acct=0` 的内核，速率列会一直是 `0.0 B/s`（不会报错）。
+2. **速率在浏览器端差分，后台无守护进程。** 页面本来就知道两次采样的墙钟间隔；放在后台就得再写一个
+   常驻进程与一个 ubus 对象。副作用是「总流量」只能从打开页面时开始累计，所以表下加了一行说明，
+   而不是把它标成「自开机以来」。
+   **成本**：一次采样在本机（1.2GHz A53）约 0.2 秒，主要花在遍历 conntrack 表上。这套 LuCI 的
+   `poll` **不会**在标签页隐藏时暂停（本构建里没有任何 `visibilitychange` 监听），所以轮询回调在
+   `document.hidden` 时直接返回，页面在后台不花钱；回到前台时若间隔超过 5 秒，只重置基线而不把
+   整段间隔算成一次速率尖峰。
+3. **`getHostHints()` 只用来补，不用来建行。** 它会把 WAN 侧邻居（网关 MAC、运营商 DNS 的反解名）
+   一并列出；用它建行会让上行网关变成一台「内网主机」。因此行只由租约、ARP、计费三处产生，
+   hints 仅对已存在的 MAC 补名字和 IPv6 地址（并丢掉 `fe80:` 链路本地地址）。
+4. **IPv6 地址不标「已过期」。** ARP 只能证明 IPv4，标 IPv6 过期等于用一个描述不了它的表下结论。
+5. **IPv6 列在 `:` 处换行。** 39 字符的地址若整体不换行，1366px 屏上会把速率列推出可视区；
+   换行点用 `<wbr>`（不是零宽空格），这样复制出来仍是合法地址。手机断点（≤40rem）下改回单行，
+   因为那里本来就要横向滚动，四行折行只会让每行变高。
+
+### 主机名图标
+
+运营商固件在主机名前放一枚设备图标：能识别厂牌就贴厂牌 logo，本地管理（随机）MAC 用手机图标，
+其余用通用电脑图标。素材来自 20.1 的 `/www/luci-static/resources/oui/`——Simple Icons 的 42 个
+厂牌 SVG、8712 条 OUI 前缀表和 `oui.js`，**整目录随包安装**到 `resources/onu-oui/`，连同它自带的
+`DISCLAIMER.md` / `LICENSE.md` / `LICENSE.macdb` / `NOTICE.*` 一并保留（商标与署名要求，不能只搬 SVG）。
+
+- 页面在 `load()` 里动态注入 `oui.js`（`L.resource('onu-oui/oui.js')`），首屏就已可用；脚本缺失或
+  损坏时主机名退回纯文本，不阻塞任何其它数据。
+- 不依赖独立的 `oui` 包，也不读 `oui` 的 UCI 段（本包不提供那套自定义 icon 覆盖）。
+- 代价：包体积 +约 300KB（图标 + 库）。
+
+**地址库扩充**（`tools/build-oui.py` 可重建）：原始素材里的前缀表只有 8712 条，只覆盖那 42 个品牌。
+现在改为从 IEEE 三份注册表（MA-L / MA-M / MA-S）生成：
+
+- 前缀 **19,783 条**（2.3×），厂商条目 278 个；
+- 命中品牌 SVG 的用品牌 logo（新增 amd / qualcomm / cisco / juniper / fortinet / seagate /
+  shelly / meizu / epson / roku / sonos / garmin / playstation / steam / arm 共 15 个图标，
+  同样来自 Simple Icons，CC0）；
+- **没有 logo 但厂商够大的仍会给出厂商名**（阈值：该组织在注册表里有 ≥10 条分配），图标退化为
+  通用电脑图标，tooltip 显示真实公司名——例如本机 `58:CD:C9` 从「Unknown vendor」变成
+  「CLOUD Network Technology Singapore」；
+- 其余匿名 OUI 直接不入库：它们渲染出来和"查不到"完全一样，留着只增加传输量。
+
+`build-oui.py` 会检查 `<slug>.svg` 是否存在才肯认领品牌，避免出现"图标 404 → 回退时把厂商名覆盖成
+Unknown vendor"的情况。
+
+### IPv6：DHCPv6 与 SLAAC 的区分
+
+两种地址来源分开取，取法都选最便宜的那条：
+
+| 来源 | 数据 | 成本 |
+| --- | --- | --- |
+| DHCPv6 | `luci-rpc getDHCPLeases` 的 `dhcp6_leases`（odhcpd 的租约已被 LuCI 归一化成 `ip6addrs`） | 0：页面本来每 10 秒取一次租约 |
+| SLAAC | `ip -6 neigh show`，取有 `lladdr` 且非 `fe80::` 的条目，按 MAC 归到主机 | 一次 popen（约 10ms） |
+
+- **不直接调 `ubus call dhcp ipv6leases`**：那是 odhcpd 的原始结构（按 device 分组、字段随版本变化），
+  而 `getDHCPLeases` 已经把它归一化过，再调一次只是多花时间——而且本机 odhcpd 只有 RA、没有 DHCPv6，
+  那个接口返回空。
+- **SLAAC 靠邻居表而不是探测**：内核本来就要给每次 IPv6 通信做地址解析，NDP 缓存里因此自然有
+  「地址 → MAC」；读它不发包、不轮询主机、不引入守护进程。代价是缓存条目要有过通信才会出现（这也是
+  「在线」的合理定义），且 `STALE` 状态仍算在线（内核只在需要时才复核）。
+- 冲突时以 DHCPv6 为准：租约里有的地址一定是 odhcpd 发的，即使邻居表也有它。
+- **同一设备两种地址并列**：IPv6-only 的 DHCPv6 租约可能不带 MAC（odhcpd 按 DUID 记），那样会与邻居表
+  里同一台设备的 MAC 行拆成两行。构建时会用「地址 → MAC」（ARP + 邻居表）把 DUID/地址键的孤儿行并回
+  MAC 行，于是一行里能同时看到蓝色 DHCPv6 与橙色 SLAAC 地址。
+- 颜色：`--pon-ip6-dhcpv6`（浅色 `#1d4ed8` 蓝 / 深色 `#8ab4ff`）、`--pon-ip6-slaac`（`#c2410c`
+  橙 / 深色 `#ffb27a`）。蓝橙是对常见色觉障碍也成立的一组对比，蓝紫不是；每条地址另有一条 2px 的
+  左侧色条，作为不依赖颜色的第二线索。表下图例仍把两个词写在色块里。
+
+### 表头四行统计
+
+活动连接数、在线用户数、上传总带宽、下载总带宽——全部由同一次轮询的数据算出，没有额外调用：
+连接数与上限来自 helper 读的 `nf_conntrack_count` / `nf_conntrack_max`，在线用户数就是 ARP 在线的
+行数，两个带宽是各主机速率之和。用与状态页相同的 `.pon-tile` 呈现，一行四块。
+
+**单位**：两个带宽瓦片按链路习惯用 **Mbps**（`字节/秒 × 8 ÷ 10⁶`，两位小数），主机行内速率仍用
+KiB/s——前者回答「这条线占了多少带宽」，后者回答「这台机器跑了多少」，小单位在后者才有分辨率。
+
+**主机行内的计数自适应**：单位按 1024 递进（B/s → KiB/s → MiB/s → GiB/s），小数位随量级收缩
+（<10 两位、<100 一位、≥100 与纯字节不带小数），最长的读数也就九个字符加单位。原来固定一位小数的
+`999.9 KiB/s` 是十个字符，在 84px 的列里会压到隔壁单元格上——列本身另有 `overflow: hidden` +
+`text-overflow: ellipsis` 兜底，完整字节数放在 `title` 里。
+
+### 表格排序
+
+九个表头整格都是按钮：点击切换升/降序，换列则从升序开始（「状态」列例外，先给在线在前）。实现要点：
+
+- 排序键与取值在 `sortValue()` 里集中定义：`state`（在线优先）、`hostname`（小写自然序）、
+  `ipv4`（转整数）、`ipv6`（**先展开成 8 组四位十六进制再比**，否则 `…:4d` 会排在 `…:1ee0` 之后）、
+  `mac`、`upload` / `download`（本次会话速率）、`total`（历史 + 本次会话）、`conns`。
+- **空值永远沉底**，与升降无关：`upload 降序` 不应该从"没有速率的主机"开始。
+- 同值时按流量、再按名称兜底，保证两秒轮询之间行序不跳动。
+- 选择存在 `localStorage['onu.hosts.sort']`，重开页面/刷新都保留；私有模式下写不进去就只用默认序。
+- `aria-sort` 与 `tabindex=0` + Enter/Space 让键盘可用；每次重排会重建表头，所以排完把焦点放回同一列，
+  否则键盘用户的光标会掉回页面顶部。
+- 排序在 `updateTable()` 里对缓存的主机列表进行，**不额外取数**。
+
+### 流量历史（可配保留时长与位置）
+
+**先看运营商固件（20.1）的做法**：它没有独立的统计守护进程，`luci.client-rates` 由编译进
+`/usr/lib/rpcd/luci.so` 的 rpcd 插件提供，累计值写在 **`/tmp/luci-client-traffic.state`**
+（先写 `.new` 再 `rename`，二进制格式，92KB 量级）；`strings` 里没有任何 TTL / 条数上限一类常量，
+插件也不读 UCI，所以：
+
+- **保留位置固定**：`/tmp` 是 tmpfs，**断电/重启即清零**；
+- **保留时长不可配**：实际等于本次开机时长（现场 10 小时 uptime，最大条目已到 2.6GB 量级，与开机时长一致）；
+- 旁边的 `/tmp/luci-client-history.json` 是租约/名称历史，由 `/usr/libexec/luci-client-history`
+  每 10 秒刷新，同样在 `/tmp`，也没有过期策略。
+
+**本仓库的做法**（无设置界面，参数固定在 `view/onu/hosts.js` 顶部三个常量）：
+
+| 项 | 值 |
+| --- | --- |
+| 位置 | `/tmp/onu-hosts-traffic.json` —— **只在内存里，不写 Flash**，与 20.1 的位置同级 |
+| 保留 | `HISTORY_RETENTION = 7` 天（写入时顺手清掉更久没出现的条目）；`/tmp` 重启本就清空 |
+| 写入者 | `/usr/libexec/onu-online-hosts store <path> <days> <json>`（页面每 30 秒调用一次） |
+| 读取者 | `/usr/libexec/onu-online-hosts status <path>`（页面打开时 + 每次写入后） |
+| 每条内容 | `up` / `down` 累计字节、`name`、`ip`、`first` / `last` 时间戳、上次发送的绝对值 `base_*` |
+
+**为什么不给设置界面**：可配的保存位置几乎只有两个选项——`/tmp`（丢电就没）与 Flash（每次 flush 写 NAND，
+对光猫这种 7×24 设备是纯磨损）。既然默认必须是不写 Flash，把「选择写坏 Flash」做成按钮没有收益；
+真要跨重启保留，改 `HISTORY_PATH` 一个常量并给该路径补 ACL 即可。
+
+几个刻意的取舍：
+
+1. **不是覆盖，是增量**：页面每次打开都是新会话，计数器从 0 开始。页面把「本次会话的绝对值」发过去，
+   helper 记住上次收到的值并只累加差值；收到的值比上次小＝页面重开过，按新会话全额累加。这样刷新页面
+   既不丢也不重复计。代价是两个标签页同时开着时会互相把对方的基线压低（少计，不多计）。
+2. **只在有流量时写**：一次 flush 里所有主机都是 0 字节就什么都不做，空闲的局域网不会产生写盘；
+   写盘本身也是 `.new` + `rename` 的原子替换，掉电不会留下半个 JSON。
+3. **写完就把会话计数清零**：否则下一次渲染会把已经落盘的字节再算一遍（显示值＝文件里的 + 本次会话）。
+4. **坏文件重写而不是追写**：解析失败时按空历史处理，下次写入直接覆盖——坏文件若保留，会每次 flush 都失败。
+5. **为什么不用 conntrack 直接累计**：conntrack 的 `bytes=` 会随条目过期归零，只有页面侧差分出来的增量
+   是单调的，能跨会话累加。
+6. **离线主机也留在表里**：这是 20.1 的做法——它把 `/tmp/luci-client-history.json` 里的历史租约并进
+   在线表并打上 `_historical`，ARP 里查不到的自然是红点「离线」、地址灰显。本页同理：历史里存在、
+   当前 LAN 上不存在的 MAC 补一行 `online: false`，地址取历史里的 `ip`（不在 ARP → 自动灰显），
+   总流量照旧显示。区别是 20.1 的历史只记「见过的主机与地址」（无流量），我们的历史还带流量。
+
+### ACL
+
+`acl.d/luci-app-onu.json` 新增：读 `dhcp` UCI、`luci-rpc` 的 `getDHCPLeases` / `getHostHints`、
+`/usr/libexec/onu-online-hosts` 的 exec。**不需要写权限**：页面只读，原先的「保留 IP」（写
+`/etc/config/dhcp` 的 `host` 段）已按需求删除，`dhcp` 的 UCI 读写权限也一并从 ACL 收回。菜单不设
+`depends`，所以入口始终可见。

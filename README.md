@@ -1,10 +1,10 @@
 # OpenWrt ONU 用户态配置栈
 
 面向 Airoha PON SoC（EN75xx 系列）的 OpenWrt 用户态软件包：OMCI/OAM 协议代理、线路控制、抓包诊断，
-以及整合 PON 状态、板级身份、认证、上网、IPTV、语音与诊断的顶级 **ONU** LuCI 菜单。
+以及整合 PON 状态、板级身份、认证、上网、IPTV、语音、内网主机与诊断的顶级 **ONU** LuCI 菜单。
 
 An OpenWrt userspace stack for Airoha PON SoCs (EN75xx): an OMCI/OAM agent, line control,
-diagnostics, and a top-level **ONU** LuCI menu for identity, authentication, internet, IPTV and VoIP.
+diagnostics, and a top-level **ONU** LuCI menu for identity, authentication, internet, IPTV, VoIP and LAN hosts.
 
 > Fork 自 [pbs05/openwrt-pon-userspace](https://github.com/pbs05/openwrt-pon-userspace)，之后做了大量
 > 重构与扩展（分叉点 `cce9d75`）。
@@ -23,7 +23,7 @@ diagnostics, and a top-level **ONU** LuCI menu for identity, authentication, int
 | `airoha-pond` | 0.3.0 | OMCI（GPON/XG/XGS-PON）与 OAM（EPON/10G-EPON）协议代理 / OMCI and OAM agent |
 | `airoha-ponctl` | 0.2.0 | 线路模式、身份、状态与数据通路配置 / Line control |
 | `airoha-pon-debug` | 0.1.0 | 状态、日志与抓包诊断 / Diagnostics and capture |
-| `luci-app-onu` | 0.1.0 | ONU 菜单：状态、硬件身份、认证、上网、IPTV、语音、诊断 / LuCI ONU menu |
+| `luci-app-onu` | 0.1.0 | ONU 菜单：状态、硬件身份、认证、上网、IPTV、语音、内网主机、诊断 / LuCI ONU menu |
 | `luci-app-pon-status` | 0.1.0 | 状态概览页 PON 卡片：光模块指标、端口速率、连接卸载数 / PON card on the status overview page |
 
 ## 主要特性 / Highlights
@@ -31,8 +31,8 @@ diagnostics, and a top-level **ONU** LuCI menu for identity, authentication, int
 - **认证二选一**：LOID 与 Password（Registration-ID）显式区分；仅在确有 LOID 时上报 CTC LOID ME，
   修复 password-only 线路 O5 反复掉线。
   / Explicit LOID vs Password auth; the CTC LOID ME is advertised only when a LOID exists.
-- **顶级 ONU 菜单**（`admin/onu`）七个子页，不依赖 UCI/rpcd 状态始终可见，完整简体中文翻译。
-  / A top-level ONU node with seven pages, always registered, fully localized into Simplified Chinese.
+- **顶级 ONU 菜单**（`admin/onu`）八个子页，不依赖 UCI/rpcd 状态始终可见，完整简体中文翻译。
+  / A top-level ONU node with eight pages, always registered, fully localized into Simplified Chinese.
 - **硬件身份**：Flash 身份字段（SN/MAC）就地改写，与板级身份镜像整份备份/写入同一入口。
   / In-place Flash identity editing plus full-image backup/restore.
 - **上网**：桥接 / DHCP / PPPoE 三种上联与业务 VLAN；nftables EtherType 过滤、stock WAN 可逆停泊、
@@ -42,6 +42,19 @@ diagnostics, and a top-level **ONU** LuCI menu for identity, authentication, int
   / Port bridge or per-VLAN trunk, IGMP/MLD proxy and multicast-to-unicast relay.
 - **语音**：H.248 / SIP / IMS SIP、FXS 参数、数图与 Codec，参数模型来自运营商光猫实机抓包。
   / H.248/SIP/IMS SIP voice profile captured from a carrier ONT.
+- **内网主机**：抄自运营商固件状态页的「在线主机」表——在线判定走 ARP，主机名取 DHCP 租约并配厂商
+  图标（随包内置 OUI 素材），上传/下载/总流量与连接数取自 conntrack 计费（硬件卸载的流同样计数），
+  IPv6 地址按 DHCPv6 / SLAAC 分色（SLAAC 由邻居表廉价发现），同一设备两种地址并列显示；表头另有
+  活动连接数、在线用户数与上/下行总带宽（Mbps）四行统计。主机流量与主机名会写入 `/tmp` 下的历史
+  （保留 7 天，**不写 Flash**），离线的设备在历史期内仍以灰显行保留；OUI 库由 IEEE 注册表生成，
+  1.9 万条前缀 / 78 个品牌图标。表头可点击排序（状态、主机名、IPv4/IPv6、MAC、上/下行、总流量、
+  连接数）。页面没有可写配置项。
+  / Online-host table ported from the carrier firmware: ARP liveness, DHCP-lease names with vendor
+  icons, conntrack accounting for rates (offloaded flows included), DHCPv6/SLAAC-coloured IPv6
+  addresses discovered from the neighbour cache and the overview's four summary figures (bandwidth in
+  Mbps). Per-host totals and names are kept in a /tmp history (7 days, never on flash) so offline
+  hosts keep a greyed row, and the OUI table is generated from the IEEE registries (19.7k prefixes,
+  78 brand icons). Every column is sortable from its header, and the page has no writable settings.
 
 界面设计决策见 [luci-app-onu/DESIGN.md](luci-app-onu/DESIGN.md)，板级身份布局见 [IDENTITY.md](IDENTITY.md)，
 代理配置与 CLI 见 [airoha-pon-daemons/README.md](airoha-pon-daemons/README.md)。
