@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: luci-app-onu\n"
-"PO-Revision-Date: 2026-10-13 22:57+0800\n"
+"PO-Revision-Date: 2026-10-24 03:42+0800\n"
 "Last-Translator: Ziyou Xu <xuziyougm@gmail.com>\n"
 "Language: zh_Hans\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -31,9 +31,6 @@ msgstr "请按运营商的要求选择线路模式。"
 msgid "Enable"
 msgstr "启用"
 
-msgid "Grant access to PON configuration, board identity, calibration data, the internet service, the IPTV bridge and voice"
-msgstr "允许访问 PON 配置、校准分区、校准数据、上网业务、IPTV 网桥与语音"
-
 msgid "IGMP upstream VLAN"
 msgstr "IGMP 上行 VLAN"
 
@@ -46,26 +43,17 @@ msgstr "语音"
 msgid "IPTV LAN port"
 msgstr "IPTV LAN 口"
 
-msgid "IPTV bridge"
-msgstr "IPTV 网桥"
-
 msgid "Leave the multicast VLAN empty when both services use the same VLAN."
 msgstr "两种业务共用同一 VLAN 时，请将组播 VLAN 留空。"
 
 msgid "Multicast VLAN"
 msgstr "组播 VLAN"
 
-msgid "Network device carrying the operator VLANs, normally pon0."
-msgstr "承载运营商 VLAN 的网络设备，通常为 pon0。"
-
 msgid "Optional. In separate multicast VLAN mode, IPv4 multicast flows downstream and IGMP is allowed upstream."
 msgstr "可选。使用独立组播 VLAN 时，IPv4 组播向机顶盒下行，并允许 IGMP 请求上行。"
 
 msgid "Optional. Leave empty to use the multicast VLAN, or the service VLAN when no separate multicast VLAN is configured."
 msgstr "可选。留空时使用组播 VLAN；未设置独立组播 VLAN 时使用业务 VLAN。"
-
-msgid "PON interfaces"
-msgstr "PON 接口"
 
 msgid "PON line stopped"
 msgstr "PON 线路已停止"
@@ -103,14 +91,8 @@ msgstr "调试模式会在内存中持续保留最近的 PON、OMCI 和 OAM 原�
 msgid "Diagnostic operations"
 msgstr "诊断操作"
 
-msgid "Diagnostics"
-msgstr "诊断"
-
 msgid "Download diagnostic package"
 msgstr "下载诊断包"
-
-msgid "Debug data is kept in RAM and limited to 20 MB. Applying the setting starts or stops collection."
-msgstr "调试数据保存在内存中，最多占用 20 MB；应用设置后开始或停止收集。"
 
 msgid "Enabling starts packet capture before a full PON restart. Disabling stops capture."
 msgstr "开启时先启动抓包，再完整重启 PON；关闭时停止抓包。"
@@ -154,9 +136,6 @@ msgstr "无法生成诊断包：%s"
 msgid "Unable to restart PON: %s"
 msgstr "无法重启 PON：%s"
 
-msgid "Board serial number"
-msgstr "板载序列号"
-
 msgid "Board identity operation failed."
 msgstr "校准分区操作失败。"
 
@@ -166,32 +145,14 @@ msgstr "校准分区已写入，重启后使用新值。"
 msgid "Board identity write failed: %s"
 msgstr "校准分区写入失败：%s"
 
-msgid "No board identity field was changed."
-msgstr "没有修改任何校准分区字段。"
-
 msgid "Uplink device"
 msgstr "上联设备"
 
 msgid "Use a Linux network device name containing at most 15 characters."
 msgstr "请输入不超过 15 个字符的 Linux 网络设备名称。"
 
-msgid "Write board identity"
-msgstr "写入校准分区"
-
-msgid "Storage target: %s"
-msgstr "存储目标：%s"
-
 msgid "Enter a MAC address such as 00:11:22:33:44:55."
 msgstr "请输入 MAC 地址，例如 00:11:22:33:44:55。"
-
-msgid "Registration changes take effect on the next PON activation or interface restart."
-msgstr "注册参数在下次 PON 激活或接口重启时生效。"
-
-msgid "Authentication configuration"
-msgstr "认证配置"
-
-msgid "Data path error"
-msgstr "数据通路错误"
 
 msgid "Data path state"
 msgstr "数据通路状态"
@@ -217,15 +178,6 @@ msgstr "应用映射失败"
 msgid "Failed to clear mapping"
 msgstr "清除映射失败"
 
-msgid "GEM Interworking TP entries"
-msgstr "GEM Interworking TP 条目"
-
-msgid "GEM Port Network CTP entries"
-msgstr "GEM Port Network CTP 条目"
-
-msgid "Grant access to PON identity configuration"
-msgstr "允许访问 PON 身份配置"
-
 msgid "Hardware version"
 msgstr "硬件版本"
 
@@ -237,9 +189,6 @@ msgstr "PON 板级数据"
 
 msgid "Board identity file"
 msgstr "校准分区文件"
-
-msgid "The identity fields burned into the flash image of a storage target, patched in place one field at a time. They take effect after a reboot; the image as a whole is handled by PON board data below."
-msgstr "出厂校准分区中的身份字段，修改重启后生效；整份镜像见下方「PON 板级数据」。"
 
 msgid "The board data image is the whole storage target: identity fields and calibration data included. A backup downloads it, an upload replaces it; the previous image is kept under /tmp and both take effect after a reboot."
 msgstr "DSD镜像就是整个出厂校准分区，身份字段与校准数据都在里面。重启后生效。"
@@ -255,9 +204,6 @@ msgstr "本设备没有声明可写的身份字段。"
 
 msgid "No storage target is available: /etc/board.json declares no pon_data target, so there is no image to back up or write."
 msgstr "没有可用的存储目标：/etc/board.json 没有声明 pon_data 目标，因此没有可备份或写入的镜像。"
-
-msgid "Uploads a complete image of the storage target and replaces it, identity fields and calibration data included. The previous image is kept as /tmp/pon-board-data.*.bin."
-msgstr "上传的完整镜像并整体替换，身份字段与校准数据一并覆盖。原镜像另存为 /tmp/pon-board-data.*.bin。"
 
 msgid "Upload and write"
 msgstr "上传并写入"
@@ -286,9 +232,6 @@ msgstr "已从 %s 备份校准分区文件。"
 msgid "Backing up the board identity file failed: %s"
 msgstr "备份校准分区文件失败：%s"
 
-msgid "Downloads the complete image of the storage target as a backup, or replaces it with an uploaded one;  and take effect after a reboot."
-msgstr "下载存完整镜像作为备份，或用上传的镜像整体替换,重启后生效。"
-
 msgid "Writing replaces the whole image of %s, identity fields and calibration data included. Continue?"
 msgstr "写入将整体替换 %s 的镜像，身份字段与校准数据一并覆盖。是否继续？"
 
@@ -316,17 +259,11 @@ msgstr "该 LOID 已被其他 ONU 认证"
 msgid "Reserved authentication status"
 msgstr "保留的认证状态"
 
-msgid "LOID configured"
-msgstr "已配置 LOID"
-
 msgid "LOID password"
 msgstr "LOID 密码"
 
 msgid "Line mode"
 msgstr "线路模式"
-
-msgid "Driver default"
-msgstr "驱动默认值"
 
 msgid "GPON 2.5G/1.25G"
 msgstr "GPON 2.5G/1.25G"
@@ -431,17 +368,8 @@ msgstr "OMCI VLAN ID"
 msgid "Any VLAN (transparent)"
 msgstr "任意 VLAN（透明传输）"
 
-msgid "OMCI VLAN rules"
-msgstr "OMCI VLAN 规则数"
-
 msgid "OMCI channel online"
 msgstr "OMCI 通道在线"
-
-msgid "OMCI instance: %s (%s)"
-msgstr "OMCI 实例：%s（%s）"
-
-msgid "OMCI interface"
-msgstr "OMCI 接口"
 
 msgid "OMCI parse errors"
 msgstr "OMCI 解析错误"
@@ -494,9 +422,6 @@ msgstr "光模块"
 msgid "Not configured"
 msgstr "未配置"
 
-msgid "Interface %s"
-msgstr "接口 %s"
-
 msgid "OMCI"
 msgstr "OMCI"
 
@@ -515,9 +440,6 @@ msgstr "只能使用可打印 ASCII 字符。"
 msgid "Operator ID"
 msgstr "运营商 ID"
 
-msgid "Operator-specific result"
-msgstr "运营商自定义结果"
-
 msgid "Optional; sent as all zeros when empty."
 msgstr "可选；留空时按全零上报。"
 
@@ -527,68 +449,11 @@ msgstr "已检测到光信号"
 msgid "PHY ready"
 msgstr "PHY 就绪"
 
-msgid "PON interface"
-msgstr "PON 接口"
-
-msgid "PON line: %s (%s)"
-msgstr "PON 线路：%s（%s）"
-
 msgid "PON Mode"
 msgstr "PON 模式"
 
-msgid "PON status"
-msgstr "ONU PON 状态"
-
 msgid "Live PON line status, optical readings and registration details reported by the ONU."
 msgstr "实时显示 ONU 上报的 PON 线路状态、光学读数和注册详情。"
-
-msgid "QDMA TX packets submitted"
-msgstr "QDMA 已提交发送报文"
-
-msgid "QDMA TX packets completed"
-msgstr "QDMA 已完成发送报文"
-
-msgid "QDMA TX packets dropped"
-msgstr "QDMA 发送丢包"
-
-msgid "QDMA TX mapping misses"
-msgstr "QDMA 发送映射缺失"
-
-msgid "QDMA RX packets delivered"
-msgstr "QDMA 已交付接收报文"
-
-msgid "QDMA RX descriptors dropped"
-msgstr "QDMA 接收描述符丢弃"
-
-msgid "Applied data path entries"
-msgstr "已应用数据路径条目"
-
-msgid "Applied data paths"
-msgstr "已应用数据路径"
-
-msgid "PON data path diagnostics"
-msgstr "PON 数据路径诊断"
-
-msgid "Current registration lifetime"
-msgstr "当前注册持续时间"
-
-msgid "Previous registration lifetime"
-msgstr "上次注册持续时间"
-
-msgid "Last Register status"
-msgstr "最近 Register 状态"
-
-msgid "Last MAC error LLID status"
-msgstr "最近 MAC 异常时 LLID 状态"
-
-msgid "Last MAC error sync time"
-msgstr "最近 MAC 异常时同步时间"
-
-msgid "Last MAC error TX timing"
-msgstr "最近 MAC 异常时发送时序"
-
-msgid "Last MAC error TX MPCP counters"
-msgstr "最近 MAC 异常时发送 MPCP 计数"
 
 msgid "Received OMCI messages"
 msgstr "OMCI 接收报文"
@@ -625,12 +490,6 @@ msgstr "密码认证"
 msgid "Leave empty for pure LOID authentication; set it only when the OLT asks for a password next to the LOID."
 msgstr "留空即为纯 LOID 认证；仅在 OLT 要求除 LOID 外另提供密码时填写。"
 
-msgid "Board serial number (SN)"
-msgstr "板级序列号（SN）"
-
-msgid "Read from the board identity image. Edit it under Board identity below."
-msgstr "从校准分区镜像读取。可在此页下方「板载身份」中修改。"
-
 msgid "Overrides the serial number burned into the board identity. Leave empty to register under the burned value."
 msgstr "覆盖烧录在校准分区中的序列号。留空则按烧录值注册。"
 
@@ -639,9 +498,6 @@ msgstr "存储目标"
 
 msgid "The board image carries the identity fields and the calibration data together; there is no calibration-only target."
 msgstr "板级镜像同时承载身份字段与校准数据，不存在只含校准数据的目标。"
-
-msgid "Rejected"
-msgstr "认证失败"
 
 msgid "Serial number (SN)"
 msgstr "序列号（SN）"
@@ -652,44 +508,20 @@ msgstr "软件版本"
 msgid "Service ready"
 msgstr "业务已就绪"
 
-msgid "Status"
-msgstr "状态"
-
-msgid "T-CONT entries"
-msgstr "T-CONT 条目"
-
 msgid "The value must contain between %d and %d bytes."
 msgstr "该值必须为 %d 到 %d 字节。"
 
 msgid "The value must contain exactly %d bytes."
 msgstr "该值必须恰好为 %d 字节。"
 
-msgid "Transmitted OMCI messages"
-msgstr "OMCI 发送报文"
-
 msgid "Unable to read OMCI status"
 msgstr "无法读取 OMCI 状态"
-
-msgid "Unable to read PON status"
-msgstr "无法读取 PON 状态"
 
 msgid "Upstream PLOAMu transmitted"
 msgstr "MAC 发送 PLOAMu"
 
-msgid "Automatic ACK PLOAMu transmitted"
-msgstr "其中自动 ACK PLOAMu"
-
-msgid "Downstream XGTC frames"
-msgstr "MAC 接收 XGTC 帧"
-
-msgid "Downstream XGEM frames"
-msgstr "MAC 接收 XGEM 帧"
-
 msgid "Upstream bursts transmitted"
 msgstr "MAC 发送上行突发"
-
-msgid "Upstream XGEM frames"
-msgstr "MAC 发送 XGEM 帧"
 
 msgid "Upstream burst transmitter ready"
 msgstr "上行突发发送已就绪"
@@ -718,12 +550,6 @@ msgstr "等待 PLOAM 分配 Alloc-ID"
 msgid "PLOAM did not assign the Alloc-IDs in time"
 msgstr "PLOAM 超时未分配 Alloc-ID"
 
-msgid "XG-PON configuration"
-msgstr "XG-PON 配置"
-
-msgid "PON line"
-msgstr "PON 线路"
-
 msgid "XGTC state"
 msgstr "XGTC 状态"
 
@@ -731,20 +557,11 @@ msgctxt "PON status boolean"
 msgid "Yes"
 msgstr "是"
 
-msgid "EPON line: %s (%s)"
-msgstr "EPON 线路：%s（%s）"
-
 msgid "PCS synchronized"
 msgstr "PCS 已同步"
 
 msgid "MPCP state"
 msgstr "MPCP 状态"
-
-msgid "LLID"
-msgstr "LLID"
-
-msgid "LLID data path configured"
-msgstr "LLID 数据通路已配置"
 
 msgid "Discovery Gates received"
 msgstr "收到 Discovery Gate"
@@ -758,35 +575,14 @@ msgstr "收到 Register 报文"
 msgid "Register ACKs transmitted"
 msgstr "发送 Register ACK"
 
-msgid "Re-register messages"
-msgstr "Re-register 报文"
-
-msgid "Deregister messages"
-msgstr "Deregister 报文"
-
 msgid "Register NACKs"
 msgstr "Register NACK"
-
-msgid "NACK silent time remaining"
-msgstr "NACK 静默剩余时间"
 
 msgid "MPCP timeouts"
 msgstr "MPCP 超时"
 
-msgid "Received MPCP frames"
-msgstr "接收 MPCP 帧"
-
-msgid "Transmitted MPCP frames"
-msgstr "发送 MPCP 帧"
-
-msgid "Received OAM frames"
-msgstr "接收 OAM 帧"
-
 msgid "MAC error conditions"
 msgstr "MAC 错误条件"
-
-msgid "Last MAC error"
-msgstr "最近一次 MAC 错误"
 
 msgid "Waiting for CTC discovery"
 msgstr "等待 CTC 发现"
@@ -812,9 +608,6 @@ msgstr "N:1 聚合"
 msgid "Trunk"
 msgstr "Trunk"
 
-msgid "Not requested"
-msgstr "OLT 未请求"
-
 msgid "Pending"
 msgstr "等待结果"
 
@@ -823,12 +616,6 @@ msgstr "无法读取 OAM 状态"
 
 msgid "Invalid OAM status response"
 msgstr "OAM 状态响应格式无效"
-
-msgid "OAM instance: %s (%s)"
-msgstr "OAM 实例：%s（%s）"
-
-msgid "OAM channel online"
-msgstr "OAM 通道在线"
 
 msgid "OAM profile"
 msgstr "OAM 协议"
@@ -842,23 +629,8 @@ msgstr "CTC 版本"
 msgid "Received OAM messages"
 msgstr "OAM 接收报文"
 
-msgid "Transmitted OAM messages"
-msgstr "OAM 发送报文"
-
 msgid "OAM parse errors"
 msgstr "OAM 解析错误"
-
-msgid "Information messages"
-msgstr "Information 报文"
-
-msgid "CTC GET requests"
-msgstr "CTC GET 请求"
-
-msgid "CTC SET requests"
-msgstr "CTC SET 请求"
-
-msgid "CTC unsupported requests"
-msgstr "未实现的 CTC 请求"
 
 msgid "CTC VLAN mode"
 msgstr "CTC VLAN 模式"
@@ -868,12 +640,6 @@ msgstr "CTC VLAN ID"
 
 msgid "EPON OAM settings"
 msgstr "EPON OAM 设置"
-
-msgid "EPON configuration"
-msgstr "EPON 配置"
-
-msgid "OAM interface"
-msgstr "OAM 接口"
 
 msgid "IEEE 802.3ah + CTC"
 msgstr "IEEE 802.3ah + CTC"
@@ -899,15 +665,6 @@ msgstr "请输入 16 位十六进制。"
 msgid "Ethernet port count"
 msgstr "以太网口数量"
 
-msgid "Hardware ID"
-msgstr "硬件身份"
-
-msgid "Hardware"
-msgstr "硬件"
-
-msgid "ONU "
-msgstr "ONU硬件身份"
-
 msgid "Board MAC address"
 msgstr "板载 MAC 地址"
 
@@ -920,9 +677,6 @@ msgstr "设备序列号"
 msgid "PON MAC address"
 msgstr "PON MAC 地址"
 
-msgid "LAN base MAC address"
-msgstr "LAN0 MAC 地址"
-
 msgid "Current line mode"
 msgstr "当前线路模式"
 
@@ -934,12 +688,6 @@ msgstr "配置状态"
 
 msgid "Not active"
 msgstr "未运行"
-
-msgid "Not available"
-msgstr "无数据"
-
-msgid "Not set"
-msgstr "未设置"
 
 msgid "No storage target is available."
 msgstr "没有可用的存储目标。"
@@ -995,12 +743,6 @@ msgstr "已同步"
 msgid "Re-synchronizing"
 msgstr "正在重新同步"
 
-msgid "Completed"
-msgstr "已完成"
-
-msgid "Waiting for Information PDU"
-msgstr "等待 Information PDU"
-
 msgid "OLT did not request authentication"
 msgstr "OLT 未请求认证"
 
@@ -1013,20 +755,11 @@ msgstr "尚未下发"
 msgid "Read failed"
 msgstr "读取失败"
 
-msgid "Read failed."
-msgstr "读取失败。"
-
 msgid "Line mode and registration identity take effect after the PON interface restarts."
 msgstr "线路模式和注册身份在 PON 接口重启后生效。"
 
 msgid "Last start error"
 msgstr "最近启动错误"
-
-msgid "PMA calibration stage"
-msgstr "PMA 校准阶段"
-
-msgid "PMA calibration error"
-msgstr "PMA 校准错误"
 
 msgid "Receiver activation count"
 msgstr "接收启动次数"
@@ -1058,36 +791,6 @@ msgstr "下行 GEM 帧"
 msgid "Upstream GEM frames"
 msgstr "上行 GEM 帧"
 
-msgid "Register Requests transmitted by MAC"
-msgstr "MAC 发送 Register Request"
-
-msgid "Register ACKs transmitted by MAC"
-msgstr "MAC 发送 Register ACK"
-
-msgid "OAM frames transmitted by MAC"
-msgstr "MAC 发送 OAM 帧"
-
-msgid "MPCP frames received by MAC"
-msgstr "MAC 接收 MPCP 帧"
-
-msgid "OAM frames received by MAC"
-msgstr "MAC 接收 OAM 帧"
-
-msgid "Last MAC error bitmap"
-msgstr "最近 MAC 错误位图"
-
-msgid "Calibration A0 valid"
-msgstr "A0 校准有效"
-
-msgid "Calibration A2 valid"
-msgstr "A2 校准有效"
-
-msgid "TX_DISABLE asserted"
-msgstr "TX_DISABLE 已拉高"
-
-msgid "Frontend burst TX"
-msgstr "光前端突发发送"
-
 msgid "LLID0"
 msgstr "LLID0"
 
@@ -1097,23 +800,11 @@ msgstr "LLID0 数据通路已配置"
 msgid "GTC state"
 msgstr "GTC 状态"
 
-msgid "OMCI: %s (%s)"
-msgstr "OMCI：%s（%s）"
-
-msgid "OMCI counters"
-msgstr "OMCI 计数"
-
 msgid "LOID configured locally"
 msgstr "本机已配置 LOID"
 
-msgid "EPON OAM: %s (%s)"
-msgstr "EPON OAM：%s（%s）"
-
 msgid "LLID OAM channel online"
 msgstr "LLID OAM 通道在线"
-
-msgid "IEEE OAM discovery"
-msgstr "IEEE OAM 发现"
 
 msgid "IEEE OAM discovery completed"
 msgstr "IEEE OAM 发现已完成"
@@ -1123,9 +814,6 @@ msgstr "配置的 OAM 协议"
 
 msgid "IEEE 802.3ah"
 msgstr "IEEE 802.3ah"
-
-msgid "EPON OAM counters"
-msgstr "EPON OAM 计数"
 
 msgid "Multicast downstream VLAN IDs"
 msgstr "组播下行 VLAN ID"
@@ -1214,9 +902,6 @@ msgstr "光前端发射门已启用"
 msgid "Compatibility"
 msgstr "兼容性"
 
-msgid "Line mode, registration and authentication settings for the PON interfaces. Calibration data is written on the hardware identity page."
-msgstr "PON 接口的线路模式、注册与认证设置。校准数据在「硬件身份」页面写入。"
-
 msgid "OMCC version"
 msgstr "OMCC 版本"
 
@@ -1226,26 +911,11 @@ msgstr "0x86: 华为OLT兼容老旧/第三方ONU首选 | 0xA0: 早期GPON标准�
 msgid "Disable enhanced security (Class 332)"
 msgstr "禁用增强安全（Class 332）"
 
-msgid "IPv4"
-msgstr "IPv4"
-
-msgid "IPv6"
-msgstr "IPv6"
-
-msgid "How IGMP and the IPv4 multicast traffic of the IPTV service are handled."
-msgstr "IPTV 业务中 IGMP 与 IPv4 组播流量的处理方式。"
-
-msgid "How MLD and the IPv6 multicast traffic of the IPTV service are handled."
-msgstr "IPTV 业务中 MLD 与 IPv6 组播流量的处理方式。"
-
 msgid "IPv4 / IPv6 multicast"
 msgstr "IPv4 / IPv6 组播"
 
 msgid "IGMP handles the IPv4 side, MLD the IPv6 side; both act on the bridge configured above."
 msgstr "IGMP 负责 IPv4 侧、MLD 负责 IPv6 侧；两者都作用于上方配置的网桥。"
-
-msgid "Enable IGMP snooping"
-msgstr "启用 IGMP snooping"
 
 msgid "The bridge learns which port joined a group and stops flooding multicast to the remaining ports."
 msgstr "网桥记录哪个端口加入了组播组，不再把组播泛洪到其余端口。"
@@ -1601,24 +1271,6 @@ msgstr "拨号模板"
 msgid "Dialled number patterns separated by a vertical bar. Leave empty to let the softswitch decide."
 msgstr "以竖线分隔的拨号模板。留空则由软交换决定。"
 
-msgid "FXS device"
-msgstr "FXS 设备"
-
-msgid "The only FXS port of the board. It is fixed by the hardware and cannot be changed."
-msgstr "本机唯一的 FXS 端口，由硬件固定，不可更改。"
-
-msgid "PCM channel"
-msgstr "PCM 通道"
-
-msgid "PCM channel the FXS port is wired to."
-msgstr "该 FXS 端口所连接的 PCM 通道。"
-
-msgid "Termination ID"
-msgstr "终端 ID"
-
-msgid "Termination reported to the softswitch for the FXS port."
-msgstr "该 FXS 端口上报给软交换的终端标识。"
-
 msgid "User name the FXS port authenticates with."
 msgstr "该 FXS 端口用于鉴权的用户名。"
 
@@ -1664,21 +1316,6 @@ msgstr "数值越小越优先。"
 msgid "PON"
 msgstr "PON"
 
-msgid "Use an IPv4 address with a prefix length, for example 10.190.0.2/24."
-msgstr "请填写带前缀长度的 IPv4 地址，例如 10.190.0.2/24。"
-
-msgid "The IPTV VLANs are carried by the PON uplink and handed over to a set-top box, to a downstream router or to a multicast-to-unicast relay."
-msgstr "IPTV VLAN 由 PON 上行承载，并透传给机顶盒、下挂路由器，或交给组播转单播中继。"
-
-msgid "The service VLAN and multicast VLAN of the operator IPTV service."
-msgstr "运营商 IPTV 一般需要配置业务 VLAN 和组播 VLAN。"
-
-msgid "Multicast to unicast"
-msgstr "组播转单播"
-
-msgid "Optional. Relay the multicast streams as HTTP unicast with rtp2httpd so any device on the network can play them."
-msgstr "可选。用第三方软件把组播流转成 HTTP 单播，网络里的任意设备都能直接播放。"
-
 msgid "In set-top box mode the selected LAN port stays out of br-lan for as long as the bridge is enabled."
 msgstr "机顶盒模式下，只要网桥处于启用状态，所选 LAN 口就保持在 br-lan 之外。"
 
@@ -1708,36 +1345,6 @@ msgstr "每个 VLAN 生成一对 8021q 子接口和一个独立网桥。留空�
 
 msgid "The ONU joins the groups on behalf of the set-top box instead of bridging the reports. Set-top box mode only: a proxy has to terminate the VLAN, which single cable mode does not do."
 msgstr "由 ONU 代替机顶盒加入组播组，而不是直接透传成员报告。仅机顶盒模式可用：代理必须终结 VLAN，而单线复用模式不做终结。"
-
-msgid "Relay multicast as HTTP unicast"
-msgstr "把组播中继为 HTTP 单播"
-
-msgid "rtp2httpd joins the groups on the ONU and serves the streams over HTTP, so phones and players can watch without IGMP."
-msgstr "rtp2httpd 在 ONU 上加入组播组并以 HTTP 提供码流，手机和播放器无需 IGMP 即可观看。"
-
-msgid "HTTP port"
-msgstr "HTTP 端口"
-
-msgid "Listening port of the relay, also set on the rtp2httpd page."
-msgstr "中继的监听端口，rtp2httpd 页面上使用同一个端口。"
-
-msgid "Relay address"
-msgstr "中继地址"
-
-msgid "Optional. An address in the operator IPTV network, needed for the ONU to join the groups itself. Leave empty to keep the bridge unaddressed."
-msgstr "可选。运营商 IPTV 网络内的地址，ONU 自行加入组播组时需要。留空则网桥不配置地址。"
-
-msgid "Upstream device"
-msgstr "上游设备"
-
-msgid "The bridge the relay listens on: the relay VLAN bridge in single cable mode, otherwise the multicast VLAN bridge or the proxy uplink. Never a member port."
-msgstr "中继监听的网桥：单线复用模式下为中继 VLAN 网桥，否则为组播 VLAN 网桥或代理上联口。不是成员端口。"
-
-msgid "Relay settings"
-msgstr "中继程序设置"
-
-msgid "Channels, fast channel change and worker tuning stay on the rtp2httpd page. udpxy and msd_lite are alternative relays with their own pages; they are not configured here and their shortcuts only work when the matching package is installed."
-msgstr "频道、快速切台和工作线程等参数仍在 rtp2httpd 页面设置。udpxy 与 msd_lite 是可替换的其它中继程序，各有自己的页面：它们不由此处配置。"
 
 msgid "Fax negotiation mode"
 msgstr "传真协商模式"
@@ -1910,18 +1517,6 @@ msgstr "电话号码"
 msgid "Number presented to the called party."
 msgstr "呈现给被叫方的号码。"
 
-msgid "Relay VLAN"
-msgstr "中继 VLAN"
-
-msgid "Optional. Single cable mode only: one of the handed-over VLANs the relay listens on. Empty follows the multicast VLAN, or the service VLAN when none is set; when neither is in the handed-over list, the first handed-over VLAN is used."
-msgstr "可选。仅单线复用模式：中继监听的已透传 VLAN 之一。留空跟随组播 VLAN，未配置时跟随业务 VLAN；两者都不在透传列表中时，使用透传列表的第一个 VLAN。"
-
-msgid "Hand this VLAN over on the trunk first: only the handed-over VLANs get a bridge for the relay to listen on."
-msgstr "请先在 trunk 上透传该 VLAN：只有已透传的 VLAN 才会生成网桥供中继监听。"
-
-msgid "Internet"
-msgstr "上网"
-
 msgid "The internet service carried by the PON uplink: either handed over as a bridge so a downstream router dials, or dialled by the ONT itself."
 msgstr "由 PON 上联承载的上网业务：可以桥接给下游路由器自行拨号，也可以由光猫自身完成 PPPoE 拨号。"
 
@@ -1933,16 +1528,6 @@ msgstr "上网方式"
 
 msgid "Bridged hands the operator VLAN to your own router. DHCP takes whatever address the operator hands out. PPPoE lets the ONT terminate the session and route for the LAN."
 msgstr "桥接把运营商 VLAN 直接交给你的路由器；DHCP 直接取用运营商下发的地址；PPPoE 则由光猫终结会话并为 LAN 做路由。"
-
-msgid "Bridged (a downstream router dials)"
-msgstr "桥接（下游路由器拨号）"
-
-msgid "DHCP client (the operator hands out an address)"
-msgstr "DHCP 客户端（地址由运营商下发）"
-
-msgid "Dialled by the ONT (PPPoE)"
-msgstr "系统拨号（光猫 PPPoE 拨号）"
-
 
 msgid "Transparent mode"
 msgstr "透传模式"
@@ -1970,9 +1555,6 @@ msgstr "选中的端口会离开 br-lan 并加入上网网桥，且被视为面�
 
 msgid "Pick at least one LAN port for the internet bridge."
 msgstr "上网网桥至少要选择一个 LAN 口。"
-
-msgid "This port carries the IPTV set-top box bridge; free it on the IPTV page first."
-msgstr "该端口已用于 IPTV 机顶盒网桥，请先在 IPTV 页面释放。"
 
 msgid "Also carry native IPv4/IPv6"
 msgstr "同时透传原生 IPv4/IPv6"
@@ -2019,9 +1601,6 @@ msgstr "由 internet-apply 生成。两个名字都不超过 15 个字符，这�
 msgid "Voice network"
 msgstr "语音业务网络"
 
-msgid "The IP network carrying the voice service. It is an 8021q VLAN of the PON uplink and has its own firewall zone."
-msgstr "承载语音业务的 IP 网络。它是 PON 上联的 8021q VLAN，有自己的防火墙区域。"
-
 msgid "Enable the voice service."
 msgstr "启用语音业务。"
 
@@ -2031,9 +1610,6 @@ msgstr "承载语音 VLAN 的物理 PON 设备，通常为 pon0。"
 msgid "VLAN ID"
 msgstr "VLAN ID"
 
-msgid "VLAN carrying the voice service. It becomes the managed device ct-voice on the selected uplink."
-msgstr "承载语音业务的 VLAN。它会在所选上联设备上生成受管设备 ct-voice。"
-
 msgid "This VLAN carries the internet service; pick a different one for voice."
 msgstr "该 VLAN 已被上网业务占用，请为语音另选一个。"
 
@@ -2042,9 +1618,6 @@ msgstr "该 VLAN 已被 IPTV 业务占用，请为语音另选一个。"
 
 msgid "IP assignment"
 msgstr "IP 获取方式"
-
-msgid "How the voice interface obtains its address."
-msgstr "语音接口获取地址的方式。"
 
 msgid "Static"
 msgstr "静态"
@@ -2069,9 +1642,6 @@ msgstr "语音服务使用的 DNS 服务器，多个用逗号分隔。"
 
 msgid "Voice interface"
 msgstr "语音接口"
-
-msgid "The device use for voice service."
-msgstr "语音服务使用的设备。"
 
 msgid "DHCP"
 msgstr "DHCP"
@@ -2298,9 +1868,23 @@ msgstr "共 %s"
 msgid "Assigned by %s"
 msgstr "由 %s 分配"
 
+msgid "Static lease"
+msgstr "静态保留"
+
+msgid "Manual"
+msgstr "手动配置"
+
+msgid "IPv4 addresses are coloured by who assigned them: a DHCP lease, a static lease reserved in the DHCP configuration, or an address set on the device itself."
+msgstr "IPv4 地址按分配方式着色：绿色为 DHCP 动态租约，紫色为 DHCP 配置里的静态保留，玫红色为设备上手工设置的地址。"
+
+msgid "Static lease: reserved in the DHCP configuration, so the address never changes"
+msgstr "静态保留：在 DHCP 配置里固定分配，因此地址不会变化"
+
+msgid "Configured on the device itself, not handed out by DHCP"
+msgstr "设备上手工设置的地址，不由 DHCP 分配"
+
 msgid "IPv6 addresses are coloured by how the address was assigned; a host can carry both kinds at once."
 msgstr "IPv6 地址按分配方式着色：DHCPv6 为蓝色，SLAAC 为橙色；同一台设备可以同时拥有两种地址。"
-
 
 msgid "Sort by %s"
 msgstr "按 %s 排序"
