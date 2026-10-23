@@ -676,7 +676,8 @@ UCI schema（`/etc/config/onu-internet`）：
 > ⚠️ **两种模式都写在 `network.wan` 上，而不是新建一个 `luci_wanup` 接口。** fw4 的 zone 按接口名引用成员，
 > 如果新建名字而把 stock `wan` 收起，zone 里的 `network 'wan'` 就悬空了，每次 reload 都会报 "Zone 'wan' has no device(s)"。
 > 反过来每个确实消失的接口（比如从双栈切回 IPv4 时的 `wan6`）都由 `drop_dead_zone_references()` 从所有 zone 里摘掉，
-> 之后需要时再 `ensure_in_zone()` 加回去。
+> 之后需要时再 `ensure_in_zone()` 加回去。同一个函数也顺手摘掉旧版本留下的 `luci_wanup_uplink`：这个辅助接口
+> 早已不再创建，但升上来的设备 zone 里可能还留着它，fw4 每次 reload 都只能忽略。
 
 > ⚠️ **统一写在 `wan` 而不是另起一个接口名，不代表可以丢掉原来的配置。** stock `wan`/`wan6` 一律 **rename 到 `luci_wanup_stock_wan{,_wan6}`**，
 > 并把 section type 改成私有的 `luci_wanup_stock`：`uci rename` 不动任何 option，因此原本的 proto/device/ipaddr 全都原样保留，
@@ -708,7 +709,16 @@ UCI schema（`/etc/config/onu-internet`）：
 table bridge wanup
 flush table bridge wanup
 table bridge wanup {
+	# 仅当内核支持 bridge 家族 flowtable 时才写这一段
+	flowtable wanup_ft {
+		hook ingress priority 0;
+		devices = { "ct-wanup", "lan1" };
+		counter;
+		flags offload;
+	}
 	chain wanup_forward {
+		# 仅当上面那段存在时才有意义
+		ct zone set 1 counter comment "internet-bridge-ct-zone"
 		iifname "lan1" oifname "ct-wanup" ether type { 0x8863, 0x8864 } counter accept
 		iifname "ct-wanup" oifname "lan1" ether type { 0x8863, 0x8864 } counter accept
 		... 每个端口一对，ipoe=1 时再多一对 { arp, ip, ip6 } ...
@@ -717,8 +727,9 @@ table bridge wanup {
 		counter accept                           # LAN 口之间照常二层互通
 	}
 	chain forward {
-		type filter hook forward priority filter; policy accept;
+		type filter hook forward priority filter - 1; policy accept;
 		meta ibrname "br-wanup" jump wanup_forward
+		meta ibrname "br-wanup" meta l4proto { tcp, udp } flow offload @wanup_ft
 	}
 }
 ```
@@ -728,6 +739,20 @@ table bridge wanup {
 - 规则由 `firewall.luci_wanup` 这个 `include` 挂载（`position ruleset-append`），与 IPTV 页完全同构；
 - 落盘前先 `nft -c -f` 校验、通过再 `mv` 覆盖，跟 `iptv-apply` 一致，避免一条坏规则把整个 reload 拖死；
 - **不要混用 ebtables**：固件是 fw4（nftables），旧表会各管一半。
+
+硬件卸载那一半（`flowtable wanup_ft` + `forward` 链里的 `flow offload @wanup_ft`，以及只有在有 flowtable 时才有意义的
+`ct zone set 1`）是**可选**的，脚本按运行时探测结果决定是否写进去：
+
+- `bridge` 家族的 flowtable 只有厂商内核补丁才注册（stock 内核只注册 `inet` / `netdev`），所以
+  `probe_bridge_flowtable()` 用 `nft -c` 在 `bridge` 家族里建一个一次性 flowtable 来探测，**不问内核配置、只看行为**；
+- 探测失败（内核没打该补丁的固件，`nft -c` 对 `bridge` 家族的 flowtable 报 `ENOENT`）时只写过滤半张表：
+  EtherType 过滤照旧，卸载回落软件路径，`logger -t internet` 记一条告警；
+- **校验失败不再 `fail`**：`/etc/internet.nft` 是叠加在桥上的过滤，拓扑由 `write_network_config()` 决定，
+  早版本的 `fail` 会在 `network.wan` 还没改写时就退出——页面上已经是「桥接」，`network` 里却还留着上一次
+  PPPoE 的 `wan`/`pppoe-wan`，也没有 `br-wanup`。现在按 过滤+flowtable → 纯过滤 → 只写注释 三级降级，
+  永不因为规则问题放弃拓扑切换；
+- 离开桥接模式（PPPoE/DHCP/停用）时 `reload_runtime()` 会把内核里遗留的 `table bridge wanup` 删掉：
+  `/etc/internet.nft` 只剩注释，注释不会拆表，旧表会一直挂着 `forward` base chain 和计数器。
 
 #### NPU 卸载：什么能卸载，什么不能（已核实）
 
@@ -765,7 +790,10 @@ table bridge wanup {
 > ⚠️ **内核配置是这条路的真正开关。** `generic/config-6.18` 里
 > `BRIDGE_NETFILTER` / `NF_FLOW_TABLE` / `NFT_FLOW_OFFLOAD` / `NF_CONNTRACK_BRIDGE` 默认**全 off**。
 > 本仓库已在 `target/linux/airoha/{an7581,an7583,en7523}/config-6.18` 里打开它们。
-> 若换 target，必须自行确认；否则 `nft -c` 探测失败，firewall4 与 `internet-apply` 都会静默降级到纯软件路径。
+> 若换 target，必须自行确认；否则 `internet-apply` 的 `bridge` 家族 flowtable 探测失败，
+> 桥接模式退化为「只过滤不卸载」（EtherType 过滤仍然生效，日志里有一条告警），**不会**再因为
+> 规则集被内核拒绝而放弃整次 apply。实测过一类常见情况：设备跑的第三方 ImmortalWrt 只带
+> `nf_flow_table_inet.ko`，`bridge` 家族没有 flowtable 类型，`nft -c` 直接返回 `ENOENT`。
 >
 > ⚠️ **MTU 也要跟着改**：PPE egress MTU / WAN MTU 寄存器按「不含 FCS 的 L2 帧长」比较，
 > PPPoE 会话帧比裸 IP 多 `PPPOE_SES_HLEN`(8) 字节。补丁 `920-16` 只加了 `VLAN_ETH_HLEN`，

@@ -400,10 +400,15 @@ write_offload_defaults() {
 # PPE as native L2B entries. Two kernel-side prerequisites are easy to miss and
 # are handled here:
 #
-#   1. The bridge family needs CONFIG_BRIDGE_NETFILTER / NF_CONNTRACK_BRIDGE /
-#      NF_FLOW_TABLE / NFT_FLOW_OFFLOAD. Without them `nft -c` below fails and
-#      this whole table is not installed, so the bridge silently stays in the
-#      software path. The check is therefore not optional.
+#   1. The bridge family needs a flowtable type of its own: CONFIG_NF_FLOW_TABLE
+#      alone is not enough, the stock kernel registers flowtables for inet and
+#      netdev only and the bridge family one comes from the vendor patch series
+#      (see DESIGN.md). Where it is absent the kernel answers the flowtable
+#      object with ENOENT and refuses the *whole* ruleset, so the support is
+#      probed here and the ruleset is emitted without it - the EtherType filter
+#      is what keeps the operator path clean, the flowtable only adds offload.
+#      A missing flowtable must never cost the operator the filter, and a
+#      rejected ruleset must never cost him the topology change.
 #
 #   2. A PPPoE session inside a bridge is only tracked (and therefore only
 #      offloadable) when the flow sits in a non-default conntrack zone. The
@@ -418,26 +423,61 @@ write_offload_defaults() {
 # fixed, documented constant (1) rather than the default zone 0.
 BRIDGE_CT_ZONE=1
 
-write_nft_rules() {
-	local tmp port
-	# UNTAG bridge references the raw uplink (ct-wanup does not exist there);
-	# every other mode references ct-wanup.
-	local uplink_ref="$VLAN_DEV"
-	[ "$TRANSMODE" = 'untag' ] && [ "$MODE" = 'bridge' ] && uplink_ref="$UPLINK"
+# Empty until probed, then '0' or '1'. Kept in a global so a reload probes once.
+BRIDGE_FLOWTABLE_OK=''
 
-	tmp="$(mktemp /etc/internet.nft.XXXXXX)" || fail "Cannot create nftables staging file"
+# Whether the running kernel accepts a flowtable in the bridge family. nftables
+# userspace parses the syntax regardless, so the only way to know is to ask the
+# kernel: `nft -c` validates a throwaway table and creates nothing.
+probe_bridge_flowtable() {
+	local tmp rc
 
-	if [ "$ENABLED" -ne 1 ] || [ "$MODE" != 'bridge' ]; then
-		cat >"$tmp" <<'EOF'
-# No internet bridge: the page is off or the ONT dials itself.
+	[ -n "$BRIDGE_FLOWTABLE_OK" ] && return 0
+
+	BRIDGE_FLOWTABLE_OK=0
+
+	if [ -n "$UPLINK" ] && [ -e "/sys/class/net/$UPLINK" ]; then
+		tmp="$(mktemp /tmp/internet.flowtable.XXXXXX)" || tmp=''
+
+		if [ -n "$tmp" ]; then
+			cat >"$tmp" <<EOF
+table bridge internet_probe
+flowtable internet_probe_ft {
+	hook ingress priority 0;
+	devices = { "$UPLINK" };
+}
 EOF
-	else
-		cat >"$tmp" <<EOF
+			nft -c -f "$tmp" >/dev/null 2>&1
+			rc=$?
+			rm -f "$tmp"
+
+			[ "$rc" -eq 0 ] && BRIDGE_FLOWTABLE_OK=1
+		fi
+	fi
+
+	[ "$BRIDGE_FLOWTABLE_OK" -eq 1 ] ||
+		warn "This kernel has no bridge-family flowtable; the internet bridge stays in the software path"
+}
+
+# The bridge ruleset. $2 says whether the offload half is part of it: the filter
+# half is valid on any kernel that has the bridge family at all, the flowtable
+# and the `flow offload` rule that references it are not.
+emit_nft_rules() {
+	local path="$1"
+	local with_flowtable="$2"
+	local uplink_ref="$3"
+	local port
+
+	cat >"$path" <<EOF
 # Flush the table so repeated firewall reloads use the current rules.
 table bridge wanup
 flush table bridge wanup
 
 table bridge wanup {
+EOF
+
+	if [ "$with_flowtable" = '1' ]; then
+		cat >>"$path" <<EOF
 	# Bridge flowtable for the downstream router's own sessions. Being in the
 	# bridge family (not inet) is what lets a pure L2-forwarded PPPoE session
 	# reach the PPE without a local L3 stack participating.
@@ -448,18 +488,28 @@ table bridge wanup {
 		flags offload;
 	}
 
+EOF
+	fi
+
+	# The conntrack zone is only there for the offload: the bridge conntrack
+	# parses an inner PPPoE/802.1q encapsulation only when the zone is not the
+	# default one. Without a flowtable nothing needs the flow tracked, so the
+	# statement is dropped together with it - which also keeps the filter half
+	# independent of kmod-nf-conntrack-bridge.
+	cat >>"$path" <<EOF
 	chain wanup_forward {
 EOF
-		# Every frame entering the bridge is pinned into the dedicated
-		# conntrack zone first: the bridge conntrack only parses an inner
-		# PPPoE/802.1q encapsulation when the zone is not the default one.
-		cat >>"$tmp" <<EOF
+
+	if [ "$with_flowtable" = '1' ]; then
+		cat >>"$path" <<EOF
 		# Put the flow in its own zone so the bridge conntrack resolves the
 		# PPPoE header (required for the hardware PPPoE_PUSH action).
 		ct zone set $BRIDGE_CT_ZONE counter comment "internet-bridge-ct-zone"
 EOF
-		for port in $PORTS; do
-			cat >>"$tmp" <<EOF
+	fi
+
+	for port in $PORTS; do
+		cat >>"$path" <<EOF
 
 		# Session of the router plugged into $port.
 		iifname "$port" oifname "$uplink_ref" ether type { 0x8863, 0x8864 } \
@@ -467,11 +517,11 @@ EOF
 		iifname "$uplink_ref" oifname "$port" ether type { 0x8863, 0x8864 } \
 			counter accept comment "pppoe-from-uplink-$port"
 EOF
-		done
+	done
 
-		if [ "$IPOE" -eq 1 ]; then
-			for port in $PORTS; do
-				cat >>"$tmp" <<EOF
+	if [ "$IPOE" -eq 1 ]; then
+		for port in $PORTS; do
+			cat >>"$path" <<EOF
 
 		# IPoE operators carry native IPv4/IPv6 instead of a PPPoE session.
 		iifname "$port" oifname "$uplink_ref" ether type { arp, ip, ip6 } \
@@ -479,10 +529,10 @@ EOF
 		iifname "$uplink_ref" oifname "$port" ether type { arp, ip, ip6 } \
 			counter accept comment "ipoe-from-uplink-$port"
 EOF
-			done
-		fi
+		done
+	fi
 
-		cat >>"$tmp" <<EOF
+	cat >>"$path" <<EOF
 
 		# Everything else is local: it must not reach the operator path.
 		iifname "$uplink_ref" counter drop comment "drop-non-pppoe-from-uplink"
@@ -495,16 +545,69 @@ EOF
 
 		# The bridge hook sees every bridge; this match scopes the filter.
 		meta ibrname "$BRIDGE_DEV" jump wanup_forward
+EOF
+
+	if [ "$with_flowtable" = '1' ]; then
+		cat >>"$path" <<EOF
 		meta ibrname "$BRIDGE_DEV" meta l4proto { tcp, udp } \
 			flow offload @wanup_ft comment "internet-bridge-hw-offload"
-	}
-}
 EOF
 	fi
 
+	cat >>"$path" <<EOF
+	}
+}
+EOF
+}
+
+# Write /etc/internet.nft and never abort the run: this file is the filter on
+# top of the bridge, the topology itself is written by write_network_config()
+# afterwards. Failing here used to leave onu-internet saying "bridge" while
+# network.wan stayed on the PPPoE session of the previous run - the mode switch
+# silently did nothing. So: probe the offload support, emit the matching
+# ruleset, and step down a level at a time (filter+flowtable -> filter only ->
+# no filter with a warning) instead of exiting.
+write_nft_rules() {
+	local tmp uplink_ref="$VLAN_DEV"
+
+	# UNTAG bridge references the raw uplink (ct-wanup does not exist there);
+	# every other mode references ct-wanup.
+	[ "$TRANSMODE" = 'untag' ] && [ "$MODE" = 'bridge' ] && uplink_ref="$UPLINK"
+
+	tmp="$(mktemp /etc/internet.nft.XXXXXX)" || {
+		warn "Cannot create the nftables staging file; keeping the previous $NFT_FILE"
+		return 0
+	}
+
+	if [ "$ENABLED" -ne 1 ] || [ "$MODE" != 'bridge' ]; then
+		cat >"$tmp" <<'EOF'
+# No internet bridge: the page is off or the ONT dials itself.
+EOF
+		chmod 0644 "$tmp"
+		mv -f "$tmp" "$NFT_FILE"
+
+		return 0
+	fi
+
+	probe_bridge_flowtable
+
+	emit_nft_rules "$tmp" "$BRIDGE_FLOWTABLE_OK" "$uplink_ref"
+
 	if ! nft -c -f "$tmp" >/dev/null 2>&1; then
-		rm -f "$tmp"
-		fail "Generated nftables rules failed validation"
+		warn "Generated internet bridge rules failed validation"
+
+		if [ "$BRIDGE_FLOWTABLE_OK" = '1' ]; then
+			warn "Retrying without the bridge flowtable"
+			emit_nft_rules "$tmp" 0 "$uplink_ref"
+		fi
+
+		if ! nft -c -f "$tmp" >/dev/null 2>&1; then
+			warn "The kernel rejects the internet bridge rules; the bridge runs unfiltered"
+			cat >"$tmp" <<'EOF'
+# The generated rules were rejected by this kernel, so br-wanup forwards
+# unfiltered. Re-run /usr/libexec/internet-apply by hand to see the error.
+EOF
+		fi
 	fi
 
 	chmod 0644 "$tmp"
@@ -709,7 +812,11 @@ purge_managed_zone_devices() {
 drop_dead_zone_references() {
 	local net refs='' zone current
 
-	for net in wan wan6; do
+	# wan6 also covers the parked one (it keeps its section, so it is not
+	# dead). luci_wanup_uplink is the helper interface this package wrote in
+	# an earlier release and no longer creates: a zone still listing it gives
+	# fw4 nothing to resolve, so the reference goes with the interface.
+	for net in wan wan6 luci_wanup_uplink; do
 		uci -q get "network.$net" >/dev/null && continue
 		refs="${refs:+$refs }$net"
 	done
@@ -1011,15 +1118,23 @@ write_firewall_config() {
 reload_runtime() {
 	[ "$ACTION" = 'boot' ] && return 0
 
-	if [ "$ENABLED" -eq 1 ]; then
+	if [ "$ENABLED" -eq 1 ] && [ "$MODE" = 'bridge' ]; then
 		# The bridge has to be filtered from its first forwarded frame.
 		/etc/init.d/firewall reload || fail "firewall4 reload failed"
 		ubus call network reload >/dev/null || fail "netifd reload failed"
 	else
 		ubus call network reload >/dev/null || fail "netifd reload failed"
+
+		# $NFT_FILE only carries a comment outside bridge mode, and a comment
+		# does not remove a table a previous bridge run installed. Its base
+		# chain would stay hooked (and keep counting) long after br-wanup is
+		# gone, so drop the table itself. Nothing to delete is the normal
+		# case here, hence no failure.
 		if nft list table bridge wanup >/dev/null 2>&1; then
-			nft delete table bridge wanup || fail "Cannot delete internet filter table"
+			nft delete table bridge wanup ||
+				warn "Cannot delete the leftover internet bridge table"
 		fi
+
 		/etc/init.d/firewall reload || fail "firewall4 reload failed"
 	fi
 }

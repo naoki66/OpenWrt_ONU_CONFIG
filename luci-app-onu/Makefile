@@ -80,7 +80,15 @@ PKG_VERSION:=0.1.0
 # voice 2100). The IPTV page drops its tabs and its multicast-to-unicast tab:
 # the bridge rows, then the IGMP/MLD switches, now sit in one flat card, and the
 # relay is driven by rtp2httpd's own page.
-PKG_RELEASE:=26
+# 27: internet-apply probes the running kernel for a bridge-family flowtable
+# instead of assuming the vendor patch is present, and never aborts on a rule
+# set the kernel rejects. Switching the page back to bridge used to leave
+# network.wan on the previous PPPoE session with no br-wanup at all: the bridge
+# ruleset carries a flowtable, the kernel answered it with ENOENT, and the
+# failure happened before the network config was rewritten. The filter half is
+# now written on its own (offload degrades to the software path with a log
+# line), and leaving bridge mode drops the leftover table bridge wanup.
+PKG_RELEASE:=27
 
 PKG_LICENSE:=Apache-2.0 GPL-2.0-only
 
