@@ -57,6 +57,28 @@ luci-app-onu 只补充主题没有提供的东西，全部集中在 `view/onu/on
 颜色从不单独承载语义，因此不存在"只看颜色分不清状态"的问题，也避开了
 `#2dce89` / `#f5365c` 作为文字色时对比度不足（约 2:1）的 WCAG 风险。
 
+### 暗色模式：跟主题的 `data-argon-mode`，不能只跟系统偏好
+
+`.pon-tile` / `.pon-list` / `.pon-chip` 需要 Argon 没暴露的四个颜色（surface / chip / rule / text），
+在 `onu.css` 里以 `--pon-*` 声明，按模式各写一份。判色规则必须覆盖 Argon 的**三种**模式——
+`argon.@global[0].mode` 由主题头部模板写进 `<html data-argon-mode="...">`：
+
+| `argon.mode` | `data-argon-mode` | 生效方式 |
+| --- | --- | --- |
+| `dark` | `dark` | `html[data-argon-mode="dark"]`，与系统偏好无关 |
+| `light` | `light` | 只吃 `:root` 的浅色（任何暗色规则都不匹配它） |
+| `normal` | `normal` | 仅在 `@media (prefers-color-scheme: dark)` 内匹配 `[data-argon-mode="normal"]` |
+| 非 Argon 主题 | 无该属性 | `html:not([data-argon-mode])` 跟随系统偏好 |
+
+> **只写媒体查询会栽两次**（已经栽过两次）：主题被设成固定 `dark`、而机器系统偏好是浅色时，
+> 媒体查询不成立 → 卡片被主题刷成 `#252526`，瓦片却还是白底 + `#32325d` 文字，读数几乎看不见。
+> 反过来，显式 `light` 配系统 `dark` 也必须保持浅色：所以暗色规则只能挂在
+> `dark` 与 `normal` 这两个取值上，不能挂在 `:root` 上。
+>
+> 验证方式：Playwright 里 `colorScheme` 取 light/dark 两遍，再手动把
+> `document.documentElement.dataset.argonMode` 改成 `normal` / `light`，共五种组合比对
+> 瓦片背景与文字的计算值（`getComputedStyle`），不能只看截图。
+
 ## 3. 字体方案
 
 字体栈直接沿用主题：
@@ -166,7 +188,7 @@ IPTV 页始终显示；如果配置或后端组件尚未就绪，页面内报告
    以及 **ONU 状态 / MPCP 状态**（两个分支各留一个注册状态瓦片，数量对称）。
    收发光功率与温度用 `.pon-num` + `.pon-unit`，数字压过单位。
 2. **折叠「线路详情」** `details.pon-fold`，默认合上：首段是**无小标题**的键值行列表——
-   线路模式三项、PHY ready、GTC/XGTC 状态、ONU-ID 或 LLID0、数据通路、业务就绪、
+   线路模式三项、模块电压/电流、PHY ready、GTC/XGTC 状态、ONU-ID 或 LLID0、数据通路、业务就绪、
    突发发射机就绪；其后接按主题分组的计数行——「链路事件」「帧计数」（ITU-T）或
    「注册过程」（EPON）、「光模块」。计数段展开后是 `.pon-list--split`（宽屏每行两对）
    而非十几块瓦片。
@@ -198,6 +220,15 @@ IPTV 页始终显示；如果配置或后端组件尚未就绪，页面内报告
 > **GTC/XGTC 状态属于线路详情，不属于瓦片。** 它只是 ONU 状态之下的那一层帧同步，
 > 同一信息在 EPON 侧就是详情里的「PCS synchronized」；做进瓦片会让 ITU-T 比 EPON 多一块，
 > 破坏两侧对称。位置沿用改版前/上游的顺序：**PHY ready → GTC/XGTC 状态 → ONU-ID**。
+
+> **模块电压/电流紧接在「配置状态」之后、PHY ready 之前，两值合一行。** 这两项读的是
+> 光模块自己的供电轨与激光偏置（SFF-8472 的 Vcc / Tx bias），属于**模块硬件**状态，
+> 不依赖协议层是否同步，所以放在配置类行之后、链路类行之前；EPON 分支同样落在
+> 「配置状态 → 模块电压/电流 → PCS synchronized」。二者由同一次 8472 读取得到、回答同一个
+> 问题（模块是否在正常供电与被驱动），拆成两行只是把一条信息摊成两条，因此共用一行、
+> 以 ` / ` 分隔，格式沿用总览页卡片：`3.25 V / 12.06 mA`（V 两位小数、mA 两位小数）。
+> 折上时它与其它详情行一样不可见——需要看电压的场景（怀疑模块掉电、激光老化）
+> 本来就要展开详情看光功率。
 
 层级由**密度**表达：瓦片（有边框有阴影）→ 键值行（只有发丝分隔线），折叠只改变可见性、
 不改变语言，因此展开折叠不会突然换一种组件。
@@ -629,7 +660,7 @@ SIP 段的字段在 H.248 机器上由 CGI 分支掉、抓不到页面，因此�
 
 ### 上网业务页
 
-`view/onu/internet.js` 是一张 `form.Map('onu-internet')` → 单个 `NamedSection('config')`，与 IPTV 页同一个套路（页面标题已经在 Map 上，section 不带标题）。
+`view/onu/internet.js` 是一张 `form.Map('onu-internet')` → 单个 `NamedSection('config')`，与 IPTV 页同一个套路（页面标题已经在 Map 上，单个 section 不必带标题；IPTV 页因为拆成两个板块才给 section 各自起名）。
 字段按"上网方式 → 各方式自己的参数 → 派生结果"排成一列，用 `depends()` 切换，而不是分 tab：这里的模式开关本身就在隐藏另一半字段，
 再叠一层 tab 只会把字段藏得更深。
 
@@ -852,34 +883,39 @@ bridge fdb show br br-wanup
 
 ### IPTV 页
 
-一张卡片：`form.Map('onu-iptv')` → 单个 `NamedSection('config')`，**section 不带标题**（页面标题已经
-是「IPTV」），**没有任何 tab**，字段按顺序平铺在卡内：
+两张卡片：`form.Map('onu-iptv')` → 两个 `NamedSection('config')`，**没有任何 tab**：
 
-| 顺序 | 字段 |
+| 卡片 | 内容 |
 | --- | --- |
-| 1 | PON interfaces（只读）、启用、透传方式、IPTV LAN 口 / Trunk 端口、要透传的 VLAN、上联设备、**业务 VLAN、组播 VLAN、IGMP 上行 VLAN** |
-| 2 | 分隔行 `IPv4 / IPv6 multicast`（`form.DummyValue`，`cfgvalue` 返回空串，只看标签） |
-| 3 | 启用 PON 硬件 IGMP snooping / Fast leave / 组播 VLAN 隔离 + 隔离表 + PON 表只读状态、启用 IGMP snooping / IGMP proxy / 组播查询器、启用 MLD snooping / MLD proxy |
+| 「交接与 VLAN」（`Hand-over and VLANs`） | PON interfaces（只读）、启用、透传方式、IPTV LAN 口 / Trunk 端口、要透传的 VLAN、上联设备、**业务 VLAN、组播 VLAN、IGMP 上行 VLAN** |
+| 「IPv4 / IPv6 组播」 | 启用 PON 硬件 IGMP snooping / Fast leave / 组播 VLAN 隔离 + 隔离表 + PON 表只读状态、启用 IGMP snooping / IGMP proxy / 组播查询器、启用 MLD snooping / MLD proxy |
 
-> **PKG_RELEASE 26 起本页没有 tab。** 最早是 bridge / IPv4 / IPv6 / 组播转单播四个 tab，中继那一页先被
-> 删掉，剩下三个随后也拆平：页面本身只有一屏，tab 反而把"IGMP/MLD 开关作用在上面那个网桥上"
-> 这层关系藏起来。
-> 分隔行用的是 `form.DummyValue`（`rawhtml` + `cfgvalue` 返回 `''`），在主题里就是标签列的一行文字，
-> 不是新的卡片。
+> **PKG_RELEASE 29 起拆成两张卡片。** 26 起是一个平铺卡片、中间夹一行 `IPv4 / IPv6 multicast`
+> （`form.DummyValue`，`cfgvalue` 返回空串，只看标签）作分隔。那行只是标签列的一行文字，读起来
+> 仍像「更多 VLAN 字段」；现在它升级为**第二张卡片的标题**（原文沿用），组播开关成为独立板块：
+> 第一张回答「业务 VLAN 从哪个口出去」，第二张回答「哪些组被转发、在哪个 VLAN 上」。
+> （tab 从 26 起就没有了：最早是 bridge / IPv4 / IPv6 / 组播转单播四个 tab，中继页先被删、
+> 其余三个随后拆平——拆成两张卡片仍然不引入 tab：卡片是并列可读的，tab 一次只显示一个。）
 >
+> 两张卡片编辑的是**同一个 UCI section**（`onu-iptv.config`），所以 `form.js` 会给两张卡片的
+> `.cbi-section-node` 打上同一个 id（`cbi-onu-iptv-config`）。`render()` 之后把第二张的 id 摘掉，
+> 保持 HTML 合法：没有任何代码按这个 id 查节点（`option.getUIElement()` 用的是
+> `cbi-<config>-<section>-<option>` 这一级），留下重复 id 只是脏标记。
+
 > **组播转单播（rtp2httpd）已无页面入口。** 中继的实例开关、HTTP 监听、频道列表与
 > `upstream_interface` 全部在 rtp2httpd 自己的页面上配置；`iptv-apply` 仍然读 `onu-iptv` 里的
 > `unicast` / `unicast_addr` / `unicast_vlan`，手改配置里的既有中继保持原行为。下文「组播转单播」
 > 与「中继 VLAN」两节保留为 `iptv-apply` 的行为文档。
 
-> **组播 VLAN 紧跟业务 VLAN。** 它与业务 VLAN 是一对：留空就表示"组播也走业务
+> **组播 VLAN 仍紧跟业务 VLAN。** 它与业务 VLAN 是一对：留空就表示"组播也走业务
 > VLAN"（校验器还会拒绝两者填成同一个值），所以两者之间不插任何别的东西，
 > 上游 `luci-app-iptv` 也是把 `multicast_vlan` / `igmp_vlan` 平铺在 `service_vlan` 后面的。
 
-> ⚠️ **页面标题不能重复出现。** `form.Map` 的标题已经是「IPTV」，section 再写一个「IPTV」就是
-> 页面上一个「IPTV」加卡片一个「IPTV」，读起来像两个不同的东西。LuCI 只在 `title != null && != ''`
-> 时才输出 `<h3>`（`form.js` renderContents），所以 section 不传标题是安全的、不会留下空的标题块；
-> 原本挂在 section 上的说明要合并进 Map 的说明，不要删掉内容。
+> **卡片标题不复述页面名。** `form.Map` 的标题已经是「IPTV」，两张卡片各自写自己的内容
+> （「交接与 VLAN」「IPv4 / IPv6 组播」），页面上不再出现第三个「IPTV」。
+> LuCI 只在 `title != null && != ''` 时才输出 `<h3>`（`form.js` renderContents），
+> 所以不给 section 传标题也是安全的、不会留下空的标题块；原本挂在 section 上的说明要合并进
+> Map 的说明，不要删掉内容。
 注意一旦定义了 tab，就必须用 `taboption()`，`option()` 添加的字段不会被渲染。
 
 `depends()` 的语义是这里最容易踩的坑：**一次传对象 = 与**（`o.depends({ enabled: '1', mode: 'trunk' })`），

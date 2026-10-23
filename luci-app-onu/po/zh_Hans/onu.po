@@ -2021,6 +2021,7 @@ msgstr "语音业务网络"
 
 msgid "The IP network carrying the voice service. It is an 8021q VLAN of the PON uplink and has its own firewall zone."
 msgstr "承载语音业务的 IP 网络。它是 PON 上联的 8021q VLAN，有自己的防火墙区域。"
+
 msgid "Enable the voice service."
 msgstr "启用语音业务。"
 
@@ -2170,3 +2171,57 @@ msgstr "OLT 只下发标签动作"
 
 msgid "Multicast downstream tag action"
 msgstr "组播下行标签动作"
+
+msgid "Module supply voltage / bias current"
+msgstr "模块电压/电流"
+
+msgid "Hand-over and VLANs"
+msgstr "交接与 VLAN"
+
+msgid "The IPTV VLANs are carried by the PON uplink and handed over to a set-top box or to a downstream router."
+msgstr "IPTV 的 VLAN 由 PON 上联承载，交接给机顶盒或下游路由器。"
+
+msgid "Enable PON hardware IGMP snooping"
+msgstr "启用 PON 硬件 IGMP snooping"
+
+msgid "The PON MAC learns IGMP joins/leaves through a netfilter hook and programs the PPE multicast flow table, so downstream multicast only crosses the PON when a group has members. This runs in parallel with bridge-level snooping and does not interfere with the IGMP proxy."
+msgstr "PON MAC 通过 netfilter 钩子学习 IGMP 的加入/离开，并写入 PPE 组播转发表，因此只有该组存在成员时下行组播才穿过 PON。该功能与网桥级 snooping 并行工作，不会干扰 IGMP proxy。"
+
+msgid "Fast leave"
+msgstr "快速离开"
+
+msgid "Drop the forwarding entry immediately on IGMP Leave, without sending a last-member query. Speeds up channel change but may interrupt a stream if the Leave was for the wrong port."
+msgstr "收到 IGMP Leave 后立即删除转发表项，不发送最后成员查询。换台更快，但若该 Leave 来自错误端口，可能中断正在播放的流。"
+
+msgid "Multicast VLAN isolation"
+msgstr "组播 VLAN 隔离"
+
+msgid "Restrict multicast forwarding to the configured multicast VLAN, so IGMP joins on other VLANs do not leak into the multicast flow."
+msgstr "只允许组播在已配置的组播 VLAN 内转发，避免其它 VLAN 上的 IGMP 加入混入组播流。"
+
+msgid "Isolated multicast VLANs"
+msgstr "隔离的组播 VLAN"
+
+msgid "Service VLAN IDs whose multicast traffic may pass the PON. Use 0 for the untagged multicast an enabled IGMP proxy delivers to the LAN. While the list is empty no filtering happens, so at least one entry is needed for isolation to take effect."
+msgstr "允许其组播穿过 PON 的业务 VLAN。启用 IGMP proxy 后送到 LAN 的是不带标签的组播，这一类请填 0。列表为空时不做任何过滤，因此至少需要一条隔离才会生效。"
+
+msgid "PON multicast VLAN table"
+msgstr "PON 组播 VLAN 表"
+
+msgid "Live state from airoha-ponctl igmp mvlan."
+msgstr "来自 airoha-ponctl igmp mvlan 的实时状态。"
+
+msgid "Enable bridge IGMP snooping"
+msgstr "启用网桥 IGMP snooping"
+
+msgid "PON IGMP module status"
+msgstr "PON IGMP 模块状态"
+
+msgid "Live state from airoha-ponctl igmp show."
+msgstr "来自 airoha-ponctl igmp show 的实时状态。"
+
+msgid "PON multicast forwarding table"
+msgstr "PON 组播转发表"
+
+msgid "Live state from airoha-ponctl igmp fwd."
+msgstr "来自 airoha-ponctl igmp fwd 的实时状态。"

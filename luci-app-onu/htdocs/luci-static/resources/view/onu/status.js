@@ -689,6 +689,29 @@ function modeRows(mode) {
 }
 
 /*
+ * The module's supply rail and the laser bias current are read from the same
+ * optical-module page and answer one question together — whether the module is
+ * powered and driven within spec — so they share a row instead of taking two.
+ * They belong to the line details rather than to the headline tiles: the tiles
+ * answer "is the line up", while these two numbers only become interesting
+ * once someone is already looking at the module.
+ */
+function moduleSupplyRow(frontend) {
+	var label = _('Module supply voltage / bias current');
+	var readings = [];
+
+	if (frontend.error)
+		return listRow(label, _('Read failed'), 'error');
+
+	[ [ 'voltage_volts', 'V' ], [ 'tx_bias_ma', 'mA' ] ].forEach(function(reading) {
+		if (Object.prototype.hasOwnProperty.call(frontend, reading[0]))
+			readings.push(Number(frontend[reading[0]]).toFixed(2) + ' ' + reading[1]);
+	});
+
+	return listRow(label, readings.length ? readings.join(' / ') : _('Not supported'));
+}
+
+/*
  * The optical frontend is neither a link state nor a frame counter, so it gets
  * its own group at the end of the counters fold.
  */
@@ -753,6 +776,7 @@ function renderLine(item) {
 				mpcpSeverity(registration.mpcp_state))
 		);
 		rows = rows.concat([
+			moduleSupplyRow(frontend),
 			listRow(_('PCS synchronized'), displayBoolean(line.pcs_sync),
 				booleanSeverity(line.pcs_sync)),
 			listRow(_('PCS profile'), line.pcs_profile_valid ?
@@ -799,6 +823,7 @@ function renderLine(item) {
 				onuStateSeverity(registration.onu_state))
 		);
 		rows = rows.concat([
+			moduleSupplyRow(frontend),
 			listRow(_('PHY ready'), displayBoolean(line.phy_ready),
 				booleanSeverity(line.phy_ready)),
 			listRow(mode.shown === 'gpon' ? _('GTC state') : _('XGTC state'),

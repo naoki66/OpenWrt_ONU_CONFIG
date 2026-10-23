@@ -15,23 +15,33 @@
  *   .pon-dot     a status dot that reinforces, never replaces, its label
  *
  * Colour follows the active palette, and the theme has to be met halfway:
- * Argon exposes no surface, border or text token. It implements dark mode by
- * overriding each component's literals inside css/dark.css, which its header
- * template inlines under @media (prefers-color-scheme: dark) while
- * argon.@global[0].mode is 'normal'. Anything the theme does not name keeps
- * .main-right's light text colour (#32325d) even in dark mode - that is what
- * left the status boxes with white surfaces and unreadable values. So the four
- * colours these components own are declared once per mode, taken from the
- * theme's own two palettes, and every rule reads them by name. Everything else
- * still resolves through Argon's variables (--gray, --success, --primary, ...).
+ * Argon exposes no surface, border or text token. Anything the theme does not
+ * name keeps .main-right's light text colour (#32325d) even in dark mode -
+ * that is what left the status boxes with white surfaces and unreadable
+ * values. So the four colours these components own are declared once per mode,
+ * taken from the theme's own two palettes, and every rule reads them by name.
+ * Everything else still resolves through Argon's variables (--gray, --success,
+ * --primary, ...).
  */
 
 /*
  * One place per mode. Light values are cascade.css's, dark values are the ones
- * css/dark.css paints its own components with (#252526 raised surface,
- * #3c3c3c hairline, #ccc text, #a1a1aa muted) - the same palette, not a new
- * one.
+ * the theme paints its own components with in dark mode (#252526 raised
+ * surface, #3c3c3c hairline, #ccc text, #a1a1aa muted) - the same palette, not
+ * a new one.
+ *
+ * The mode itself comes from the theme, not from the browser: Argon's header
+ * template stamps argon.@global[0].mode onto <html data-argon-mode="...">, and
+ * that value is one of three, not two - "light", "dark", or "normal" (= follow
+ * the operating system). Only "normal" is expressed as a prefers-color-scheme
+ * media query; "dark" and "light" are explicit and win over the system
+ * preference. Keying these variables on the media query alone therefore
+ * painted white tiles inside a dark card whenever the theme was switched to
+ * dark on a machine whose system preference is light. Match both: the
+ * attribute first, the media query only for "normal" - and for a non-Argon
+ * theme, which stamps no attribute at all, so that it still follows the system.
  */
+
 :root {
 	--pon-surface: #fff;
 	--pon-chip: #f4f5f7;
@@ -40,8 +50,19 @@
 	--pon-muted: #8898aa;
 }
 
+/* The theme's explicit dark mode. */
+html[data-argon-mode="dark"] {
+	--pon-surface: #252526;
+	--pon-chip: #252526;
+	--pon-rule: #3c3c3c;
+	--pon-text: #ccc;
+	--pon-muted: #a1a1aa;
+}
+
+/* "normal" follows the system; a theme that stamps no mode follows it too. */
 @media (prefers-color-scheme: dark) {
-	:root {
+	html[data-argon-mode="normal"],
+	html:not([data-argon-mode]) {
 		--pon-surface: #252526;
 		--pon-chip: #252526;
 		--pon-rule: #3c3c3c;

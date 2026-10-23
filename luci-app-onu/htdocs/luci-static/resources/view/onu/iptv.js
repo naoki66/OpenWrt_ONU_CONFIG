@@ -171,7 +171,7 @@ return view.extend({
 		var igmpFwd = data.igmpFwd;
 		var igmpMvlan = data.igmpMvlan;
 		var m, s, o, currentPort, currentTrunkPort, lanPorts, trunkPorts;
-		var dedicatedTaken, trunkTaken;
+		var dedicatedTaken, trunkTaken, enabledOption;
 
 		ensureStylesheet();
 
@@ -186,18 +186,21 @@ return view.extend({
 		m.readonly = !L.hasViewPermission();
 
 		/*
-		 * One card, no tabs: the hand-over topology and its VLANs come first,
-		 * the multicast switches that ride on top of them follow in the same
-		 * list. The card is short enough for a flat list, and a tab would hide
-		 * the fact that the IGMP and MLD switches act on the very bridge
-		 * configured above - which is what an operator has to see at once.
+		 * Two cards, no tabs. The first card is the hand-over topology and its
+		 * VLANs; the second starts at the IPv4/IPv6 multicast rows and holds
+		 * every switch that rides on top of the bridge the first card builds.
+		 * A tab would hide the fact that the IGMP and MLD switches act on the
+		 * very bridge configured above, and one long card made the multicast
+		 * half look like more VLAN fields; two cards keep "where does the
+		 * traffic go" and "which groups are forwarded" apart without hiding
+		 * either of them.
 		 *
 		 * The multicast VLAN is deliberately not a field of its own: it is the
 		 * counterpart of the service VLAN - leave it empty and the service
 		 * VLAN carries multicast too - so it stays right below the service
 		 * VLAN. Upstream keeps the two in a flat list as well.
 		 */
-		s = m.section(form.NamedSection, 'config', 'iptv');
+		s = m.section(form.NamedSection, 'config', 'iptv', _('Hand-over and VLANs'));
 		s.anonymous = true;
 		s.addremove = false;
 
@@ -206,6 +209,7 @@ return view.extend({
 		o.default = '0';
 		o.rmempty = false;
 		o.description = _('In set-top box mode the selected LAN port stays out of br-lan for as long as the bridge is enabled.');
+		enabledOption = o;
 
 		o = s.option(form.ListValue, 'mode', _('Hand-over mode'));
 		o.default = 'bridge';
@@ -309,94 +313,92 @@ return view.extend({
 		o.depends({ enabled: '1', mode: 'bridge' });
 
 		/*
-		 * One caption row instead of a tab: the multicast switches below are
-		 * the second half of the same bridge configuration, so they follow the
-		 * VLAN rows in the same card. A DummyValue with an empty value renders
-		 * as a plain label in the theme's label column and carries the group
-		 * description.
+		 * Second card: the multicast rows. They start where they used to act
+		 * as a caption inside the first card, and they now answer their own
+		 * question — which groups are forwarded, and on which VLAN — instead
+		 * of trailing the VLAN list as if they were more of it.
 		 */
-		o = s.option(form.DummyValue, '_multicast_group', _('IPv4 / IPv6 multicast'),
+		s = m.section(form.NamedSection, 'config', 'iptv', _('IPv4 / IPv6 multicast'),
 			_('IGMP handles the IPv4 side, MLD the IPv6 side; both act on the bridge configured above.'));
-		o.rawhtml = true;
-		o.cfgvalue = function() { return ''; };
+		s.anonymous = true;
+		s.addremove = false;
+
+		/* IPv4 side of the multicast card */
+		o = s.option(form.Flag, 'xpon_snooping', _('Enable PON hardware IGMP snooping'),
+			_('The PON MAC learns IGMP joins/leaves through a netfilter hook and programs the PPE multicast flow table, so downstream multicast only crosses the PON when a group has members. This runs in parallel with bridge-level snooping and does not interfere with the IGMP proxy.'));
+		o.default = '0';
+		o.rmempty = false;
 		o.depends('enabled', '1');
 
-	/* IPv4 side of the multicast block */
-	o = s.option(form.Flag, 'xpon_snooping', _('Enable PON hardware IGMP snooping'),
-		_('The PON MAC learns IGMP joins/leaves through a netfilter hook and programs the PPE multicast flow table, so downstream multicast only crosses the PON when a group has members. This runs in parallel with bridge-level snooping and does not interfere with the IGMP proxy.'));
-	o.default = '0';
-	o.rmempty = false;
-	o.depends('enabled', '1');
+		o = s.option(form.Flag, 'xpon_fast_leave', _('Fast leave'),
+			_('Drop the forwarding entry immediately on IGMP Leave, without sending a last-member query. Speeds up channel change but may interrupt a stream if the Leave was for the wrong port.'));
+		o.default = '0';
+		o.rmempty = false;
+		o.depends('xpon_snooping', '1');
 
-	o = s.option(form.Flag, 'xpon_fast_leave', _('Fast leave'),
-		_('Drop the forwarding entry immediately on IGMP Leave, without sending a last-member query. Speeds up channel change but may interrupt a stream if the Leave was for the wrong port.'));
-	o.default = '0';
-	o.rmempty = false;
-	o.depends('xpon_snooping', '1');
+		o = s.option(form.Flag, 'xpon_mvlan', _('Multicast VLAN isolation'),
+			_('Restrict multicast forwarding to the configured multicast VLAN, so IGMP joins on other VLANs do not leak into the multicast flow.'));
+		o.default = '0';
+		o.rmempty = false;
+		o.depends('xpon_snooping', '1');
 
-	o = s.option(form.Flag, 'xpon_mvlan', _('Multicast VLAN isolation'),
-		_('Restrict multicast forwarding to the configured multicast VLAN, so IGMP joins on other VLANs do not leak into the multicast flow.'));
-	o.default = '0';
-	o.rmempty = false;
-	o.depends('xpon_snooping', '1');
+		/*
+		 * The isolation flag alone is a no-op: with the table empty every VLAN
+		 * passes. The entries therefore belong right under it, and the field is
+		 * a plain list so the operator can see exactly what is programmed.
+		 *
+		 * 0 is accepted on purpose. With the IGMP proxy on, the ONU terminates
+		 * the multicast VLAN and hands multicast to the LAN untagged, so the
+		 * driver reports VID 0 for those frames; whitelisting anything else
+		 * would filter out the very traffic the proxy just delivered.
+		 */
+		o = s.option(form.DynamicList, 'xpon_mvlan_list', _('Isolated multicast VLANs'),
+			_('Service VLAN IDs whose multicast traffic may pass the PON. Use 0 for the untagged multicast an enabled IGMP proxy delivers to the LAN. While the list is empty no filtering happens, so at least one entry is needed for isolation to take effect.'));
+		o.datatype = 'or("0",range(1,4094))';
+		o.placeholder = proxyMode() ? '0' : '40';
+		o.rmempty = true;
+		o.depends('xpon_mvlan', '1');
 
-	/*
-	 * The isolation flag alone is a no-op: with the table empty every VLAN
-	 * passes. The entries therefore belong right under it, and the field is a
-	 * plain list so the operator can see exactly what is programmed.
-	 *
-	 * 0 is accepted on purpose. With the IGMP proxy on, the ONU terminates
-	 * the multicast VLAN and hands multicast to the LAN untagged, so the
-	 * driver reports VID 0 for those frames; whitelisting anything else would
-	 * filter out the very traffic the proxy just delivered.
-	 */
-	o = s.option(form.DynamicList, 'xpon_mvlan_list', _('Isolated multicast VLANs'),
-		_('Service VLAN IDs whose multicast traffic may pass the PON. Use 0 for the untagged multicast an enabled IGMP proxy delivers to the LAN. While the list is empty no filtering happens, so at least one entry is needed for isolation to take effect.'));
-	o.datatype = 'or("0",range(1,4094))';
-	o.placeholder = proxyMode() ? '0' : '40';
-	o.rmempty = true;
-	o.depends('xpon_mvlan', '1');
+		if (igmpMvlan) {
+			o = s.option(form.DummyValue, '_xpon_igmp_mvlan', _('PON multicast VLAN table'),
+				_('Live state from airoha-ponctl igmp mvlan.'));
+			o.rawhtml = true;
+			o.cfgvalue = function() { return '<pre>' + igmpMvlan + '</pre>'; };
+		}
 
-	if (igmpMvlan) {
-		o = s.option(form.DummyValue, '_xpon_igmp_mvlan', _('PON multicast VLAN table'),
-			_('Live state from airoha-ponctl igmp mvlan.'));
-		o.rawhtml = true;
-		o.cfgvalue = function() { return '<pre>' + igmpMvlan + '</pre>'; };
-	}
+		o = s.option(form.Flag, 'igmp_snooping', _('Enable bridge IGMP snooping'),
+			_('The bridge learns which port joined a group and stops flooding multicast to the remaining ports.'));
+		o.default = '1';
+		o.rmempty = false;
+		o.depends('enabled', '1');
 
-	o = s.option(form.Flag, 'igmp_snooping', _('Enable bridge IGMP snooping'),
-		_('The bridge learns which port joined a group and stops flooding multicast to the remaining ports.'));
-	o.default = '1';
-	o.rmempty = false;
-	o.depends('enabled', '1');
+		o = s.option(form.Flag, 'igmp_proxy', _('Enable IGMP proxy'),
+			_('The ONU joins the groups on behalf of the set-top box instead of bridging the reports. Set-top box mode only: a proxy has to terminate the VLAN, which single cable mode does not do.'));
+		o.default = '0';
+		o.rmempty = false;
+		o.depends({ enabled: '1', mode: 'bridge' });
 
-	o = s.option(form.Flag, 'igmp_proxy', _('Enable IGMP proxy'),
-		_('The ONU joins the groups on behalf of the set-top box instead of bridging the reports. Set-top box mode only: a proxy has to terminate the VLAN, which single cable mode does not do.'));
-	o.default = '0';
-	o.rmempty = false;
-	o.depends({ enabled: '1', mode: 'bridge' });
+		o = s.option(form.Flag, 'multicast_querier', _('Enable multicast querier'),
+			_('Recommended together with snooping: the bridge sends its own general queries so group memberships do not time out and interrupt the stream.'));
+		o.default = '0';
+		o.rmempty = false;
+		o.depends('enabled', '1');
 
-	o = s.option(form.Flag, 'multicast_querier', _('Enable multicast querier'),
-		_('Recommended together with snooping: the bridge sends its own general queries so group memberships do not time out and interrupt the stream.'));
-	o.default = '0';
-	o.rmempty = false;
-	o.depends('enabled', '1');
+		if (igmpStatus) {
+			o = s.option(form.DummyValue, '_xpon_igmp_status', _('PON IGMP module status'),
+				_('Live state from airoha-ponctl igmp show.'));
+			o.rawhtml = true;
+			o.cfgvalue = function() { return '<pre>' + igmpStatus + '</pre>'; };
+		}
 
-	if (igmpStatus) {
-		o = s.option(form.DummyValue, '_xpon_igmp_status', _('PON IGMP module status'),
-			_('Live state from airoha-ponctl igmp show.'));
-		o.rawhtml = true;
-		o.cfgvalue = function() { return '<pre>' + igmpStatus + '</pre>'; };
-	}
+		if (igmpFwd) {
+			o = s.option(form.DummyValue, '_xpon_igmp_fwd', _('PON multicast forwarding table'),
+				_('Live state from airoha-ponctl igmp fwd.'));
+			o.rawhtml = true;
+			o.cfgvalue = function() { return '<pre>' + igmpFwd + '</pre>'; };
+		}
 
-	if (igmpFwd) {
-		o = s.option(form.DummyValue, '_xpon_igmp_fwd', _('PON multicast forwarding table'),
-			_('Live state from airoha-ponctl igmp fwd.'));
-		o.rawhtml = true;
-		o.cfgvalue = function() { return '<pre>' + igmpFwd + '</pre>'; };
-	}
-
-		/* IPv6 side, same block */
+		/* IPv6 side, same card */
 		o = s.option(form.Flag, 'mld_snooping', _('Enable MLD snooping'),
 			_('Same kernel switch as IGMP snooping: the Linux bridge enables IGMP and MLD snooping together, so turning on either one turns on both.'));
 		o.default = '0';
@@ -409,6 +411,38 @@ return view.extend({
 		o.rmempty = false;
 		o.depends({ enabled: '1', mode: 'bridge' });
 
-		return m.render();
+		/*
+		 * Both cards edit the same UCI section, so LuCI stamps the same
+		 * cbi-section-node id twice. Nothing looks that node up by id, but a
+		 * duplicate id is invalid HTML: drop it from the second card.
+		 *
+		 * Every row of the multicast card depends on `enabled`, so turning the
+		 * service off would leave a titled but empty card behind. Hide the card
+		 * as a whole, drifting with the same switch as its rows: the anchor is
+		 * the first row's option id, which exists whether or not it is shown.
+		 */
+		return m.render().then(function(node) {
+			var nodes = node.querySelectorAll('.cbi-section-node[data-section-id="config"]');
+			var anchor = node.querySelector('#cbi-onu-iptv-config-xpon_snooping');
+			var card = anchor ? anchor.closest('.cbi-section') : null;
+			var i;
+
+			for (i = 1; i < nodes.length; i++)
+				nodes[i].removeAttribute('id');
+
+			function syncMulticastCard(value) {
+				if (card)
+					card.classList.toggle('hidden', value !== '1');
+			}
+
+			if (card) {
+				enabledOption.onchange = function(ev, section_id, value) {
+					syncMulticastCard(value);
+				};
+				syncMulticastCard(enabledOption.formvalue('config'));
+			}
+
+			return node;
+		});
 	}
 });

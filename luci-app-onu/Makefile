@@ -88,7 +88,20 @@ PKG_VERSION:=0.1.0
 # failure happened before the network config was rewritten. The filter half is
 # now written on its own (offload degrades to the software path with a log
 # line), and leaving bridge mode drops the leftover table bridge wanup.
-PKG_RELEASE:=27
+# 28: the PON status page puts the optical module's supply voltage and TX bias
+# current in the line details, right after the configuration state and before
+# PHY ready: both drive the module rather than the protocol, so they stay
+# readable while the line is still hunting for a signal.
+# 29: the IPTV page is two cards instead of one flat list. The IPv4/IPv6
+# multicast caption row becomes the title of the second card, which now holds
+# every IGMP/MLD switch; the first card keeps the hand-over topology and its
+# VLANs. The multicast strings had no Chinese translation at all, and one po
+# entry had lost its separator line.
+# 30: onu.css followed the system preference only, so with argon.mode forced to
+# dark on a light-preference machine the tiles stayed white on a dark card. The
+# --pon-* palette now keys on data-argon-mode (dark / light / normal), and the
+# media query is used only for the "normal" and non-Argon cases.
+PKG_RELEASE:=30
 
 PKG_LICENSE:=Apache-2.0 GPL-2.0-only
 
