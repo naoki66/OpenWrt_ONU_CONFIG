@@ -1629,7 +1629,38 @@ spec 覆盖，但前端不暴露：它属于「不要让人手调坏」的那一
 引用的词条。解析时按引号感知地切参数，行内注释里提到的 `_()` 不算调用——这两点写错过一次，
 分别导致"带逗号的句子全被判成空译文"和"status.js 多出一条空词条"。
 
-**为什么不在这里编译 `.lmo`**：LuCI 的 lmo 是私有二进制格式（加载器编译在 `ucode/luci/core.so`
-里），本机没有 `po2lmo`，也没有可读的格式说明。手工拼一个格式错误的 lmo 会让**整份**译文失效，
-比不编译更糟。`.lmo` 由 `luci-i18n-onu-zh-cn` 在构建时生成：改了 po 就要重装这个包才会生效
-（`PO-Revision-Date` 已在每次清理时更新，便于确认构建用的是哪一版）。
+**编译 `.lmo`：`tools/po2lmo.py`**
+
+LuCI 不在运行时读 `.po`，读的是 `/usr/lib/lua/luci/i18n/<pkg>.<lang>.lmo`。这个二进制**由构建期
+生成**，所以在真机上手工改了 po 是不会生效的——表现就是"新加的卡片整块还是英文"，而老条目正常。
+（这条踩过一次：真机 `onu.zh-cn.lmo` 是 10 月 23 日的，10 月 25 日加的 VLAN 探测卡片一条都没有。）
+
+`tools/po2lmo.py` 是 luci-base `src/po2lmo.c` 的逐行移植（哈希取自 `src/lib/lmo.c` 的
+`sfh_hash`，即 Paul Hsieh 的 SuperFastHash），格式：
+
+    [ 译文块：每条 NUL 结尾、4 字节对齐 ]
+    [ 索引：key_id, val_id, offset, length，4×uint32 大端，按 key_id 升序 ]
+    [ 索引起始偏移，uint32 大端 ]
+
+    python3 tools/po2lmo.py po/zh_Hans/onu.po onu.zh-cn.lmo
+    ssh root@10.10.10.1 'cat > /usr/lib/lua/luci/i18n/onu.zh-cn.lmo' < onu.zh-cn.lmo
+
+三个必须知道的细节：
+
+1. **译文与原文哈希相同的条目会被丢掉**（C 工具里 `if (key_id != val_id)`），所以 `PPPoE`、
+   `VLAN`、`OMCI` 这类专有名词本来就不在 lmo 里，查不到属于正常。
+2. **读侧会先归一化空白再哈希**（`lmo_canon_hash`：连续空白压成一个空格、去掉尾部空格），
+   写侧哈希的是**原始 msgid**。两者对"首尾无空格、内部无连续空格"的 msgid 才一致——所以
+   msgid 里不能有多余空格，否则译文永远命中不到。
+3. lmo 里同时装着**所有包**的目录，`lmo_translate` 返回第一个命中的归档。`None` / `Note` /
+   `Off` / `Active` / `Manual` / `IP address` / `Traffic` 这类通用词在 luci-base、其它 app 里也有，
+   最终显示哪一个取决于归档遍历顺序——这不是我们这份目录缺失，是 LuCI 的跨包优先级。
+
+**验证方式**（不需要 LuCI 会话）：真机上 `lua` 和 `/usr/lib/lua/luci/i18n.lua` 都在，直接用
+LuCI 自己的读取器跑一遍：
+
+    lua -e 'local i=require "luci.i18n"; i.setlanguage("zh-cn"); print(i.translate("Start scan"))'
+
+实测：po 里 676 条非同名词条，**664 条**在真机上返回的正是 po 里的 msgstr，剩余 12 条是上一条
+说的跨包通用词（`Traffic` → 收发、`Active` → 活动、`Note` → 备注 等）。
+
