@@ -5,3 +5,8 @@
 /.workbuddy/
 # Local analysis reports kept out of the tree
 /docs
+# Test fixtures: captured snapshots contain real client MACs and addresses
+/luci-app-clients/.test/
+
+# Local build artifacts
+/.build/

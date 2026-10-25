@@ -14,14 +14,6 @@
 			"path": "onu/status"
 		}
 	},
-	"admin/onu/hosts": {
-		"title": "ONU Intranet",
-		"order": 47,
-		"action": {
-			"type": "view",
-			"path": "onu/hosts"
-		}
-	},
 	"admin/onu/hardware": {
 		"title": "ONU Hardware",
 		"order": 20,

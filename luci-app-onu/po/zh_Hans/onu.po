@@ -1940,32 +1940,8 @@ msgstr "PON 组播转发表"
 msgid "Live state from airoha-ponctl igmp fwd."
 msgstr "来自 airoha-ponctl igmp fwd 的实时状态。"
 
-msgid "ONU Intranet"
-msgstr "ONU 内网"
-
-msgid "Online hosts"
-msgstr "在线主机"
-
-msgid "Hosts currently seen on the LAN, with their addresses, MAC and live traffic counters."
-msgstr "当前局域网中在线的主机，含地址、MAC 与实时流量统计。"
-
 msgid "State"
 msgstr "状态"
-
-msgid "Online"
-msgstr "在线"
-
-msgid "Offline"
-msgstr "离线"
-
-msgid "Hostname"
-msgstr "主机名"
-
-msgid "IPv4 address"
-msgstr "IPv4 地址"
-
-msgid "IPv6 address"
-msgstr "IPv6 地址"
 
 msgid "MAC address"
 msgstr "MAC 地址"
@@ -1976,62 +1952,11 @@ msgstr "上传"
 msgid "Download"
 msgstr "下载"
 
-msgid "Total traffic"
-msgstr "总流量"
-
-msgid "Connection count"
-msgstr "连接数"
-
-msgid "No hosts are online right now."
-msgstr "当前没有在线主机。"
-
-msgid "Expired"
-msgstr "已过期"
-
-msgid "%d online / %d total"
-msgstr "%d 台在线 / 共 %d 台"
-
-msgid "Rates are sampled every two seconds from conntrack accounting, which also counts hardware-offloaded flows. Total traffic is the stored history plus this session; the two bandwidth tiles are in Mbps, per-host rates in KiB/s."
-msgstr "速率每 2 秒从 conntrack 计费中采样一次，硬件卸载的流同样计数；总流量＝已保存的历史＋本次会话。上方两个带宽瓦片以 Mbps 计，主机行内速率以 KiB/s 计。"
-
-msgid "Active connections"
-msgstr "活动连接数"
-
-msgid "Online users"
-msgstr "在线用户数"
-
-msgid "Total upload bandwidth"
-msgstr "上传总带宽"
-
-msgid "Total download bandwidth"
-msgstr "下载总带宽"
-
 msgid "of %s"
 msgstr "共 %s"
 
-msgid "Assigned by %s"
-msgstr "由 %s 分配"
-
-msgid "Static lease"
-msgstr "静态保留"
-
 msgid "Manual"
 msgstr "手动配置"
-
-msgid "IPv4 addresses are coloured by who assigned them: a DHCP lease, a static lease reserved in the DHCP configuration, or an address set on the device itself."
-msgstr "IPv4 地址按分配方式着色：绿色为 DHCP 动态租约，紫色为 DHCP 配置里的静态保留，玫红色为设备上手工设置的地址。"
-
-msgid "Static lease: reserved in the DHCP configuration, so the address never changes"
-msgstr "静态保留：在 DHCP 配置里固定分配，因此地址不会变化"
-
-msgid "Configured on the device itself, not handed out by DHCP"
-msgstr "设备上手工设置的地址，不由 DHCP 分配"
-
-msgid "IPv6 addresses are coloured by how the address was assigned; a host can carry both kinds at once."
-msgstr "IPv6 地址按分配方式着色：DHCPv6 为蓝色，SLAAC 为橙色；同一台设备可以同时拥有两种地址。"
-
-msgid "Sort by %s"
-msgstr "按 %s 排序"
 
 msgid "Scan stopped: %s"
 msgstr "探测已停止：%s"

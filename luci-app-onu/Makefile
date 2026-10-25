@@ -27,9 +27,10 @@ LUCI_TITLE:=LuCI ONU configuration
 # flow sits in a non-default conntrack zone. internet-apply sets that zone on
 # every frame crossing br-wanup; without this package the `nft -c` probe fails
 # and the bridge silently stays in the software path.
-# ucode backs onu-online-hosts, the data source of the Intranet page. It arrives
-# with luci-base anyway; naming it keeps the helper's shebang honest if that ever
-# stops being true.
+# ucode is no longer named here: the Intranet page and its onu-online-hosts
+# helper moved to luci-app-clients, and every remaining script in this package
+# is /bin/sh. luci-base still pulls ucode in, so nothing that shells out to it
+# would break either way.
 #
 # The VLAN detection card on the diagnostics page drives three helpers that are
 # not part of luci-base: pppoe-discovery (its own tiny package - ppp-mod-pppoe
@@ -37,7 +38,7 @@ LUCI_TITLE:=LuCI ONU configuration
 # ip-full is needed for `ip link add ... type vlan`, which ip-tiny may build
 # without. Each of them is also probed at runtime, so a stripped image degrades
 # to "not installed" instead of failing the page.
-LUCI_DEPENDS:=+luci-base +ucode +airoha-ponctl +airoha-pond \
+LUCI_DEPENDS:=+luci-base +airoha-ponctl +airoha-pond \
 	+mtd +ubi-utils +nand-utils +jshn +jsonfilter \
 	+firewall4 +kmod-nft-bridge +kmod-nft-offload +kmod-nf-conntrack-bridge \
 	+omcproxy +ppp-mod-pppoe +pppoe-discovery +tcpdump +ip-full
@@ -171,7 +172,19 @@ PKG_VERSION:=0.1.0
 # observed list, and only while it is streaming. A hit only pre-fills the
 # internet page through a query argument: nothing is written to UCI by the scan.
 # The collect bundle now carries the scan state and log, and onu-internet.
-PKG_RELEASE:=38
+# 39: the Intranet page (admin/onu/hosts) and its onu-online-hosts helper are
+# gone: the page moved to luci-app-clients, which serves it - plus a LAN/WAN
+# traffic split and a DNS query tab - on targets that never install this
+# package. +ucode left the dependency list with it, as did the luci-rpc
+# lease/hint grants that nothing else here used. onu.css still carries the
+# .onu-hosts rules nothing references now; they are dead weight to drop the next
+# time that file is opened.
+# 40: finish the cleanup 39 promised. onu.css drops the 43 .onu-hosts rules
+# nothing referenced any more (1189 -> 894 lines), DESIGN.md loses section 10 and
+# the menu-table row, onu.po loses the 25 entries only that page used (709 ->
+# 684), and the 501 KB OUI icon bundle leaves the package for luci-app-clients -
+# it was the last thing here that another page reached into.
+PKG_RELEASE:=40
 
 PKG_LICENSE:=Apache-2.0 GPL-2.0-only
 

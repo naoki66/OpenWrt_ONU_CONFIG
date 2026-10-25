@@ -1,14 +1,13 @@
 {
 	"luci-app-onu": {
-		"description": "Grant access to PON configuration, board identity, calibration data, the internet service, the IPTV bridge, voice and the LAN host list with its traffic history",
+		"description": "Grant access to PON configuration, board identity, calibration data, the internet service, the IPTV bridge and voice",
 		"read": {
 			"cgi-io": [ "exec" ],
 			"uci": [ "pon", "airoha-pon-debug", "onu-internet", "onu-iptv", "onu-voice", "network", "dhcp" ],
 			"ubus": {
 				"file": [ "read", "exec" ],
 				"network.device": [ "status" ],
-				"network.interface": [ "dump" ],
-				"luci-rpc": [ "getDHCPLeases", "getHostHints" ]
+				"network.interface": [ "dump" ]
 			},
 			"file": {
 				"/usr/sbin/ponctl --device * status": [ "exec" ],
@@ -18,9 +17,6 @@
 				"/usr/libexec/pon-board-identity read *": [ "exec" ],
 				"/usr/libexec/airoha-pon-data list": [ "exec" ],
 				"/usr/libexec/airoha-pon-data read *": [ "exec" ],
-				"/usr/libexec/onu-online-hosts": [ "exec" ],
-				"/usr/libexec/onu-online-hosts status *": [ "exec" ],
-				"/usr/libexec/onu-online-hosts store *": [ "exec" ],
 				"/usr/libexec/onu-vlan-scan status": [ "exec" ],
 				"/usr/libexec/onu-vlan-scan context": [ "exec" ],
 				"/tmp/pon-board-backup.bin": [ "read" ],
