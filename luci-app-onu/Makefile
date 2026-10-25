@@ -30,10 +30,17 @@ LUCI_TITLE:=LuCI ONU configuration
 # ucode backs onu-online-hosts, the data source of the Intranet page. It arrives
 # with luci-base anyway; naming it keeps the helper's shebang honest if that ever
 # stops being true.
+#
+# The VLAN detection card on the diagnostics page drives three helpers that are
+# not part of luci-base: pppoe-discovery (its own tiny package - ppp-mod-pppoe
+# does NOT pull it in), udhcpc (busybox) and tcpdump for the passive listen.
+# ip-full is needed for `ip link add ... type vlan`, which ip-tiny may build
+# without. Each of them is also probed at runtime, so a stripped image degrades
+# to "not installed" instead of failing the page.
 LUCI_DEPENDS:=+luci-base +ucode +airoha-ponctl +airoha-pond \
 	+mtd +ubi-utils +nand-utils +jshn +jsonfilter \
 	+firewall4 +kmod-nft-bridge +kmod-nft-offload +kmod-nf-conntrack-bridge \
-	+omcproxy +ppp-mod-pppoe
+	+omcproxy +ppp-mod-pppoe +pppoe-discovery +tcpdump +ip-full
 PKG_VERSION:=0.1.0
 # 10: the shipped voice configuration drops the two line sections - the board has
 # a single FXS port, so its parameters moved into the voice profile.
@@ -146,7 +153,25 @@ PKG_VERSION:=0.1.0
 # the middle case, because this firmware reports a reserved host with an ordinary
 # lease expiry, so the lease table cannot separate it from a dynamic one; the
 # grant is read-only and the page stays unable to change a reservation.
-PKG_RELEASE:=37
+# 38: the diagnostics page gains a "VLAN detection" card between the line
+# diagnostics and the operations card. /usr/libexec/onu-vlan-scan walks the
+# uplink one VLAN at a time with pppoe-discovery (discovery only, no session),
+# falls back to udhcpc where no BRAS answers, probes the untagged uplink and
+# counts the tags the OLT already floods, and reports the access concentrator or
+# the offered lease per hit. The pace is deliberately slow and batched: a BRAS
+# rate-limits PADI, and roughly 40 in a couple of minutes silence the whole line
+# for 10-15 minutes - which would turn every further probe into a false
+# negative. Once a VLAN has answered it is re-probed after every batch and the
+# scan stops itself if it goes quiet. The passive pass reads one *or two* 802.1q
+# tags out of the same capture (QinQ is how a multicast service is often built)
+# and classifies each chain as IGMP / multicast / PPPoE / DHCP / other instead of
+# guessing from a group address range, which differs by region; the group
+# addresses are only sampled as evidence. A multicast VLAN can never be probed -
+# it answers no PADI and usually no DHCP - so it only ever shows up in that
+# observed list, and only while it is streaming. A hit only pre-fills the
+# internet page through a query argument: nothing is written to UCI by the scan.
+# The collect bundle now carries the scan state and log, and onu-internet.
+PKG_RELEASE:=38
 
 PKG_LICENSE:=Apache-2.0 GPL-2.0-only
 

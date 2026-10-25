@@ -4,6 +4,7 @@
 'require form';
 'require network';
 'require uci';
+'require ui';
 'require view';
 
 var STYLESHEET = 'view/onu/onu.css';
@@ -183,6 +184,115 @@ function derivedDevices() {
 			return '%s + LAN ports -> %s'.format(uplink, BRIDGE_DEVICE);
 		return '%s (%s) + LAN ports -> %s'.format(iface, VLAN_DEVICE, BRIDGE_DEVICE);
 	}
+}
+
+/*
+ * The VLAN detection page on the diagnostics view hands a hit over as a query
+ * argument. This page opens with that value already in the field, so the
+ * operator only has to confirm it together with the mode, the credentials and
+ * the LAN ports - and nothing is written to UCI before Save, exactly as if it
+ * had been typed by hand.
+ *
+ * The value is a hint, not a fact: the scan can only prove that something
+ * answered on that VLAN.
+ */
+function requestArgs() {
+	var args = {};
+	var search = (window.location.search || '').replace(/^\?/, '');
+
+	if (!search)
+		return args;
+
+	search.split('&').forEach(function(pair) {
+		var index, key, value;
+
+		if (!pair)
+			return;
+
+		index = pair.indexOf('=');
+		key = (index < 0) ? pair : pair.slice(0, index);
+		value = (index < 0) ? '' : pair.slice(index + 1);
+
+		try {
+			args[decodeURIComponent(key)] = decodeURIComponent(value);
+		}
+		catch (e) {
+			args[key] = value;
+		}
+	});
+
+	return args;
+}
+
+function fireChange(element) {
+	if (element)
+		element.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+/*
+ * depends() removes and rebuilds rows on every change, so a field that was
+ * hidden can appear a tick later. Retry instead of guessing a delay.
+ */
+function whenElement(id, callback, tries) {
+	var element = document.getElementById(id);
+
+	if (element)
+		return callback(element);
+
+	if ((tries || 0) <= 0)
+		return;
+
+	window.setTimeout(function() {
+		whenElement(id, callback, tries - 1);
+	}, 50);
+}
+
+function applyDetectedVlan() {
+	var args = requestArgs();
+	var untag = (args.untag === '1');
+	var vlan = (args.vlan || '').replace(/[^0-9]/g, '');
+	var id = parseInt(vlan, 10);
+
+	if (!untag && !(id >= 1 && id <= 4094))
+		return;
+
+	/* The VLAN row only exists while the service is enabled. */
+	whenElement('cbi.onu-internet.config.enabled', function(enabled) {
+		if (!enabled.checked) {
+			enabled.checked = true;
+			fireChange(enabled);
+		}
+
+		whenElement('cbi.onu-internet.config.transparent_mode', function(modeField) {
+			modeField.value = untag ? 'untag' : 'tag';
+			fireChange(modeField);
+
+			if (args.mode === 'pppoe' || args.mode === 'dhcp') {
+				whenElement('cbi.onu-internet.config.mode', function(modeSelect) {
+					modeSelect.value = args.mode;
+					fireChange(modeSelect);
+				}, 20);
+			}
+
+			if (untag) {
+				ui.addNotification(null, E('p', {},
+					_('The line answered without a VLAN tag, so transparent mode is set to UNTAG. Check the remaining fields and save.')), 'info');
+				return;
+			}
+
+			whenElement('cbi.onu-internet.config.vlan', function(field) {
+				field.value = vlan;
+				fireChange(field);
+				field.focus();
+
+				if (field.select)
+					field.select();
+
+				ui.addNotification(null, E('p', {},
+					_('VLAN %s was filled in from the VLAN detection result. Check the remaining fields and save.').format(vlan)), 'info');
+			}, 40);
+		}, 20);
+	}, 20);
 }
 
 return view.extend({
@@ -438,7 +548,16 @@ return view.extend({
 		 * the whole row in UNTAG, which is both simpler and safer than
 		 * disabling it - a disabled required field still failed validation
 		 * with "must not be empty".
+		 *
+		 * The only post-render work left is the value the VLAN detection page
+		 * brought along, and it is applied after the tree exists, because the
+		 * rows it touches are created by the form itself.
 		 */
-		return m.render();
+		return m.render().then(function(map) {
+			if (!m.readonly)
+				applyDetectedVlan();
+
+			return map;
+		});
 	}
 });

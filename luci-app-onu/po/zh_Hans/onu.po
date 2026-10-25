@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: luci-app-onu\n"
-"PO-Revision-Date: 2026-10-24 03:42+0800\n"
+"PO-Revision-Date: 2026-10-25 18:06+0800\n"
 "Last-Translator: Ziyou Xu <xuziyougm@gmail.com>\n"
 "Language: zh_Hans\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -9,6 +9,9 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "AC address %s"
+msgstr "AC 地址 %s"
 
 msgid "Accepted"
 msgstr "认证通过"
@@ -19,6 +22,15 @@ msgstr "当前 Alloc-ID"
 msgid "Active GEM-ID"
 msgstr "当前 GEM-ID"
 
+msgid "Also probe"
+msgstr "另外探测"
+
+msgid "An untagged answer means the line carries the service without a VLAN: use transparent mode UNTAG on the Internet page."
+msgstr "无标签应答说明这条线路不靠 VLAN 承载业务：请在上网页把透明模式改为 UNTAG。"
+
+msgid "Answer from the line"
+msgstr "上游应答"
+
 msgid "Applied"
 msgstr "已应用"
 
@@ -28,14 +40,143 @@ msgstr "承载 DHCP、鉴权与点播业务；未单独设置组播 VLAN 时组�
 msgid "Choose the mode according to the carrier's requirements."
 msgstr "请按运营商的要求选择线路模式。"
 
+msgid "Custom"
+msgstr "自定义"
+
+msgid "DHCP request"
+msgstr "DHCP 请求"
+
+msgid "DHCP server answered"
+msgstr "有 DHCP 服务器应答"
+
 msgid "Enable"
 msgstr "启用"
+
+msgid "Full range 1-4094"
+msgstr "全量 1-4094"
+
+msgid "Gateway %s"
+msgstr "网关 %s"
 
 msgid "IGMP upstream VLAN"
 msgstr "IGMP 上行 VLAN"
 
+msgid "Include the VLAN in use"
+msgstr "含当前在用 VLAN"
+
 msgid "IPTV"
 msgstr "IPTV"
+
+msgid "Lease %s offered"
+msgstr "分配到地址 %s"
+
+msgid "No answer yet. A negative result is not proof of absence: on GPON the upstream mapping is written by the OLT, so a VLAN it never mapped cannot answer."
+msgstr "暂无应答。探测不到不等于没有业务：GPON 的上行映射由 OLT 下发，OLT 没有映射的 VLAN 本来就不会回包。"
+
+msgid "No scan has been run since the last boot."
+msgstr "本次启动后尚未探测。"
+
+msgid "No VLAN tag"
+msgstr "不带 VLAN 标签"
+
+msgid "Pick at least one probe."
+msgstr "至少选择一种探测方式。"
+
+msgid "PPPoE access concentrator answered"
+msgstr "有 PPPoE 接入服务器应答"
+
+msgid "PPPoE discovery"
+msgstr "PPPoE 发现"
+
+msgid "Probe"
+msgstr "探测方式"
+
+msgid "Probed uplink: %s"
+msgstr "探测的上行口：%s"
+
+msgid "Probes"
+msgstr "探针"
+
+msgid "Range"
+msgstr "探测范围"
+
+msgid "Reading the scan state..."
+msgstr "正在读取探测状态…"
+
+msgid "Scan failed: %s"
+msgstr "探测失败：%s"
+
+msgid "Scan finished: %s VLANs checked in %s, %s answers."
+msgstr "探测完成：共探测 %s 个 VLAN，用时 %s，%s 处应答。"
+
+msgid "Scan is starting."
+msgstr "探测即将开始。"
+
+msgid "Scan stopped after %s of %s VLANs, %s answers."
+msgstr "探测已停止：完成 %s / %s 个 VLAN，%s 处应答。"
+
+msgid "Server %s"
+msgstr "服务器 %s"
+
+msgid "Service name %s"
+msgstr "服务名 %s"
+
+msgid "Start scan"
+msgstr "开始探测"
+
+msgid "Stop"
+msgstr "停止"
+
+msgid "The line answered without a VLAN tag, so transparent mode is set to UNTAG. Check the remaining fields and save."
+msgstr "这条线路不带 VLAN 标签就有应答，透明模式已改为 UNTAG。请确认其余字段后保存。"
+
+msgid "The scan did not start."
+msgstr "探测未能启动。"
+
+msgid "The untagged probe only runs PPPoE discovery. The VLAN the internet service already uses is skipped unless it is ticked here."
+msgstr "无标签探测只做 PPPoE 发现；上网业务正在使用的 VLAN 默认跳过，勾选后才探测。"
+
+msgid "The VLAN range must be within 1-4094."
+msgstr "VLAN 范围必须在 1-4094 之间。"
+
+msgid "The VLAN scan helper returned no usable status."
+msgstr "VLAN 探测助手没有返回可用状态。"
+
+msgid "Unable to read the scan status: %s"
+msgstr "无法读取探测状态：%s"
+
+msgid "Unable to start the scan: %s"
+msgstr "无法启动探测：%s"
+
+msgid "Unable to stop the scan: %s"
+msgstr "无法停止探测：%s"
+
+msgid "unknown mode"
+msgstr "模式未知"
+
+msgid "Untagged"
+msgstr "无标签"
+
+msgid "Untagged uplink"
+msgstr "无标签上行"
+
+msgid "Use as internet VLAN"
+msgstr "用作上网 VLAN"
+
+msgid "Use as untagged"
+msgstr "按无标签使用"
+
+msgid "VLAN"
+msgstr "VLAN"
+
+msgid "VLAN %s is skipped because the internet service already uses it."
+msgstr "VLAN %s 已跳过：上网业务正在使用它。"
+
+msgid "VLAN %s was filled in from the VLAN detection result. Check the remaining fields and save."
+msgstr "VLAN %s 已从探测结果填入，请确认其余字段后保存。"
+
+msgid "VLAN detection"
+msgstr "VLAN 探测"
 
 msgid "voice"
 msgstr "语音"
@@ -210,6 +351,9 @@ msgstr "上传并写入"
 
 msgid "Board identity file written to %s and verified. Reboot the device to apply it."
 msgstr "校准分区文件已写入 %s 并通过读回校验，请重启设备使其生效。"
+
+msgid "When the operator did not hand a VLAN down, this probes the uplink for one that answers. Discovery only: no session is dialled and no credential is submitted, so the result is a hint that pre-fills the Internet page."
+msgstr "运营商没有下发 VLAN 时，逐个探测上行口上真正有应答的 VLAN。只做发现：不发起会话、不提交凭据，结果只作为上网页的预填建议。"
 
 msgid "Writing the board identity file failed: %s"
 msgstr "写入校准分区文件失败：%s"
@@ -1888,3 +2032,108 @@ msgstr "IPv6 地址按分配方式着色：DHCPv6 为蓝色，SLAAC 为橙色；
 
 msgid "Sort by %s"
 msgstr "按 %s 排序"
+
+msgid "Scan stopped: %s"
+msgstr "探测已停止：%s"
+
+msgid "Common operator VLANs"
+msgstr "运营商常见 VLAN"
+
+msgid "A BRAS rate-limits discovery packets: about forty PADI within a couple of minutes silences the whole line for ten to fifteen minutes, and every probe after that reports a false negative. This card therefore walks one VLAN at a time with a pause, and stops itself as soon as a VLAN that answered earlier goes quiet. The common list is a few minutes, the full range is hours."
+msgstr "BRAS 会对发现报文限速：两三分钟内约四十个 PADI 就能让整条线路静默十到十五分钟，之后每次探测都会得到假阴性。因此本卡片逐个 VLAN 探测、彼此留出间隔，并在先前有应答的 VLAN 突然不响应时立刻停止。常见清单几分钟，全量要按小时计。"
+
+msgid "The DHCP probe only runs on VLANs where no BRAS answered, and releases the lease again. Leave it on for IPoE lines."
+msgstr "DHCP 探针只在没有 BRAS 应答的 VLAN 上运行，并会释放租约。IPoE 线路请保持开启。"
+
+msgid "%d multicast"
+msgstr "组播 %d"
+
+msgid "%d IGMP"
+msgstr "IGMP %d"
+
+msgid "other traffic"
+msgstr "其它流量"
+
+msgid "%d frames"
+msgstr "%d 帧"
+
+msgid "about %s left"
+msgstr "剩余约 %s"
+
+msgid "Checking one VLAN at a time."
+msgstr "正在逐个 VLAN 探测。"
+
+msgid "Preparing the scan."
+msgstr "正在准备探测。"
+
+msgid "No answer yet."
+msgstr "暂无应答。"
+
+msgid "Observed"
+msgstr "下行观察"
+
+msgid "Tags are shown outer / inner. Traffic seen here says nothing about whether the VLAN can carry your service - a multicast VLAN for instance never answers a probe and only shows up while it streams."
+msgstr "标签按「外层 / 内层」显示。这里看到的只是流量，不代表该 VLAN 能承载你的业务——例如组播 VLAN 从不回应探测，只在该 VLAN 推流时才看得到。"
+
+msgid "Nothing arrived on the uplink while listening. A multicast VLAN is only visible while that VLAN is streaming: switch the set-top box on or change channel, then listen again."
+msgstr "侦听期间上行没有任何下行帧。组播 VLAN 只有在该 VLAN 正在推流时才看得到：打开机顶盒或换个台，再侦听一次。"
+
+msgid "Each probe runs on its own temporary sub-interface with its own MAC address, so it is never mistaken for the running session."
+msgstr "每次探测都用独立的临时子接口和自己的 MAC 地址，不会被误认成正在运行的会话。"
+
+msgid "Upstream device"
+msgstr "上游设备"
+
+msgid "no answer"
+msgstr "无应答"
+
+msgid "not configured"
+msgstr "未配置"
+
+msgid "up %s"
+msgstr "已连接 %s"
+
+msgid "connecting"
+msgstr "正在连接"
+
+msgid "down"
+msgstr "未连接"
+
+msgid "default via %s"
+msgstr "默认路由 %s"
+
+msgid "DNS %d"
+msgstr "DNS %d 个"
+
+msgid "no default route"
+msgstr "无默认路由"
+
+msgid "session up"
+msgstr "会话已建立"
+
+msgid "PADO timeout - VLAN or line"
+msgstr "PADO 超时（VLAN 或线路）"
+
+msgid "authentication failed - credentials"
+msgstr "认证失败（账号密码）"
+
+msgid "hook crashed - netifd not notified"
+msgstr "钩子崩溃（netifd 未收到通知）"
+
+msgid "no record"
+msgstr "无记录"
+
+msgid "unknown"
+msgstr "未知"
+
+msgid "Service"
+msgstr "业务"
+
+msgid "Traffic"
+msgstr "收发"
+
+msgid "Route"
+msgstr "路由"
+
+msgid "Dial log"
+msgstr "拨号日志"

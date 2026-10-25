@@ -45,6 +45,7 @@
 :root {
 	--pon-surface: #fff;
 	--pon-chip: #f4f5f7;
+	--pon-track: #e9ebef;
 	--pon-rule: #dee2e6;
 	--pon-text: #32325d;
 	--pon-muted: #8898aa;
@@ -66,6 +67,7 @@
 html[data-argon-mode="dark"] {
 	--pon-surface: #252526;
 	--pon-chip: #252526;
+	--pon-track: #34343a;
 	--pon-rule: #3c3c3c;
 	--pon-text: #ccc;
 	--pon-muted: #a1a1aa;
@@ -85,6 +87,7 @@ html[data-argon-mode="dark"] {
 	html:not([data-argon-mode]) {
 		--pon-surface: #252526;
 		--pon-chip: #252526;
+		--pon-track: #34343a;
 		--pon-rule: #3c3c3c;
 		--pon-text: #ccc;
 		--pon-muted: #a1a1aa;
@@ -672,3 +675,515 @@ html[data-argon-mode="dark"] {
 	margin-right: 0.5rem;
 }
 
+
+/*
+ * VLAN detection panel (diagnostics page).
+ *
+ * A control panel, not a form: the rows are a grid with one fixed label column,
+ * so the radio groups, the checkboxes and the range inputs all sit on the same
+ * vertical line instead of drifting with the length of their labels. The
+ * progress bar is a capsule inset from the card edges - a full-bleed bar reads
+ * as a section divider rather than as a value - and it animates both the fill
+ * and, while a scan runs, a slow sheen that says "still working" without a
+ * spinner.
+ */
+
+/*
+ * Argon gives `.cbi-section` no padding of its own: the inset lives on the
+ * elements it knows - the `> h3` title, a leading `> p`, and `.cbi-value` rows -
+ * all of them `0 var(--section-inset)`. Blocks of my own are none of those, so
+ * they sat flush against the card edge while the title was inset, which reads as
+ * "these rows overflow the card". Every direct child gets the same inset, and
+ * the last one the section's bottom gap.
+ */
+/*
+ * Padding insets the content of a block, not the block itself. That is right for
+ * text lines, but a block that paints its own background (the upstream strip)
+ * would still run edge to edge - so it is excluded here and inset with margins
+ * further down.
+ */
+.pon-scan > *:not(h3):not(.cbi-section-descr):not(.pon-scan__upstream) {
+	padding-left: var(--section-inset, 1.25rem);
+	padding-right: var(--section-inset, 1.25rem);
+}
+
+#pon-vlan-scan > .pon-scan__upstream {
+	margin-left: var(--section-inset, 1.25rem);
+	margin-right: var(--section-inset, 1.25rem);
+	padding-left: 0.75rem;
+	padding-right: 0.75rem;
+}
+
+.pon-scan > :last-child {
+	padding-bottom: var(--field-gap, 1rem);
+}
+
+/*
+ * Argon pads every <p> inside a section with --field-gap top and bottom. That is
+ * right for prose, but this card stacks several one-line notes in a row: the
+ * padding turned each of them into a 51px box for 19px of text and left 36px of
+ * dead space between neighbours. The card owns its own vertical rhythm here and
+ * spaces with margins, so the inherited padding is cancelled - except on the
+ * section description, which should keep matching the other cards.
+ */
+#pon-vlan-scan p:not(.cbi-section-descr):not(.pon-scan__upstream) {
+	padding-top: 0;
+	padding-bottom: 0;
+}
+
+.pon-scan__row {
+	display: grid;
+	grid-template-columns: 5.5rem minmax(0, 1fr);
+	column-gap: 0.9rem;
+	row-gap: 0.25rem;
+	align-items: baseline;
+	padding: 0.55rem 0;
+	border-top: 1px solid var(--pon-rule);
+}
+
+.pon-scan > .cbi-section-descr + .pon-scan__row {
+	border-top: 0;
+}
+
+.pon-scan__label {
+	color: var(--pon-muted);
+	font-size: 0.875rem;
+	line-height: 1.5;
+}
+
+.pon-scan__field {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.45rem 1.1rem;
+	min-width: 0;
+}
+
+.pon-scan__field--block {
+	display: block;
+}
+
+.pon-scan__opt {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35rem;
+	white-space: nowrap;
+	cursor: pointer;
+	font-size: 0.9rem;
+	line-height: 1.5;
+}
+
+.pon-scan__opt input {
+	margin: 0;
+	flex: none;
+}
+
+/*
+ * Argon nudges form controls left by 0.2rem below 600px (position: relative on
+ * an id-scoped selector) to line their glyph up with body text. A card that has
+ * no horizontal padding at those widths then shows the first control half
+ * clipped by its own edge, so this component opts out. The id is here to carry
+ * the specificity that override needs without !important.
+ */
+#pon-vlan-scan .pon-scan__opt input,
+#pon-vlan-scan .pon-scan__range input {
+	position: static;
+	left: auto;
+}
+
+.pon-scan__range {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35rem;
+	color: var(--pon-muted);
+}
+
+.pon-scan__range input {
+	/* fixed basis, not width: the theme stretches text inputs to 100% at phone
+	 * widths, which would push the two numbers onto separate lines */
+	flex: 0 0 4.25rem;
+	width: 4.25rem;
+	padding: 0.25rem 0.35rem;
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+}
+
+.pon-scan__range input:disabled {
+	opacity: 0.45;
+}
+
+.pon-scan__note {
+	grid-column: 2;
+	margin: 0;
+	color: var(--pon-muted);
+	font-size: 0.8rem;
+	line-height: 1.55;
+}
+
+.pon-scan__note--foot {
+	margin-top: 0.9rem;
+	padding-top: 0.7rem;
+	border-top: 1px solid var(--pon-rule);
+}
+
+.pon-scan__actions {
+	display: flex;
+	align-items: center;
+	gap: 0.6rem;
+	flex-wrap: wrap;
+	margin: 1rem 0 0;
+}
+
+.pon-scan__actions .cbi-button {
+	margin: 0;
+	flex: none;
+	max-width: 100%;
+}
+
+.pon-scan__stat {
+	margin-left: auto;
+	color: var(--pon-muted);
+	font-size: 0.85rem;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+/* Inset capsule with the percentage beside it: never touches the card edges. */
+.pon-scan__progress-row {
+	display: flex;
+	align-items: center;
+	gap: 0.7rem;
+	margin: 0.7rem 0 0;
+	padding: 0 0.15rem;
+}
+
+.pon-scan__progress {
+	flex: 1 1 auto;
+	min-width: 0;
+	height: 0.75rem;
+	border-radius: 999px;
+	background: var(--pon-track);
+	overflow: hidden;
+}
+
+.pon-scan__percent {
+	flex: none;
+	width: 3.25rem;
+	text-align: right;
+	font-size: 0.8rem;
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
+	color: var(--pon-muted);
+}
+
+.pon-scan__upstream {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0.35rem 0.7rem;
+	margin: 0.7rem 0 0;
+	padding: 0.45rem 0.75rem;
+	border-radius: var(--border-radius-md, 8px);
+	background: var(--pon-track);
+	font-size: 0.85rem;
+	line-height: 1.5;
+}
+
+.pon-scan__upstream-label {
+	color: var(--pon-muted);
+}
+
+.pon-scan__upstream-value {
+	font-weight: 500;
+	color: var(--pon-text);
+	word-break: break-word;
+}
+
+.pon-scan__bar {
+	position: relative;
+	width: 0;
+	height: 100%;
+	border-radius: 999px;
+	background: var(--primary);
+	overflow: hidden;
+	transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.pon-scan__bar::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+	transform: translateX(-100%);
+	opacity: 0;
+}
+
+.pon-scan.is-running .pon-scan__bar::after {
+	opacity: 1;
+	animation: pon-scan-sheen 1.8s linear infinite;
+}
+
+@keyframes pon-scan-sheen {
+	from { transform: translateX(-100%); }
+	to   { transform: translateX(100%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.pon-scan__bar {
+		transition: none;
+	}
+
+	.pon-scan__bar::after {
+		animation: none;
+		opacity: 0;
+	}
+}
+
+.pon-scan__summary {
+	margin: 0.75rem 0 0;
+	font-size: 0.9rem;
+	line-height: 1.5;
+	color: var(--pon-text);
+}
+
+.pon-scan__summary--error {
+	color: var(--danger);
+}
+
+.pon-scan__meta {
+	margin: 0.45rem 0 0;
+	font-size: 0.8rem;
+	line-height: 1.5;
+	color: var(--pon-muted);
+}
+
+.pon-scan__hits {
+	margin-top: 1rem;
+	overflow-x: auto;
+}
+
+.pon-scan__hits table {
+	margin: 0;
+}
+
+.pon-scan__hits .table-titles .th {
+	font-size: 0.8rem;
+	color: var(--pon-muted);
+	font-weight: 500;
+}
+
+.pon-scan__empty {
+	margin: 1rem 0 0;
+	font-size: 0.82rem;
+	line-height: 1.55;
+	color: var(--pon-muted);
+}
+
+.pon-scan__vid {
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+.pon-scan__sub {
+	color: var(--pon-muted);
+	font-size: 0.8rem;
+	line-height: 1.4;
+}
+
+/*
+ * An Access-Concentrator name is one long token with no break opportunity
+ * ("JS-NJ-GL-vBRAS-CP-02.CTC.NMAN.V6000"). On a 360px phone the answer column
+ * is only 73px wide, so the tail was simply clipped and the name unreadable.
+ * overflow-wrap: anywhere is the only value that breaks inside a token.
+ */
+.pon-scan__hit-answer,
+.pon-scan__hit-answer > div,
+.pon-scan__sub {
+	overflow-wrap: anywhere;
+}
+
+.pon-scan__action {
+	text-align: right;
+	white-space: nowrap;
+}
+
+.pon-scan__observed {
+	list-style: none;
+	margin: 0.1rem 0 0;
+	padding: 0;
+	width: 100%;
+}
+
+.pon-scan__observed li {
+	display: grid;
+	grid-template-columns: 5.5rem 5.75rem minmax(0, 1fr);
+	column-gap: 0.9rem;
+	padding: 0.15rem 0;
+	font-size: 0.82rem;
+	align-items: baseline;
+}
+
+.pon-scan__observed .pon-scan__frames,
+.pon-scan__observed .pon-scan__what {
+	color: var(--pon-muted);
+	font-variant-numeric: tabular-nums;
+}
+
+.pon-scan__observed .pon-scan__frames {
+	white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+	.pon-scan__row {
+		grid-template-columns: 1fr;
+	}
+
+	/* buttons and the counter no longer fit on one line: give the counter its
+	 * own row instead of letting it push past the card edge */
+	.pon-scan__stat {
+		margin-left: 0;
+		flex-basis: 100%;
+	}
+
+	.pon-scan__note {
+		grid-column: 1;
+	}
+
+	.pon-scan__observed li {
+		grid-template-columns: 4.5rem minmax(0, 1fr);
+	}
+
+	.pon-scan__observed .pon-scan__frames {
+		display: none;
+	}
+}
+
+/*
+ * Hit list. Deliberately not <table class="table">: the theme turns that class
+ * into block rows and drops the header on narrow screens, which destroys a
+ * four column answer list. A grid keeps one line per hit at every width.
+ */
+.pon-scan__hits {
+	margin-top: 1.25rem;
+}
+
+.pon-scan__hit {
+	display: grid;
+	grid-template-columns: 5.5rem 5rem minmax(0, 1fr) auto;
+	column-gap: 0.9rem;
+	align-items: center;
+	padding: 0.55rem 0;
+	border-top: 1px solid var(--pon-rule);
+}
+
+.pon-scan__hit--head {
+	border-top: 0;
+	padding: 0 0 0.35rem;
+	color: var(--pon-muted);
+	font-size: 0.78rem;
+}
+
+.pon-scan__hit-rows .pon-scan__hit:last-child {
+	border-bottom: 1px solid var(--pon-rule);
+}
+
+.pon-scan__hit-proto {
+	font-size: 0.85rem;
+	color: var(--pon-muted);
+}
+
+.pon-scan__hit-action {
+	text-align: right;
+	white-space: nowrap;
+}
+
+.pon-scan__hit-action .cbi-button {
+	padding: 0.3rem 0.7rem;
+	font-size: 0.8rem;
+	line-height: 1.4;
+}
+
+@media (max-width: 640px) {
+	.pon-scan__hit,
+	.pon-scan__hit--head {
+		grid-template-columns: 4.5rem minmax(0, 1fr) auto;
+	}
+
+	.pon-scan__hit-proto,
+	.pon-scan__hit--head span:nth-child(2) {
+		display: none;
+	}
+}
+
+/*
+ * On a phone the answer column and the button cannot share a line: the button
+ * needs ~140px, which leaves the concentrator name ~73px and it breaks into
+ * four lines. Give the answer the full width and drop the button to its own
+ * right-aligned line instead. 32rem covers 430px phones as well, where the
+ * three-column version still squeezed the name onto three lines.
+ */
+@media (max-width: 32rem) {
+	.pon-scan__hit,
+	.pon-scan__hit--head {
+		grid-template-columns: 4.5rem minmax(0, 1fr);
+		row-gap: 0.35rem;
+	}
+
+	.pon-scan__hit-action {
+		grid-column: 2;
+	}
+
+	.pon-scan__hit--head span:nth-child(4) {
+		display: none;
+	}
+}
+
+.pon-scan.is-halted .pon-scan__bar {
+	background: var(--warning);
+}
+
+/*
+ * Line context chips: service / traffic / route / dial. These answer "which
+ * layer is broken", which a VLAN sweep alone cannot - and they are the three
+ * fingerprints from the field report (tx climbing while rx stays 0, a session
+ * with no default route, a ppp-up hook that died before notifying netifd).
+ * Severity is carried by the value colour only; the chip keeps its neutral
+ * surface so a row of them still reads as one block.
+ */
+.pon-scan__ctx {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.45rem 0.55rem;
+	margin: 0.15rem 0 0.35rem;
+}
+
+.pon-scan__chip {
+	display: inline-flex;
+	align-items: baseline;
+	gap: 0.4rem;
+	max-width: 100%;
+	min-width: 0;
+	padding: 0.2rem 0.6rem;
+	border-radius: 999px;
+	background: var(--pon-track);
+	font-size: 0.8rem;
+	line-height: 1.55;
+}
+
+.pon-scan__chip-label {
+	color: var(--pon-muted);
+	white-space: nowrap;
+}
+
+.pon-scan__chip-value {
+	font-weight: 500;
+	overflow-wrap: anywhere;
+}
+
+.pon-scan__chip.is-warn .pon-scan__chip-value {
+	color: var(--warning);
+}
+
+.pon-scan__chip.is-error .pon-scan__chip-value {
+	color: var(--danger);
+}

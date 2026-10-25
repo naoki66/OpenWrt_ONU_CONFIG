@@ -1357,13 +1357,266 @@ KiB/s——前者回答「这条线占了多少带宽」，后者回答「这台
 才分得清"动态租约"和"静态保留"（原因见上一节）。写权限自「保留 IP」删除后一直没有恢复，页面
 确实改不了任何一条租约；菜单不设 `depends`，所以入口始终可见。
 
-## 11. 翻译（po）与审计脚本
+## 11. 诊断页：VLAN 探测
+
+现场最常见的一类"拨不上号"不是固件坏了，而是**上游没告诉 ONU 该用哪个 VLAN**：EPON 侧
+OAM 通常不下发业务 VLAN，GPON 侧没走 OMCI 配置时同样为空。此时手工办法是逐个 VLAN 试到
+BRAS 应答为止——正是这条手工路径被做成了诊断页上的一张卡片。
+
+**卡片位置**：`PON line diagnostics`（调试开关）与 `Diagnostic operations`（打包/重启）之间，
+标题就一个字面量 `VLAN detection`。
+
+### 边界：探测只给建议，不写配置
+
+扫描**不写任何 UCI**。命中结果只通过查询参数把值交给《上网业务页》
+（`admin/onu/internet?vlan=466&mode=pppoe`，无标签命中则 `?untag=1`），该页把这些值填进字段
+并弹一条提示，其余字段（上网方式、账号、LAN 口）仍要人确认，最后照常点保存。理由是探测只能
+证明"这个 VLAN 上有人应答"，不能证明"这条就是你的业务"——直接写盘等于替用户做决定，而且
+写错了要等他发现上不了网才知道。
+
+`internet.js` 侧的填充顺序不能反：`depends()` 在每次 change 时重建行，所以必须
+启用 → 透明模式 → 上网方式 → VLAN 逐级等待元素出现（`whenElement()` 每 50ms 重试），
+不能一次性 `getElementById` 完事。页面只读（无写权限）时不填充，避免只改 DOM 不改配置。
+
+### 三段探针，顺序有理由
+
+| 探针 | 干什么 | 为什么排这个位置 |
+| --- | --- | --- |
+| 被动侦听 | `tcpdump -p -i pon0 -e -nn -t -Q in`，一次抓包读出**标签链（单层/双层）+ 流量类型** | 零注入、无风险，先做；但**只能看到有泛洪的 VLAN**（管理/IPTV/广播域），纯本用户单播的 VLAN 永远看不到，所以只作为"下行观察"一栏，永不作为结果。组播 VLAN 只有这一路能看见——见下一节 |
+| PPPoE 发现 | 临时 802.1q 子接口 + `pppoe-discovery -a 1 -t 1` | 只到 PADI/PADO：**不发 PADR、不建会话、不提交凭据**，是唯一"问一句就走"的主动探针；带回 `Access-Concentrator` 名字，是结果表里唯一能区分两条命中的信息 |
+| DHCP 请求 | 同一子接口上 `udhcpc -f -n -q -R` | 只在 IPoE 线路上才有意义（那种线路完全没有 PPPoE 服务器）；会真实申请一次租约并 `-R` 释放 |
+
+另有第四种情况单独探：**无标签上行**（结果里记为 VLAN 0），对应上网页的 UNTAG 模式。
+这一条只做 PPPoE 发现——裸上行没有独立子接口可换 MAC，DHCP 客户端会与在用业务抢同一个接口
+地址，风险不对等。
+
+### 为什么是「一个一个来」，而不是并发扫（这条推翻了初版设计）
+
+初版按实测速度定参数：`pppoe-discovery -a 1 -t 1` 单 VLAN 1.08s，32 路并发跑 32 个 VLAN 也只要
+1s，于是打算 32 并发把全量 1–4094 压进三分钟。**这个设计是错的**，现场总结给出了直接证据：
+
+> 短时间发出 40+ 个 VLAN 的 PADI 之后，**连原本能拿到 PADO 的 VLAN 11 也变成零响应**，
+> 持续 10–15 分钟才恢复。
+
+BRAS 对发现报文限速，而扫描器要的正是「有应答 / 无应答」这个二值结论——被限速之后**每一次
+探测都会得到假阴性**，整轮扫描的结论全废，还会把用户正在用的线路一起拖哑。慢只是难看，
+假阴性是错误答案。
+
+因此：
+
+| 项 | 值 | 理由 |
+| --- | --- | --- |
+| 单 VLAN 超时 | 2s | 实测一次发现约 1.1s，留 1s 余量 |
+| VLAN 之间 | 2s | 平均速率压到 ~15 个/分钟以内，再靠批间静默摊薄 |
+| 每批 | 10 个 | 与现场脚本一致（10–15 个/批） |
+| 批间静默 | 30s | 折算约 **8 个/分钟**，低于触发限速的量级 |
+
+代价必须写清楚：**全量 1–4094 要按小时计**（约 8 小时）。所以卡片默认档是「运营商常见
+VLAN」（47 个，几分钟出结果），全量是显式选项且旁边就写着「小时级」——把"慢"和"可能被限速"
+都摊开给用户看，而不是替他选一个看起来很爽、实则会把线路打哑的默认值。
+
+全量档的列表还按**可能性排序**（1–99 → 100–299 → 300–999 → 1000–4094），不按数字升序：
+答案几乎总在前一百个里，用户在答案出现时就能停，不必等整轮跑完。
+
+### 金丝雀：把已知的失败模式变成可检测的条件
+
+限速最要命的地方是**它不报错**，只是安静。所以扫描器一旦有命中，就把那条 VLAN 当探测器用：
+**每批结束后重探一次**，如果它在上一次还能应答、现在不响了，说明 BRAS 已经不听这条线了，
+立刻停扫并把原因写进 `state=stopped` + `error`，前端原样显示。
+
+```sh
+canary_vlan() {        # 第一条 PPPoE 命中（VLAN 0 不算）
+	awk -F'|' '$2 == "pppoe" && $1 != "0" { print $1; exit }' "$HITS_FILE"
+}
+```
+
+只在已有 PPPoE 命中时才启用：DHCP 服务本来就可能时有时无，拿它当探针会误报。没有命中之前
+没有可靠的对照物，此时只能靠保守节奏兜底。
+
+### 组播 VLAN：只能看，不能问
+
+**主动探针永远打不到组播 VLAN**：它上面没有 BRAS（PADI 无人应答），通常也没有 DHCP
+（现场那条线 VLAN 40/43 都是"有下行计数、无 DHCP"）。所以组播 VLAN 只能靠被动侦听，
+而被动侦听只在**那一刻真的在推流**时才看得见——这是链路的性质，不是实现的缺陷。
+
+三个由此而来的决定：
+
+1. **一次抓包同时读两层标签。** 组播业务经常是 QinQ（外层业务标签 + 内层地域标签），
+   只看第一层会漏掉一半。`vlan A, p 0, ethertype 802.1Q, vlan B` 解析成链 `A/B`，
+   结果表按「外层 / 内层」显示；JSON 里是 `vlan` + `inner` 两个字段。
+2. **按协议分类，不按组播地址段猜。** 各地 IPTV 的组地址跨度极大（239.x 只是常见，
+   并不通用），任何"按 239.0.0.0/8 判断"的写法都会在别的省份失效。因此只认协议：
+   `igmp`（IGMP 报文）、`mcast`（IP 组播目的地，且排除 224.0.0.0/24 这段人人都有的
+   链路本地控制流量）、`pppoe`、`dhcp`、`other`。组播地址只作证据取样（每条链最多 2 个），
+   不参与判断。
+   > 注意 `tcpdump` 打印的是小写 `igmp`，用 `/IGMP/` 匹配会漏——第一版就是这么错的。
+3. **"什么都没抓到"必须说成窗口内没流量，不能说成没有组播 VLAN。** 卡片在空结果时写的是
+   「侦听期间上行没有任何下行帧……打开机顶盒或换个台，再侦听一次」。
+
+不做的另一件事：**主动发 IGMP Membership Report 加入组去验证**。那会在 OLT 上建立组播
+复制条目、可能触发运营商的 IGMP 鉴权/计费，副作用比 PADI 大一个量级，风险不对等。
+
+### 卡片的样子：不是 form 行，也不是 `.table`
+
+这一块一开始用 `.cbi-value` 拼（和别的表单行一致）并套 `<table class="table">` 放结果，
+实际渲染出来是坏的：`depends` 之外的裸 `.cbi-value` 没有对齐关系（标签与控件各自排），
+而 Argon 会把 `.table` 在小屏重排成块级行、并把 `thead` 藏起来，四列的结果表直接散架。
+
+现在的做法：
+
+- **行是 `.pon-scan__row` 网格**：固定 5.5rem 标签列 + 自适应内容列，说明文字
+  `grid-column: 2` 缩进在内容列下。这样单选/复选/输入框永远在同一条竖线上。
+- **结果列表是 `.pon-scan__hit` 网格**，不是 `<table>`；可用的表格语义用
+  `role="table" / "row" / "cell"` 补回去，不为视觉去和主题打架。
+- **进度条是内缩胶囊 + 右侧百分比**：`border-radius: 999px`、高 12px（6px 太细，
+  在 1080p 上像条发丝线，用户第一次就否了），左右内缩、旁边固定 3.25rem 显示 `45%`。
+  通栏的横条会被读成"分隔线"而不是"数值"；宽度变化用 `cubic-bezier` 过渡，
+  运行中叠一层 1.8s 的扫光（`::after` + `@keyframes`），`prefers-reduced-motion` 下关掉。
+  轨道色用新增的 `--pon-track`（`--pon-chip` 在暗色下等于卡片底色，当轨道看不见）。
+- **上游设备单独一条**：`Upstream device` 下面是不同 BRAS 的 `Access-Concentrator` 名 +
+  AC MAC（去重）。有 PPPoE 命中就只列 BRAS——DHCP 服务器不是"谁终止了业务"，只在一条
+  都没拨通时才退而列出。没有命中时这一条也在，写「无应答」，因为"找不到"本身就是要给的信息。
+  > OLT 的名字在用户面根本不可见：PPPoE 只能问出 BRAS。所以这一条不叫 OLT。
+- **卡片的所有直属子块都要自己吃 `--section-inset`**（见下一条），所以按钮行、进度行、
+  汇总行、上游条用的是同一个左边线；窄屏把计数器换成单独一行，否则它和按钮会一起顶出卡片。
+- 状态色只有三档：运行中主色、正常结束主色、带原因中断（限速）转 `--warning`。
+
+### 线路上下文：先看哪一层坏了，再决定要不要扫
+
+扫描只回答"哪个 VLAN"，而现场真正要先回答的是"现在坏在哪一层"。报告里那台机器花了
+很久才分清三件事——VLAN 错、密码错、`ppp-up` 崩溃——所以卡片顶部常驻一排状态胶囊，
+全部来自**已有的运行时**，不碰线路：
+
+| 胶囊 | 数据源 | 想说明什么 |
+| --- | --- | --- |
+| `业务` | `ubus call network.interface.wan status` 的 proto/up/pending/uptime | 现在是拨号、DHCP 还是网桥；起没起来 |
+| `收发` | `/sys/class/net/ct-wanup/statistics/{tx,rx}_packets` | **TX 在涨而 RX 为 0** 就是"VLAN 错"的指纹：帧发得出去、上游不回 |
+| `路由` | `ip route show default` + `/tmp/resolv.conf.d/resolv.conf.auto` | 会话建立却没有默认路由/DNS，是 netifd 没收到通知（本固件 `ppp-up` 崩溃），**不是 VLAN 问题** |
+| `拨号日志` | `logread` 里最后一条 `pppd[...]` | `Timeout waiting for PADO`（VLAN 或线路）/ `Passwd_Err`（账号密码）/ `Fatal signal`+`terminated with signal`（钩子崩溃）——三个完全不同的活 |
+
+严重度只染数值颜色（warn 橙 / error 红），胶囊底色保持中性，一排仍然是一条。
+后端是 `onu-vlan-scan context`，实测 **0.12 s**；只在**页面加载**和**扫描结束**时取，
+不进 2 s 轮询——`logread` 要把整个 ring 走一遍，`ubus` 也要起进程。
+
+### 排版上踩到的坑（都是量出来的，不是看出来的）
+
+1. **样式表缓存**：LuCI 的 `L.resource()` 只带 `?v=<luci-base 版本>`，手工替换
+   `/www/luci-static/resources/view/onu/onu.css` 后 URL 不变，浏览器继续用旧样式——
+   表现是"新 JS + 旧 CSS"：进度条没胶囊、按钮溢出、结果表散架。现在 `ensureStylesheet()`
+   自己带 `STYLESHEET_REV`（改 `onu.css` 就 bump），等于给这个文件一个独立的缓存键。
+2. **`.cbi-section` 自己没有内边距**：Argon 把 `padding: 0 var(--section-inset)`
+   只挂在它认识的元素上（`> h3` 标题、首段 `> p`、`.cbi-value` 行）。手写卡片的
+   `.pon-scan__row` 不是这三者，于是标题缩进 20px、行却贴着卡片边——看起来就是
+   "Range / Probes / Also probe 溢出板块"。修法：`.pon-scan > *:not(h3):not(.cbi-section-descr)`
+   统一吃 `var(--section-inset, 1.25rem)`，并对 `:last-child` 补 `var(--field-gap)` 下边距。
+   **判断"有没有对齐"要看文字的起点，不是元素盒子的 left**——子块盒子本来就横跨整卡，
+   量盒子会得出"都从 0 开始"的假结论（我第一次就这么量错了）。
+3. **内边距只缩内容、不缩背景**：上游设备条（`.pon-scan__upstream`）自带底色，
+   给它 `padding` 只会把字往中间推，灰条仍然顶到卡片两边 = "同样溢出"。
+   这类"自己画背景"的块要从统一规则里排除，改用 `margin: 0 var(--section-inset)` 定位，
+   内层再留 `0.75rem` 的字距。量下来灰条起点 20px、文字起点 32px，和其它行的文字 20px 对齐。
+4. **主题给 section 里每个 `<p>` 加了上下 padding**（`.cbi-section p { padding: var(--field-gap) var(--section-inset) }`）。
+   这张卡片是手写布局、纵向节奏自己管，于是"探明上行 / 跳过 466 / 无标签提示"三行小字
+   每行都被撑成 51px 高的盒子（字只有 19px），相邻行之间空 36px，整卡虚胖 300px。
+   修法：`#pon-vlan-scan p:not(.cbi-section-descr):not(.pon-scan__upstream)` 把上下 padding 归零，
+   间距交给 margin；**描述段和上游条要排除**——前者要和别的卡片长得一样，后者要留自己的底色内边距。
+5. **长串不会换行，窄屏直接被裁**：`JS-NJ-GL-vBRAS-CP-02.CTC.NMAN.V6000` 是一个没有断点的
+   token，360px 手机上答案列只有 73px（`scrollWidth` 141px），尾巴被无声截掉。
+   修法：答案块 `overflow-wrap: anywhere`（唯一能在 token 内部断行的值）。
+   进一步，≤`32rem` 时按钮独占一行（`grid-column: 2` 右对齐）——三列布局下按钮要 ~140px，
+   留给名字的只剩 73px，会折成四行；两行布局能给它 242px。
+   **量法**：`scrollWidth > clientWidth` 才是被裁，`getBoundingClientRect` 恒等于列宽、看不出来。
+6. **主题在 ≤600px 会把表单控件整体左移 0.2rem**（`position: relative; left: -0.2rem`，
+   id 级选择器，为的是让控件的字形和正文对齐）。卡片在窄屏没有内边距，第一个单选框因此
+   被卡片边缘切掉一半。用 `#pon-vlan-scan` 提高特异性关掉这个偏移，不用 `!important`。
+   同一档还发现主题会把文本输入拉成 100% 宽，所以范围输入改用 `flex: 0 0 4.25rem`
+   固定基宽，否则 `1` 和 `4094` 会各占一行。
+
+### 其它实测结论
+
+- **`-a 1` 必须写**：漏掉时 `pppoe-discovery` 自己重试，`-t 2` 实测跑满 **14s** 才退出。
+- `-t` 只有整秒粒度，所以超时只能取整。
+- DHCP 探针只在 **PPPoE 没有应答** 的 VLAN 上跑（现场脚本也是这么做的）：PPPoE 线路上没
+  必要在四千个 VLAN 上多问一遍 DHCP，IPoE 线路则由它兜住。
+- `status` 里的 `progress` 现在是**按 VLAN** 更新的（早期版本按批），因为批内也要等十几次
+  探测，按批更新会让进度条长时间不动。
+
+### 临时设备与 MAC
+
+每个 VLAN 建一个 `vscan<vid>` 子接口，**并把它改成 `02:50:4e:00:<vid hi>:<vid lo>`**：
+- 不这么改，子接口继承 `pon0` 的 MAC，BRAS 可能把探测当成在用会话，DHCP 探针更会用同一
+  身份去续在用的租约；
+- 命名带固定前缀，`stop`/启动前都能按前缀清残留（扫描被杀时设备会留在系统里）。
+
+`ip link add link pon0 ... vid N` 在 **(pon0,N) 已有设备时报 EEXIST**（`ct-wanup` 就是
+pon0.466）。所以扫描器先建 `(lower,vid) → 设备名` 表（`ip -d link show` 的
+`vlan protocol 802.1Q id N`），命中就复用该设备——但**只跑 PPPoE 发现，不跑 DHCP**，
+而且在用的 VLAN 默认直接跳过。
+
+### 安全约束（踩过坑，写进代码）
+
+- **停止只 `kill -TERM <pid>`，绝不按进程组杀**。早期版本 `kill -TERM -$pid`，pid 文件里
+  留的是上一轮的 pid，被复用时那个组号可能属于完全无关的进程——实测把整台设备打出网络。
+  现在杀之前先核对 `/proc/<pid>/cmdline` 里有没有 `onu-vlan-scan worker`，且 `pid > 1`。
+- 扫描是 `setsid` 脱离 rpcd 的后台作业，`start` 只等约 1s 确认已起，真正的进度靠 `status`
+  轮询（全量要几分钟，同步 exec 会先撞上 ubus 超时）。
+- 前端 `poll` 每 2s 一次，`document.hidden` 时直接返回——探测本身在路由器上跑，隐藏的标签页
+  只是不必重绘。
+
+### GPON 假阴性：负结果不能写成"没有业务"
+
+GPON 的上行 GEM 由 OLT 按 VLAN 分类，**OLT 没映射的 VLAN 本来就不会回包**，扫不到不代表
+那条 VLAN 上没业务。所以卡片上常驻一句说明，且结果表为空时写的是"暂无应答"，不是"未发现
+可用 VLAN"。同理，`status` 里的 `lines[]`（`pon0 (xgpon)` 之类）会显示在卡片上，让人知道
+这条结论是在什么模式下得出的。
+
+### 后端接口
+
+`/usr/libexec/onu-vlan-scan`（shell，0755）：
+
+    onu-vlan-scan context         # 业务/收发/路由/拨号日志的即时快照（0.1s）
+    onu-vlan-scan status          # 单条 JSON：
+                                  #   state / error / elapsed / eta / progress / config
+                                  #   lines[]（设备+模式） / inuse_vlan / hits[] / observed[]
+    onu-vlan-scan start '<spec>'  # 一个分号分隔的参数串，见下
+    onu-vlan-scan stop
+    onu-vlan-scan cleanup
+
+    spec: common|full|custom;range=1-200;proto=pppoe,dhcp;untagged=1;inuse=0
+          timeout=2;gap=2;batch=10;batch_gap=30;passive=8
+
+`hits[]` 每条是 `{vlan, proto, ac, acmac, service, ip, gateway, dns, server}`；
+`observed[]` 每条是 `{vlan, inner, frames, multicast, igmp, pppoe, dhcp, other, groups[]}`——
+`inner` 非空即双层标签，`groups` 是最多两个组地址取样。
+
+状态放 `/tmp/onu-vlan-scan/`：`state` 只是一个词的文件，`hits` 是 `|` 分隔的追加行，
+`status` 每次现拼 JSON——不写"半截文档"，所以任何时候读都不会读到坏状态。节奏参数虽然能从
+spec 覆盖，但前端不暴露：它属于「不要让人手调坏」的那一类。
+
+`common` 档用 `2 10 11 20 30 33-48 50 60 100 101 120 200 201 210 220 230-235 240 250 300
+400 466 500 600 700 800 900 1000`（47 个，按运营商实际习惯挑的，含现场实测到的 11 / 40 /
+43 / 45 / 232 / 466）。
+
+### 诊断包
+
+`/usr/libexec/airoha-pon-debug collect` 新增 `vlan-scan/`：`status.json` 快照 + `state` /
+`log` / `hits` / `observed` / `vlans`。同一轮改动把 `onu-internet` 也加进了 `config/`
+（原来漏了，导致报告里最关键的那份配置不在包里）。
+
+### ACL 与依赖
+
+- ACL：读 `/usr/libexec/onu-vlan-scan status`，写 `start *` / `stop`（扫描要写 `/tmp` 下的
+  状态文件，但走的是 root 侧脚本，不需要额外 file 写权限）。
+- 依赖新增 `+pppoe-discovery +tcpdump +ip-full`。**`pppoe-discovery` 是独立小包**，
+  `ppp-mod-pppoe` 并不带它，漏了就是"探测助手一启动就报 pppoe-discovery 不存在"。
+
+## 12. 翻译（po）与审计脚本
 
 **源语言是英文**，所有界面文字在视图里写成 `_('English text')`，`msgid` 即英文原文；中文放在
 `po/zh_Hans/onu.po`。LuCI 不给英文单独建目录，切到英文时就是 msgid 本身，所以"英文页面"不存在
 缺翻译的问题——要保证的是**每一处界面文字都经过 `_()`**，否则两种语言下都改不了它。
 
-当前规模：8 个视图 + 菜单标题共 **732 条文案**，po 里 **625 条词条 + 头部**，零缺失、零空译文、
+当前规模：8 个视图 + 菜单标题共 **816 条文案**，po 里 **709 条词条 + 头部**，零缺失、零空译文、
 占位符（`%s` / `%d`）与原文一一对应。
 
 `tools/po-audit.py` 维持这个状态，两种用法：
