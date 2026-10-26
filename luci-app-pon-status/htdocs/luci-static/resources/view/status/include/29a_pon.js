@@ -563,6 +563,56 @@ function ponIcon(up) {
 }
 
 /*
+ * The port status card (luci-mod-status 29_ports.js) draws every builtin
+ * netdev with the generic Ethernet jack icon, so pon0 shows a copper port
+ * even though it is an optical line. Swap that image for the optical module
+ * icon at the same 40px footprint used in the PON card above, keeping the
+ * solid/faded variant tied to carrier. The card is rebuilt on every overview
+ * poll, so a document observer re-applies the swap instead of patching
+ * luci-mod-status.
+ */
+function patchPortIcons() {
+	var boxes = document.querySelectorAll('.ifacebox');
+
+	for (var i = 0; i < boxes.length; i++) {
+		var head = boxes[i].querySelector('.ifacebox-head');
+
+		if (head == null || !/^pon\d+$/i.test(head.textContent.trim()))
+			continue;
+
+		var img = boxes[i].querySelector('.ifacebox-body img');
+		var match = img ? /icons\/port_(up|down)\.svg/.exec(img.getAttribute('src') || '') : null;
+
+		if (match == null)
+			continue;
+
+		img.setAttribute('src', 'data:image/svg+xml,' +
+			encodeURIComponent(match[1] == 'up' ? PON_ICON_SVG_UP : PON_ICON_SVG_DOWN));
+		img.setAttribute('width', '40');
+		img.setAttribute('height', '40');
+	}
+}
+
+if (typeof(document) != 'undefined' && typeof(MutationObserver) != 'undefined') {
+	var portIconSweep = null;
+
+	var portIconObserver = new MutationObserver(function() {
+		if (portIconSweep != null)
+			return;
+
+		portIconSweep = window.requestAnimationFrame(function() {
+			portIconSweep = null;
+			patchPortIcons();
+		});
+	});
+
+	portIconObserver.observe(document.body || document.documentElement, {
+		'childList': true,
+		'subtree': true
+	});
+}
+
+/*
  * The optics figure: the PON module icon with the lifecycle badge
  * underneath it. The wavelengths live in the power panel titles, so no
  * separate chips are drawn here.
