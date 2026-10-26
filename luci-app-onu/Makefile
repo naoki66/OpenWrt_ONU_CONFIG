@@ -28,7 +28,8 @@ LUCI_TITLE:=LuCI ONU configuration
 # every frame crossing br-wanup; without this package the `nft -c` probe fails
 # and the bridge silently stays in the software path.
 # ucode is no longer named here: the Intranet page and its onu-online-hosts
-# helper moved to luci-app-clients, and every remaining script in this package
+# helper moved to luci-app-clients (now its own app in the luci-app-airoha
+# feed), and every remaining script in this package
 # is /bin/sh. luci-base still pulls ucode in, so nothing that shells out to it
 # would break either way.
 #
@@ -173,7 +174,8 @@ PKG_VERSION:=0.1.0
 # internet page through a query argument: nothing is written to UCI by the scan.
 # The collect bundle now carries the scan state and log, and onu-internet.
 # 39: the Intranet page (admin/onu/hosts) and its onu-online-hosts helper are
-# gone: the page moved to luci-app-clients, which serves it - plus a LAN/WAN
+# gone: the page moved to luci-app-clients (now in the luci-app-airoha feed),
+# which serves it - plus a LAN/WAN
 # traffic split and a DNS query tab - on targets that never install this
 # package. +ucode left the dependency list with it, as did the luci-rpc
 # lease/hint grants that nothing else here used. onu.css still carries the
