@@ -262,20 +262,18 @@ return L.Class.extend({
 			}).join(' ');
 		}
 
-		var gridlines = [];
+		var grid = '';
 
 		for (var i = 0; i <= 4; i++) {
 			var value = ceiling * i / 4;
 			var gy = y(value);
 
-			gridlines.push(E('line', {
-				'x1': padLeft, 'y1': gy.toFixed(1), 'x2': width - padRight, 'y2': gy.toFixed(1),
-				'stroke': 'var(--cl-rule)', 'stroke-width': '1'
-			}));
-			gridlines.push(E('text', {
-				'x': padLeft - 8, 'y': (gy + 3).toFixed(1), 'text-anchor': 'end',
-				'font-size': '10', 'fill': 'var(--cl-muted)'
-			}, common.formatRate(value)));
+			grid += '<line x1="' + padLeft + '" y1="' + gy.toFixed(1)
+				+ '" x2="' + (width - padRight) + '" y2="' + gy.toFixed(1)
+				+ '" stroke="var(--cl-rule)" stroke-width="1"/>'
+				+ '<text x="' + (padLeft - 8) + '" y="' + (gy + 3).toFixed(1)
+				+ '" text-anchor="end" font-size="10" fill="var(--cl-muted)">'
+				+ common.formatRate(value) + '</text>';
 		}
 
 		/* Three time labels: start, middle, end. More would collide at this size. */
@@ -287,38 +285,39 @@ return L.Class.extend({
 			return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
 		}
 
-		var labels = [
-			E('text', { 'x': padLeft, 'y': height - 8, 'text-anchor': 'start',
-				'font-size': '10', 'fill': 'var(--cl-muted)' }, timeLabel(t0)),
-			E('text', { 'x': padLeft + plotW / 2, 'y': height - 8, 'text-anchor': 'middle',
-				'font-size': '10', 'fill': 'var(--cl-muted)' }, timeLabel((t0 + t1) / 2)),
-			E('text', { 'x': width - padRight, 'y': height - 8, 'text-anchor': 'end',
-				'font-size': '10', 'fill': 'var(--cl-muted)' }, timeLabel(t1))
-		];
+		var labels = '<text x="' + padLeft + '" y="' + (height - 8)
+			+ '" text-anchor="start" font-size="10" fill="var(--cl-muted)">' + timeLabel(t0) + '</text>'
+			+ '<text x="' + (padLeft + plotW / 2) + '" y="' + (height - 8)
+			+ '" text-anchor="middle" font-size="10" fill="var(--cl-muted)">' + timeLabel((t0 + t1) / 2) + '</text>'
+			+ '<text x="' + (width - padRight) + '" y="' + (height - 8)
+			+ '" text-anchor="end" font-size="10" fill="var(--cl-muted)">' + timeLabel(t1) + '</text>';
 
-		var svg = E('svg', {
-			'viewBox': '0 0 ' + width + ' ' + height,
-			'width': '100%',
-			'class': 'clients-chart__svg',
-			'role': 'img'
-		}, [
-			E('title', {}, _('Traffic trend')),
-			E('desc', {}, _('Upload and download rates over the selected window.')),
-			E('g', {}, gridlines),
-			E('g', {}, labels),
-			E('path', {
-				'd': path('up'), 'fill': 'none',
-				'stroke': 'var(--cl-up)', 'stroke-width': '1.5',
-				'stroke-linejoin': 'round', 'stroke-linecap': 'round'
-			}),
-			E('path', {
-				'd': path('down'), 'fill': 'none',
-				'stroke': 'var(--cl-down)', 'stroke-width': '1.5',
-				'stroke-linejoin': 'round', 'stroke-linecap': 'round'
-			})
-		]);
+		function esc(text) {
+			return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+		}
 
-		dom.content(this.chart, [ svg ]);
+		/* document.createElement('svg') yields an HTMLUnknownElement that renders
+		 * nothing - its text children show up as plain inline text instead of a
+		 * chart. SVG nodes only exist when the parser or createElementNS makes
+		 * them, so the chart is assembled as markup and handed to innerHTML,
+		 * which puts every node into the SVG namespace. Everything interpolated
+		 * is a number, a formatted rate or a clock time; only the two
+		 * translatable strings need escaping. */
+		var host = E('div');
+
+		host.innerHTML =
+			'<svg viewBox="0 0 ' + width + ' ' + height + '" width="100%" class="clients-chart__svg" role="img">'
+			+ '<title>' + esc(_('Traffic trend')) + '</title>'
+			+ '<desc>' + esc(_('Upload and download rates over the selected window.')) + '</desc>'
+			+ '<g>' + grid + '</g>'
+			+ '<g>' + labels + '</g>'
+			+ '<path d="' + path('up') + '" fill="none" stroke="var(--cl-up)" stroke-width="1.5"'
+			+ ' stroke-linejoin="round" stroke-linecap="round"/>'
+			+ '<path d="' + path('down') + '" fill="none" stroke="var(--cl-down)" stroke-width="1.5"'
+			+ ' stroke-linejoin="round" stroke-linecap="round"/>'
+			+ '</svg>';
+
+		dom.content(this.chart, [ host.firstChild ]);
 	},
 
 	deviceOptions: function() {
