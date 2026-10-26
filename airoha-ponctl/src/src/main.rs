@@ -2,7 +2,10 @@
 use std::env;
 use std::error::Error;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::Duration;
 
 mod netlink;
 mod status;
@@ -19,6 +22,10 @@ const SETTABLE_MODES: &str = "xgpon, xgspon, epon-10g-1g, epon-10g-10g";
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
+const EBUSY: i32 = 16;
+const BUSY_RETRIES: usize = 3;
+const BUSY_RETRY_DELAY: Duration = Duration::from_millis(100);
+
 #[derive(Debug, Clone)]
 struct PonDevice {
     name: String,
@@ -27,12 +34,30 @@ struct PonDevice {
 }
 
 fn read_trimmed(path: &Path) -> Result<String> {
-    Ok(fs::read_to_string(path)?.trim().to_owned())
+    Ok(retry_while_busy(|| fs::read_to_string(path))?.trim().to_owned())
 }
 
 fn write_value(path: &Path, value: &str) -> Result<()> {
-    fs::write(path, format!("{value}\n"))?;
+    let payload = format!("{value}\n");
+    retry_while_busy(|| fs::write(path, &payload))?;
     Ok(())
+}
+
+/// The driver answers -EBUSY instead of waiting for state_lock while it
+/// re-initializes the line.  A save that lands inside that window should still
+/// succeed, so retry briefly before surfacing the busy state; every other
+/// error is reported immediately.
+fn retry_while_busy<T>(mut operation: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let mut attempt = 0;
+    loop {
+        match operation() {
+            Err(error) if error.raw_os_error() == Some(EBUSY) && attempt < BUSY_RETRIES => {
+                attempt += 1;
+                thread::sleep(BUSY_RETRY_DELAY);
+            }
+            result => return result,
+        }
+    }
 }
 
 fn discover_pon_devices() -> Result<Vec<PonDevice>> {

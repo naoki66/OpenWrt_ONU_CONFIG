@@ -9,6 +9,9 @@ const SOCK_RAW: c_int = 3;
 const SOCK_CLOEXEC: c_int = 0o2000000;
 const NETLINK_GENERIC: c_int = 16;
 
+const SOL_SOCKET: c_int = 1;
+const SO_RCVTIMEO: c_int = 20;
+
 const NLM_F_REQUEST: u16 = 0x01;
 const NLM_F_ACK: u16 = 0x04;
 const NLMSG_ERROR: u16 = 0x02;
@@ -16,6 +19,15 @@ const GENL_ID_CTRL: u16 = 0x10;
 const CTRL_CMD_GETFAMILY: u8 = 3;
 const CTRL_ATTR_FAMILY_ID: u16 = 1;
 const CTRL_ATTR_FAMILY_NAME: u16 = 2;
+
+/*
+ * The kernel handler runs under the driver's state_lock, so a wedged PON PHY
+ * takes that lock with it and never sends an answer.  Without a receive
+ * timeout one such request blocks ponctl permanently, which turns the init
+ * script and every LuCI call into a hang.  Report the failure instead, so the
+ * rest of the system stays responsive and the reason is in the log.
+ */
+const REPLY_TIMEOUT_SECONDS: std::os::raw::c_long = 3;
 
 const XPON_FAMILY_NAME: &str = "xpon";
 const XPON_VERSION: u8 = 1;
@@ -34,6 +46,12 @@ struct SockAddrNl {
     groups: u32,
 }
 
+#[repr(C)]
+struct TimeVal {
+    seconds: std::os::raw::c_long,
+    microseconds: std::os::raw::c_long,
+}
+
 extern "C" {
     fn socket(domain: c_int, socket_type: c_int, protocol: c_int) -> c_int;
     fn bind(fd: c_int, address: *const c_void, length: u32) -> c_int;
@@ -46,6 +64,13 @@ extern "C" {
         address_length: u32,
     ) -> isize;
     fn recv(fd: c_int, buffer: *mut c_void, length: usize, flags: c_int) -> isize;
+    fn setsockopt(
+        fd: c_int,
+        level: c_int,
+        option: c_int,
+        value: *const c_void,
+        length: u32,
+    ) -> c_int;
     fn close(fd: c_int) -> c_int;
 }
 
@@ -176,6 +201,22 @@ impl NetlinkSocket {
         if ret < 0 {
             return Err(io::Error::last_os_error());
         }
+        let timeout = TimeVal {
+            seconds: REPLY_TIMEOUT_SECONDS,
+            microseconds: 0,
+        };
+        let ret = unsafe {
+            setsockopt(
+                socket.0,
+                SOL_SOCKET,
+                SO_RCVTIMEO,
+                &timeout as *const _ as *const c_void,
+                size_of::<TimeVal>() as u32,
+            )
+        };
+        if ret < 0 {
+            return Err(io::Error::last_os_error());
+        }
         Ok(socket)
     }
 
@@ -226,7 +267,16 @@ impl NetlinkSocket {
             let received =
                 unsafe { recv(self.0, buffer.as_mut_ptr() as *mut c_void, buffer.len(), 0) };
             if received < 0 {
-                return Err(io::Error::last_os_error());
+                let error = io::Error::last_os_error();
+                if error.kind() == io::ErrorKind::WouldBlock {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        format!(
+                            "no reply from the PON driver within {REPLY_TIMEOUT_SECONDS}s; the driver may be wedged"
+                        ),
+                    ));
+                }
+                return Err(error);
             }
             let received = received as usize;
             let mut offset = 0;
