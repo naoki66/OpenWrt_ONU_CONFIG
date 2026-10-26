@@ -1676,8 +1676,8 @@ msgstr "桥接把运营商 VLAN 直接交给你的路由器；DHCP 直接取用�
 msgid "Transparent mode"
 msgstr "透传模式"
 
-msgid "TAG mode requires an Internet VLAN ID for the service. UNTAG mode passes the raw uplink through without VLAN tagging, so the Internet VLAN field below is hidden and no VLAN is stored."
-msgstr "TAG 模式需要为业务指定上网 VLAN ID；UNTAG 模式直接透传裸上联、不打 VLAN 标签，因此下方的上网 VLAN 字段会被隐藏且不保存 VLAN。"
+msgid "TAG mode requires an Internet VLAN ID for the service. UNTAG mode adds no tag of its own and stores no VLAN: in bridged mode the downstream router may tag its own PPPoE/IPoE frames with the carrier VLAN and those 802.1Q frames are passed through, while DHCP and PPPoE on this page expect the service to arrive untagged."
+msgstr "TAG 模式需要为业务指定上网 VLAN ID；UNTAG 模式自身不打标签、也不保存 VLAN：桥接模式下，下游路由器可以自己给 PPPoE/IPoE 帧打上运营商 VLAN，这类 802.1Q 帧会被透传；而本页的 DHCP 与 PPPoE 模式则按业务无标签到达处理。"
 
 msgid "TAG"
 msgstr "TAG（打 VLAN 标签）"
@@ -1703,8 +1703,8 @@ msgstr "上网网桥至少要选择一个 LAN 口。"
 msgid "Also carry native IPv4/IPv6"
 msgstr "同时透传原生 IPv4/IPv6"
 
-msgid "Turn this on when the operator serves IPoE instead of PPPoE, otherwise only the PPPoE EtherTypes 0x8863 and 0x8864 are let through towards the uplink."
-msgstr "运营商用 IPoE 而非 PPPoE 时打开。否则只有 0x8863 与 0x8864 两种 PPPoE 以太类型允许去往上联口。"
+msgid "Turn this on when the operator serves IPoE instead of PPPoE, otherwise only the PPPoE EtherTypes 0x8863 and 0x8864 are let through towards the uplink. In UNTAG bridging the same EtherTypes are also accepted inside the downstream router's 802.1Q tag."
+msgstr "运营商用 IPoE 而非 PPPoE 时打开。否则只有 0x8863 与 0x8864 两种 PPPoE 以太类型允许去往上联口。UNTAG 桥接模式下，同样的以太类型藏在运营商 VLAN 标签内也会被放行。"
 
 msgid "IP protocol version"
 msgstr "IP 协议版本"

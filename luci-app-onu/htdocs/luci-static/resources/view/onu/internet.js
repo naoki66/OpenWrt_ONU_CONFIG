@@ -336,9 +336,13 @@ return view.extend({
 		 * the VLAN field is usable at all: TAG carries the service on an 8021q
 		 * subinterface and needs a VLAN ID; UNTAG hands the raw uplink through
 		 * and the VLAN field below is disabled.
+		 *
+		 * UNTAG is not "no VLAN ever": in bridged mode the tag is simply made by
+		 * the router downstream, so its PPPoE/IPoE frames arrive tagged and
+		 * internet-apply lets those 8021Q frames through the uplink.
 		 */
 		o = s.option(form.ListValue, 'transparent_mode', _('Transparent mode'),
-			_('TAG mode requires an Internet VLAN ID for the service. UNTAG mode passes the raw uplink through without VLAN tagging, so the Internet VLAN field below is hidden and no VLAN is stored.'));
+			_('TAG mode requires an Internet VLAN ID for the service. UNTAG mode adds no tag of its own and stores no VLAN: in bridged mode the downstream router may tag its own PPPoE/IPoE frames with the carrier VLAN and those 802.1Q frames are passed through, while DHCP and PPPoE on this page expect the service to arrive untagged.'));
 		o.default = 'tag';
 		o.rmempty = false;
 		o.value('tag', _('TAG'));
@@ -473,7 +477,7 @@ return view.extend({
 		}
 
 		o = s.option(form.Flag, 'ipoe', _('Also carry native IPv4/IPv6'),
-			_('Turn this on when the operator serves IPoE instead of PPPoE, otherwise only the PPPoE EtherTypes 0x8863 and 0x8864 are let through towards the uplink.'));
+			_('Turn this on when the operator serves IPoE instead of PPPoE, otherwise only the PPPoE EtherTypes 0x8863 and 0x8864 are let through towards the uplink. In UNTAG bridging the same EtherTypes are also accepted inside the downstream router\'s 802.1Q tag.'));
 		o.default = '0';
 		o.rmempty = false;
 		o.depends({ enabled: '1', mode: 'bridge' });

@@ -28,6 +28,11 @@
 #           matches EtherType 0x8863 / 0x8864 in the bridge family and drops
 #           everything else that would leave through the uplink, which keeps
 #           local ARP, management and IPv6 traffic out of the operator path.
+#           In UNTAG bridge the downstream router owns the VLAN, so a PPPoE
+#           (or IPoE) frame carries a single 802.1Q tag on the wire: the outer
+#           EtherType is then 0x8100 and the plain match above would miss it.
+#           Those frames are matched through "vlan type" as well - see
+#           emit_nft_rules().
 #
 #   dhcp    The operator hands the address out on the internet service device,
 #           nothing is dialled. Dual stack keeps the DHCPv6-PD client this page
@@ -467,6 +472,15 @@ emit_nft_rules() {
 	local with_flowtable="$2"
 	local uplink_ref="$3"
 	local port
+	local tagged=0
+
+	# UNTAG bridge hands the VLAN decision to the downstream router, so its
+	# PPPoE/IPoE frames arrive carrying an 802.1Q tag. "ether type" matches the
+	# outer type only: a tagged frame reads 0x8100 and never matched the
+	# untagged rules below, it fell through to the drop. Match the inner type
+	# through "vlan type" as well. TAG mode must not get these rules: there the
+	# tag belongs to ct-wanup and a tagged frame would be double tagged.
+	[ "$TRANSMODE" = 'untag' ] && tagged=1
 
 	cat >"$path" <<EOF
 # Flush the table so repeated firewall reloads use the current rules.
@@ -517,18 +531,45 @@ EOF
 		iifname "$uplink_ref" oifname "$port" ether type { 0x8863, 0x8864 } \
 			counter accept comment "pppoe-from-uplink-$port"
 EOF
+
+		if [ "$tagged" = '1' ]; then
+			cat >>"$path" <<EOF
+
+		# UNTAG bridge: the router in $port tags the session itself, so the
+		# PPPoE types sit behind its 802.1Q tag in both directions.
+		iifname "$port" oifname "$uplink_ref" ether type 0x8100 \
+			vlan type { 0x8863, 0x8864 } \
+			counter accept comment "pppoe-vlan-to-uplink-$port"
+		iifname "$uplink_ref" oifname "$port" ether type 0x8100 \
+			vlan type { 0x8863, 0x8864 } \
+			counter accept comment "pppoe-vlan-from-uplink-$port"
+EOF
+		fi
 	done
 
 	if [ "$IPOE" -eq 1 ]; then
 		for port in $PORTS; do
 			cat >>"$path" <<EOF
 
-		# IPoE operators carry native IPv4/IPv6 instead of a PPPoE session.
-		iifname "$port" oifname "$uplink_ref" ether type { arp, ip, ip6 } \
-			counter accept comment "ipoe-to-uplink-$port"
-		iifname "$uplink_ref" oifname "$port" ether type { arp, ip, ip6 } \
-			counter accept comment "ipoe-from-uplink-$port"
+			# IPoE operators carry native IPv4/IPv6 instead of a PPPoE session.
+			iifname "$port" oifname "$uplink_ref" ether type { arp, ip, ip6 } \
+				counter accept comment "ipoe-to-uplink-$port"
+			iifname "$uplink_ref" oifname "$port" ether type { arp, ip, ip6 } \
+				counter accept comment "ipoe-from-uplink-$port"
 EOF
+
+			if [ "$tagged" = '1' ]; then
+				cat >>"$path" <<EOF
+
+			# Same frames behind the router's own 802.1Q tag in UNTAG bridge.
+			iifname "$port" oifname "$uplink_ref" ether type 0x8100 \
+				vlan type { arp, ip, ip6 } \
+				counter accept comment "ipoe-vlan-to-uplink-$port"
+			iifname "$uplink_ref" oifname "$port" ether type 0x8100 \
+				vlan type { arp, ip, ip6 } \
+				counter accept comment "ipoe-vlan-from-uplink-$port"
+EOF
+			fi
 		done
 	fi
 
