@@ -213,9 +213,11 @@ IPTV 页始终显示；如果配置或后端组件尚未就绪，页面内报告
 > O7 Emergency-Stop，全部按英文原样输出（**不套 `_()`**，`.po` 里那五条旧译文已删除）——
 > 它们是协议标识符，不是界面文案。取值由驱动给：O2/O3 靠 SN 请求/已发中断区分（MAC 的
 > `ACTIVATION_ST` 把两者并成一个值）、O6 是丢下行又还持有 ONU-ID 时的软件状态、
-> O7 来自 `Disable_Serial_Number` 的 disable 选项。**旧驱动把 O2 与 O3 并报为 `O2_3`
-> （其余 O1/O4/O5/O7 照报），页面会原样显示 `O2_3`**；要看到 O1–O7 需要 `airoha-xpon`
-> 的“报告七个 ONU 状态”改动（`naoki66/openwrt-pon-drivers`，commit `e19bde0`）。
+> O7 来自 `Disable_Serial_Number` 的 disable 选项，此时上游保持关闭，直到 OLT 重新 enable
+> 串号或重启 PON 接口。完整 O1–O7 由 `airoha-xpon` 的“报告七个 ONU 状态”改动提供
+> （`naoki66/openwrt-pon-drivers-enhanced`，commit `e19bde0`，合并提交 `82708b2`）。
+> 旧驱动把 O2 与 O3 并报为 `O2_3`（其余 O1/O4/O5/O7 照报），页面仍保留该分支做旧驱动
+> 兼容；新驱动已单独上报 O3 与 O6。
 
 > **GTC/XGTC 状态属于线路详情，不属于瓦片。** 它只是 ONU 状态之下的那一层帧同步，
 > 同一信息在 EPON 侧就是详情里的「PCS synchronized」；做进瓦片会让 ITU-T 比 EPON 多一块，

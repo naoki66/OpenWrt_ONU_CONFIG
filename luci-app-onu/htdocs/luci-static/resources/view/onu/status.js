@@ -450,10 +450,11 @@ function authenticationLabel(values) {
 
 /*
  * Everything below O5 is an authentication that has not finished yet, and O7 is
- * one that came back refused. O2_3 is still accepted here even though the state
- * tile no longer prints it: the driver merges O2 and O3 into that single value
- * (hardware ACTIVATION_ST has neither 3 nor 6), so every line passes through it
- * while registering, and dropping it would report "Unknown" mid-startup.
+ * one that came back refused: the OLT denied the serial number, so upstream
+ * stays off until it enables the serial number again or the line is restarted.
+ * O2_3 is kept only for older drivers, which reported O2 and O3 as that single
+ * value; the current driver reports O3 and O6 separately while still sharing
+ * the MAC's single ACTIVATION_ST encoding.
  */
 function displayRegistrationResult(registration) {
 	switch (registration ? registration.onu_state : null) {
