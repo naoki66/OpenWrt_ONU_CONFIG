@@ -55,6 +55,9 @@ msgstr "信噪比"
 msgid "dBm"
 msgstr "dBm"
 
+msgid "This device bridges, so the figures come from the hardware port counters: WAN is the traffic through the uplink port, LAN is what moved between the clients attached here. The bracketed figures accumulate while this view is open."
+msgstr "本设备工作在桥接模式，流量取自硬件端口计数器：广域网为经上联端口的流量，局域网为接入本机的客户端之间的流量。括号内数字为本页面打开期间累计值。"
+
 msgid "Connections"
 msgstr "连接数"
 

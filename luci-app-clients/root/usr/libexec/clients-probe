@@ -27,6 +27,10 @@
  *     "traffic": { "10.10.20.93": { "up": 15744, "down": 2776, "conns": 2,
  *                   "device": "br-lan.2" } },
  *     "stats": { "conntrack": 860, "conntrack_max": 16384 },
+ *     "bridge": { "mode": true, "uplink": "wan",
+ *                 "members": [ "wan", "lan2" ],
+ *                 "ports": { "wan": { "rx": 4926429178, "tx": 4101720363 },
+ *                            "lan2": { "rx": 7101134, "tx": 13992952 } } },
  *     "snoop4": [ { "mac": "8E:5F:E7:18:85:E3", "ip": "10.10.20.93" } ],
  *     "snoop6": [ { "mac": "E8:68:B1:36:F4:75", "ip": "2408:...", "fresh": true } ]
  *   }
@@ -898,6 +902,66 @@ function conntrack_stats() {
 	return { conntrack: count, conntrack_max: max };
 }
 
+/* ---------------- bridge port counters ---------------- */
+
+/*
+ * Byte counters of every bridge member, straight from the kernel: the DSA
+ * ports report the switch hardware counters, the wireless netdevs count
+ * everything their radio moved.
+ *
+ * On a routed box these add nothing conntrack does not say better. On a
+ * bridging device they are the only traffic figure that survives the offload:
+ * the flows are still tracked, but the PPE answers the packets and the
+ * conntrack accounting stays at zero - verified on target, where a wireless
+ * client showed 223 WAN flows and not one counted byte. The overview reads
+ * these instead when the device turns out to be a bridge.
+ *
+ * A bridge member named "wan" is what marks that mode: on a router the wan
+ * port is routed and never a bridge member, so finding one inside a brif
+ * means the uplink was bridged into the LAN - an AP. Its counters are the
+ * WAN figure; the sum of the other members, minus what crossed the uplink,
+ * is the traffic between this device's own clients.
+ */
+function port_counters() {
+	let lines = split(trim(run(
+		'for d in /sys/class/net/*; do [ -d "$d/brif" ] && for m in "$d"/brif/*; do echo "$(basename "$d") $(basename "$m")"; done; done 2>/dev/null'
+	)), '\n');
+	let ports = {};
+	let members = [];
+	let uplink = null;
+
+	for (let line in lines) {
+		let parts = split(trim(line), ' ');
+
+		if (length(parts) != 2)
+			continue;
+
+		let member = parts[1];
+
+		if (ports[member] != null)
+			continue;
+
+		let rx = int(trim(read('/sys/class/net/' + member + '/statistics/rx_bytes')));
+		let tx = int(trim(read('/sys/class/net/' + member + '/statistics/tx_bytes')));
+
+		if (rx == null || tx == null)
+			continue;
+
+		ports[member] = { rx: rx, tx: tx };
+		push(members, member);
+
+		if (member == 'wan')
+			uplink = member;
+	}
+
+	return {
+		mode: uplink != null,
+		uplink: uplink,
+		members: members,
+		ports: ports
+	};
+}
+
 /* ---------------- nlbwmon long-term counters ---------------- */
 
 /*
@@ -1108,6 +1172,7 @@ function snapshot() {
 	let leases = dhcp_leases();
 	let names = host_names(leases);
 	let snoop = snoop_state();
+	let bridge = port_counters();
 
 	/* Every address ARP resolved belongs in the answer even with zero counters,
 	 * so the page can list a host that has not spoken yet. The scope sub-objects
@@ -1169,6 +1234,12 @@ function snapshot() {
 		names: names,
 		traffic: hosts,
 		stats: conntrack_stats(),
+		bridge: {
+			mode: bridge.mode,
+			uplink: bridge.uplink,
+			members: bridge.members,
+			ports: bridge.ports
+		},
 		snoop4: snoop?.snoop4 ?? [],
 		snoop6: snoop?.snoop6 ?? []
 	};

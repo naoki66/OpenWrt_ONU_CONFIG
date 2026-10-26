@@ -89,7 +89,29 @@ return L.Class.extend({
 				summary.online++;
 			if (entry.wireless)
 				summary.wireless++;
+		});
 
+		/* On a bridge the per-client conntrack counters are frozen by the
+		 * offload; the hardware port counters are the figure that moves. The
+		 * conntrack path stays for routed boxes, where it is the finer
+		 * measurement. */
+		var l2Rates = this.store.bridgeRates(false);
+		var l2Totals = this.store.bridgeRates(true);
+
+		if (l2Rates && l2Totals) {
+			summary.lanUp = l2Rates.lanUp;
+			summary.lanDown = l2Rates.lanDown;
+			summary.wanUp = l2Rates.wanUp;
+			summary.wanDown = l2Rates.wanDown;
+			summary.lanTotalUp = l2Totals.lanUp;
+			summary.lanTotalDown = l2Totals.lanDown;
+			summary.wanTotalUp = l2Totals.wanUp;
+			summary.wanTotalDown = l2Totals.wanDown;
+
+			return summary;
+		}
+
+		clients.forEach(function(entry) {
 			if (!entry.rate)
 				return;
 
@@ -398,34 +420,38 @@ return L.Class.extend({
 			});
 		}, this), common.SAMPLE_INTERVAL);
 
-		return E('div', { 'class': 'clients-pane' }, [
-			E('div', { 'class': 'cbi-map-descr' },
-				_('Aggregate traffic of every client this device can see, split between the local network and the internet.')),
-			E('div', { 'class': 'cbi-section' }, [
-				this.summary,
-				E('h3', {}, _('Realtime traffic trends')),
-				E('div', { 'class': 'clients-chart__controls' }, [
-					E('label', { 'class': 'clients-control' }, [
-						E('span', {}, _('Select device')),
-						this.deviceSelect
-					]),
-					E('label', { 'class': 'clients-control' }, [
-						E('span', {}, _('Type')),
-						typeSelect
-					]),
-					E('label', { 'class': 'clients-control' }, [
-						E('span', {}, _('Window')),
-						windowSelect
-					]),
-					E('div', { 'class': 'clients-chart__legend' }, [
-						E('span', { 'class': 'clients-chart__key clients-chart__key--up' }, _('Upload rate')),
-						E('span', { 'class': 'clients-chart__key clients-chart__key--down' }, _('Download rate'))
-					])
+	var bridgeMode = !!(this.store.state.bridge && this.store.state.bridge.mode);
+
+	return E('div', { 'class': 'clients-pane' }, [
+		E('div', { 'class': 'cbi-map-descr' },
+			_('Aggregate traffic of every client this device can see, split between the local network and the internet.')),
+		E('div', { 'class': 'cbi-section' }, [
+			this.summary,
+			E('h3', {}, _('Realtime traffic trends')),
+			E('div', { 'class': 'clients-chart__controls' }, [
+				E('label', { 'class': 'clients-control' }, [
+					E('span', {}, _('Select device')),
+					this.deviceSelect
 				]),
-				this.chart,
-				E('p', { 'class': 'clients-note' },
-					_('Rates are differentiated from kernel conntrack counters, which keep counting for hardware-offloaded flows. The bracketed figures are what this view has seen while it was open - conntrack counters belong to a flow, so they are a floor, not a lifetime total.'))
-			])
-		]);
+				E('label', { 'class': 'clients-control' }, [
+					E('span', {}, _('Type')),
+					typeSelect
+				]),
+				E('label', { 'class': 'clients-control' }, [
+					E('span', {}, _('Window')),
+					windowSelect
+				]),
+				E('div', { 'class': 'clients-chart__legend' }, [
+					E('span', { 'class': 'clients-chart__key clients-chart__key--up' }, _('Upload rate')),
+					E('span', { 'class': 'clients-chart__key clients-chart__key--down' }, _('Download rate'))
+				])
+			]),
+			this.chart,
+			E('p', { 'class': 'clients-note' },
+				bridgeMode
+					? _('This device bridges, so the figures come from the hardware port counters: WAN is the traffic through the uplink port, LAN is what moved between the clients attached here. The bracketed figures accumulate while this view is open.')
+					: _('Rates are differentiated from kernel conntrack counters, which keep counting for hardware-offloaded flows. The bracketed figures are what this view has seen while it was open - conntrack counters belong to a flow, so they are a floor, not a lifetime total.'))
+		])
+	]);
 	}
 });

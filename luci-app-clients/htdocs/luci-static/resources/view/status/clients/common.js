@@ -917,6 +917,9 @@ function createStore() {
 		samples: null,
 		rates: null,
 		totals: null,
+		portSamples: null,
+		portRates: null,
+		portTotals: null,
 		archive: {},
 		archiveUpdated: 0,
 		trend: null,
@@ -936,6 +939,7 @@ function createStore() {
 			wifi: {},
 			traffic: {},
 			stats: null,
+			bridge: null,
 			snoop4: [],
 			snoop6: [],
 			reserved4: Object.create(null),
@@ -1018,17 +1022,87 @@ function createStore() {
 				self.rates = rates;
 				self.totals = totals;
 
+				/* The bridge port counters get the same differentiation. On a
+				 * bridging device this is where the overview's rates come from:
+				 * the port counters are hardware and keep counting through the
+				 * offload that freezes conntrack at zero. */
+				var bridge = data.bridge || null;
+				var portSamples = Object.create(null);
+				var portRates = Object.create(null);
+				var portTotals = self.portTotals || Object.create(null);
+
+				Object.keys((bridge && bridge.ports) || {}).forEach(function(dev) {
+					var current = bridge.ports[dev];
+					var previous = self.portSamples ? self.portSamples[dev] : null;
+					var total = portTotals[dev] || { rx: 0, tx: 0 };
+					var rate = { rx: 0, tx: 0 };
+
+					if (previous && (now - previous.ts) > RESYNC_GAP)
+						previous = null;
+
+					if (previous) {
+						var seconds = Math.max((now - previous.ts) / 1000, 0.5);
+						var dRx = Math.max(0, (current.rx || 0) - (previous.rx || 0));
+						var dTx = Math.max(0, (current.tx || 0) - (previous.tx || 0));
+
+						rate = { rx: dRx / seconds, tx: dTx / seconds };
+						total = { rx: total.rx + dRx, tx: total.tx + dTx };
+					}
+
+					portTotals[dev] = total;
+					portRates[dev] = rate;
+					portSamples[dev] = { ts: now, rx: current.rx || 0, tx: current.tx || 0 };
+				});
+
+				self.portSamples = portSamples;
+				self.portRates = portRates;
+				self.portTotals = portTotals;
+
 				self.state.interfaces = data.interfaces || [];
 				self.state.arp = data.arp || [];
 				self.state.neigh6 = data.neigh6 || [];
 				self.state.wifi = data.wifi || {};
 				self.state.traffic = traffic;
 				self.state.stats = data.stats || null;
+				self.state.bridge = bridge;
 				self.state.snoop4 = Array.isArray(data.snoop4) ? data.snoop4 : [];
 				self.state.snoop6 = Array.isArray(data.snoop6) ? data.snoop6 : [];
 
 				return data;
 			});
+		},
+
+		/* On a bridge (AP) the hardware port counters are the only traffic
+		 * source that survives the offload: WAN is whatever crossed the
+		 * uplink, LAN is what moved between this device's own clients
+		 * (local members minus what the uplink carried). Returns null when
+		 * this box is not a bridge or no rate exists yet. */
+		bridgeRates: function(useTotals) {
+			var bridge = this.state.bridge;
+
+			if (!bridge || !bridge.mode || !this.portRates)
+				return null;
+
+			var uplink = bridge.uplink;
+			var rates = Object.create(null);
+			var local = { up: 0, down: 0 }, wan = { up: 0, down: 0 };
+
+			Object.keys(useTotals ? (this.portTotals || {}) : this.portRates).forEach(function(dev) {
+				var r = useTotals ? this.portTotals[dev] : this.portRates[dev];
+				var bucket = (dev == uplink) ? wan : local;
+
+				/* rx on a member is a client's upload, tx its download; the
+				 * uplink's counters face the other way. */
+				bucket.up += (dev == uplink) ? r.tx : r.rx;
+				bucket.down += (dev == uplink) ? r.rx : r.tx;
+			}, this);
+
+			rates.lanUp = Math.max(0, local.up - wan.up);
+			rates.lanDown = Math.max(0, local.down - wan.down);
+			rates.wanUp = wan.up;
+			rates.wanDown = wan.down;
+
+			return rates;
 		},
 
 		fetchLeases: function() {
@@ -1135,12 +1209,32 @@ function createStore() {
 		 * One point of the trend chart: the summed rates of every client, split
 		 * by scope. Kept in memory only - a chart of the last few minutes is not
 		 * worth a file, and the archive already answers "how much in total".
+		 *
+		 * On a bridge the per-client rates are conntrack's and the offload
+		 * freezes them at zero, so the point comes from the port counters
+		 * instead; no per-device series exists at L2 and the selector shows
+		 * an empty chart there.
 		 */
 		pushTrend: function(clients) {
 			if (!this.trend)
 				this.trend = [];
 
 			var point = { t: Date.now(), lanUp: 0, lanDown: 0, wanUp: 0, wanDown: 0 };
+			var l2 = this.bridgeRates(false);
+
+			if (l2) {
+				point.lanUp = l2.lanUp;
+				point.lanDown = l2.lanDown;
+				point.wanUp = l2.wanUp;
+				point.wanDown = l2.wanDown;
+				point.byMac = Object.create(null);
+				this.trend.push(point);
+
+				if (this.trend.length > TREND_POINTS)
+					this.trend = this.trend.slice(this.trend.length - TREND_POINTS);
+
+				return point;
+			}
 
 			clients.forEach(function(entry) {
 				if (!entry.rate)
