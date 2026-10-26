@@ -464,12 +464,6 @@ msgstr "尚未认证"
 msgid "Not reported"
 msgstr "OLT 尚未上报"
 
-msgid "LOID stored but not used"
-msgstr "已保存 LOID，但当前不使用"
-
-msgid "Configured"
-msgstr "已配置"
-
 msgid "ONU"
 msgstr "ONU"
 
@@ -584,8 +578,8 @@ msgstr "只能使用可打印 ASCII 字符。"
 msgid "Operator ID"
 msgstr "运营商 ID"
 
-msgid "Optional; sent as all zeros when empty."
-msgstr "可选；留空时按全零上报。"
+msgid "Optional; empty sends an all-zero Registration-ID."
+msgstr "可选；留空时按全零 Registration-ID 上报。"
 
 msgid "Optical signal detected"
 msgstr "已检测到光信号"
@@ -614,11 +608,29 @@ msgstr "光前端温度"
 msgid "Registration-ID"
 msgstr "Registration-ID"
 
+msgid "Registration-ID armed"
+msgstr "Registration-ID 已生效"
+
+msgid "Registration-ID pending reload"
+msgstr "Registration-ID 待线路重启生效"
+
+msgid "Registration-ID configured locally"
+msgstr "本机已配置 Registration-ID"
+
 msgid "Authentication mode"
 msgstr "认证方式"
 
 msgid "LOID auth: LOID + optional password. Password auth: registration ID only, no LOID."
 msgstr "LOID 认证：LOID + 可选密码；密码认证：仅注册 ID，无 LOID。"
+
+msgid "LOID is required when LOID authentication is selected."
+msgstr "选择 LOID 认证时必须填写 LOID。"
+
+msgid "The hex Registration-ID must contain exactly 72 hex digits."
+msgstr "hex 形式的 Registration-ID 必须恰好包含 72 位十六进制数字。"
+
+msgid "The Registration-ID must contain between 1 and 36 bytes of text, or 72 hex digits."
+msgstr "Registration-ID 必须为 1 到 36 字节文本，或 72 位十六进制数字。"
 
 msgid "Enter the LOID password provided by your ISP. Leave empty if not required."
 msgstr "输入运营商提供的 LOID 密码。无需密码时留空。"
@@ -733,6 +745,15 @@ msgstr "等待 CTC 发现"
 
 msgid "CTC version offered"
 msgstr "已上报 CTC 版本"
+
+msgid "Effective PON SN (hex)"
+msgstr "实际上报的 PON SN（十六进制）"
+
+msgid "UCI override"
+msgstr "UCI 覆盖值"
+
+msgid "board identity"
+msgstr "板载身份"
 
 msgid "Operational"
 msgstr "运行中"

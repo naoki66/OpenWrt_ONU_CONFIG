@@ -30,6 +30,37 @@ function asciiLength(minimum, maximum) {
 	};
 }
 
+/*
+ * ponctl accepts a text Registration-ID of at most 36 bytes, a raw 72-digit
+ * hex value, or the explicit hex: form. Keep the browser check on the same
+ * contract: a raw 72-digit value is the common operator format and must not be
+ * rejected by the 36-byte text limit.
+ */
+function validateRegistrationId(value) {
+	var text, raw;
+
+	if (value == null || value === '')
+		return true;
+
+	if (!/^[\x20-\x7e]+$/.test(value))
+		return _('Only printable ASCII characters are allowed.');
+
+	raw = value.match(/^hex:(.*)$/);
+	if (raw) {
+		return /^[0-9a-fA-F]{72}$/.test(raw[1]) ? true :
+			_('The hex Registration-ID must contain exactly 72 hex digits.');
+	}
+
+	if (/^[0-9a-fA-F]{72}$/.test(value))
+		return true;
+
+	text = value.replace(/^text:/, '');
+	if (text.length < 1 || text.length > 36)
+		return _('The Registration-ID must contain between 1 and 36 bytes of text, or 72 hex digits.');
+
+	return true;
+}
+
 function isEponMode(mode) {
 	return (mode || '').indexOf('epon-') === 0;
 }
@@ -200,10 +231,27 @@ return view.extend({
 	 * LOID of an installation that never learned the option.
 	 */
 	o = s.taboption('authentication', form.Value, 'loid', _('LOID'));
+	/*
+	 * The field stays removable so a legacy password-only configuration can
+	 * save without one; the validator below is what requires it in LOID mode.
+	 */
 	o.rmempty = true;
 	o.depends('auth_mode', 'loid');
 	o.depends('auth_mode', '');
-	o.validate = asciiLength(1, 24);
+	o.validate = function(sectionId, value) {
+		var mode = this.section.formvalue(sectionId, 'auth_mode');
+
+		/*
+		 * LOID authentication without a LOID sends an all-zero credential and
+		 * always fails at the OLT. Requiring it here keeps that state out of
+		 * UCI; a line that authenticates by registration ID selects password
+		 * mode instead.
+		 */
+		if (mode === 'loid' && !value)
+			return _('LOID is required when LOID authentication is selected.');
+
+		return validatePrintableAscii(value, 1, 24);
+	};
 
 	o = s.taboption('authentication', form.Value, 'loid_password', _('LOID password'),
 		_('Leave empty for pure LOID authentication; set it only when the OLT asks for a password next to the LOID.'));
@@ -216,20 +264,19 @@ return view.extend({
 	/*
 	 * The registration ID is an authentication credential, so it belongs with the
 	 * LOID it competes with rather than next to the line's serial number. The
-	 * value still stored on the line is shown until it is saved here.
+	 * legacy xpon location is migrated by /etc/init.d/pon, so this field only
+	 * reads and writes the OMCI section.
 	 */
 	o = s.taboption('authentication', form.Value, 'registration_id', _('Registration-ID'));
-	o.password = true;
 	o.rmempty = true;
 	o.depends('auth_mode', 'password');
-	o.validate = asciiLength(1, 36);
-	o.cfgvalue = function(sectionId) {
-		var line = uci.get('pon', sectionId, 'line');
-
-		return uci.get('pon', sectionId, 'registration_id') ||
-			uci.get('pon', line, 'registration_id') || '';
+	o.validate = function(sectionId, value) {
+		return validateRegistrationId(value);
 	};
-	o.description = _('Optional; sent as all zeros when empty.');
+	o.cfgvalue = function(sectionId) {
+		return uci.get('pon', sectionId, 'registration_id') || '';
+	};
+	o.description = _('Optional; empty sends an all-zero Registration-ID.');
 
 	/*
 	 * The OMCC version tells the OLT which OMCI baseline the ONU speaks. The

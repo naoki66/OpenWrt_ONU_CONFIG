@@ -75,6 +75,21 @@ function displayBoolean(value) {
 }
 
 /*
+ * The armed row answers "what is PLOAM sending". When the credential is
+ * latched, print the value itself behind the yes/no answer so the operator can
+ * compare it with what the OLT expects without opening another page.
+ */
+function armedRegistrationId(registration) {
+	var configured = registration.registration_id_configured;
+	var value = registration.registration_id;
+
+	if (configured !== true || !value)
+		return displayBoolean(configured);
+
+	return E('span', {}, [ displayBoolean(true), ' — ', value ]);
+}
+
+/*
  * A measurement is carried by its number and only qualified by its unit, so
  * the unit is rendered smaller and muted next to the reading.
  */
@@ -359,16 +374,33 @@ function authModeName(mode) {
 	}
 }
 
-function displayCredential(values) {
-	if (values.auth_mode === 'password')
-		return values.loid_configured ?
-			_('LOID stored but not used') : _('Registration-ID');
+/*
+ * The protocol fold names the credential the agent actually presents, so the
+ * value next to it is the one the OLT sees. A password-authenticated line has
+ * no LOID to show, and its registration ID travels in PLOAM, not in the
+ * protocol status - it is passed in from the line status instead.
+ */
+function credentialRow(values, registration) {
+	var registrationId = registration ? registration.registration_id : null;
+	var loid = values.loid;
 
-	if (values.auth_mode === 'loid')
-		return values.loid_configured ? _('Configured') : _('Not configured');
+	if (values.auth_mode === 'password') {
+		return listRow(_('Registration-ID configured locally'),
+			(registrationId && registrationId !== 'default-zero') ?
+				registrationId : _('Not configured'),
+			credentialSeverity(values));
+	}
+
+	if (values.auth_mode === 'loid') {
+		return listRow(_('LOID configured locally'),
+			(loid === undefined) ? displayBoolean(values.loid_configured) :
+				(loid ? loid : _('Not configured')),
+			credentialSeverity(values));
+	}
 
 	/* An agent too old to report the mode: say what is known, nothing more. */
-	return displayBoolean(values.loid_configured);
+	return listRow(_('LOID configured locally'),
+		displayBoolean(values.loid_configured), credentialSeverity(values));
 }
 
 function credentialSeverity(values) {
@@ -505,6 +537,86 @@ function loadProtocolStatus(section, unavailable, invalid) {
 	});
 }
 
+/*
+ * The serial number this line registers with: the UCI override when one is set,
+ * otherwise the value burned into the board identity. It is shown in the hex
+ * form the OLT lists, so the two sides can be compared without converting the
+ * vendor prefix by hand.
+ */
+function serialToHex(value) {
+	var text = String(value || '').trim();
+	var vendor, serial;
+
+	if (!text)
+		return null;
+
+	if (/^[0-9a-fA-F]{16}$/.test(text))
+		return text.toUpperCase();
+
+	if (/^[0-9a-zA-Z]{4}[0-9a-fA-F]{8}$/.test(text)) {
+		vendor = text.substring(0, 4);
+		serial = text.substring(4).toUpperCase();
+
+		return Array.prototype.map.call(vendor, function(character) {
+			return ('0' + character.charCodeAt(0).toString(16)).slice(-2);
+		}).join('').toUpperCase() + serial;
+	}
+
+	return text;
+}
+
+/*
+ * The burned PON serial is one field of the board identity image, read on
+ * demand. Every line reports the same board image, so one read serves the page;
+ * the status view polls every three seconds and a failed read is retried on the
+ * next poll instead of being cached.
+ */
+var boardSerialRequest = null;
+
+function loadBoardSerial() {
+	if (boardSerialRequest)
+		return boardSerialRequest;
+
+	boardSerialRequest = L.resolveDefault(fs.exec_direct('/usr/libexec/pon-board-identity', [ 'list' ]), null)
+		.then(function(output) {
+			var layout, targets;
+
+			if (output == null)
+				return null;
+
+			try {
+				layout = JSON.parse(output);
+			} catch (exception) {
+				return null;
+			}
+
+			targets = Object.keys((layout && layout.targets) || {});
+			if (!targets.length)
+				return null;
+
+			return L.resolveDefault(fs.exec_direct('/usr/libexec/pon-board-identity',
+				[ 'read', targets[0], 'pon_sn' ]), null);
+		})
+		.then(function(serial) {
+			serial = serial ? String(serial).trim() : null;
+			if (!serial)
+				boardSerialRequest = null;
+			return serial;
+		});
+}
+
+function serialRow(item) {
+	var override = item.section ? item.section.serial_number : null;
+	var value = (override != null && override !== '') ? override : item.boardSerial;
+
+	if (!value)
+		return listRow(_('Effective PON SN (hex)'), _('Not reported'));
+
+	return listRow(_('Effective PON SN (hex)'),
+		notedValue(serialToHex(value),
+			(override != null && override !== '') ? _('UCI override') : _('board identity')));
+}
+
 function loadStatus() {
 	var lines = uci.sections('pon', 'xpon'),
 		lineByName = {};
@@ -556,8 +668,13 @@ function loadStatus() {
 			}).map(function(section) {
 				return loadProtocolStatus(section,
 					_('Unable to read OAM status'), _('Invalid OAM status response'));
-		}))
+		})),
+		loadBoardSerial()
 	]).then(function(results) {
+		results[0].forEach(function(item) {
+			item.boardSerial = results[3];
+		});
+
 		return { lines: results[0], omci: results[1], oam: results[2] };
 	});
 }
@@ -765,7 +882,7 @@ function renderLine(item) {
 			frontendReading(frontend, 'temperature_celsius', '°C'))
 	];
 
-	rows = modeRows(mode);
+	rows = modeRows(mode).concat([ serialRow(item) ]);
 
 	if (epon) {
 		/* Same ordering rule as the ITU-T branch: the MPCP state stays in the
@@ -839,6 +956,25 @@ function renderLine(item) {
 				displayBoolean(registration.upstream_tx_armed),
 				booleanSeverity(registration.upstream_tx_armed))
 		]);
+
+		/*
+		 * status reports both the epoch the MAC is running and the credential
+		 * the next line start will arm; showing both stops a stored but not yet
+		 * transmitted Registration-ID from looking unconfigured.
+		 */
+		rows.push(listRow(_('Registration-ID armed'),
+			armedRegistrationId(registration),
+			registration.registration_id_configured === true ? 'ok' :
+				(registration.registration_id_pending_configured === true ?
+					'pending' : '')));
+
+		if (Object.prototype.hasOwnProperty.call(registration,
+			'registration_id_pending_reload')) {
+			rows.push(listRow(_('Registration-ID pending reload'),
+				displayBoolean(registration.registration_id_pending_reload),
+				registration.registration_id_pending_reload === true ?
+					'pending' : ''));
+		}
 		groups = [
 			{ title: _('Link events'), rows: [
 				listRow(_('Last start error'), line.last_start_error),
@@ -918,8 +1054,7 @@ function renderOmci(item, registration) {
 		detailFold(_('Protocol details'), [ { title: null, rows: [
 			listRow(_('Active Alloc-ID'), values.active_alloc_id),
 			listRow(_('Active GEM-ID'), values.active_gem_id),
-			listRow(_('LOID configured locally'), displayCredential(values),
-				credentialSeverity(values)),
+			credentialRow(values, registration),
 			listRow(_('OLT equipment ID'), values.olt_equipment_id),
 			listRow(_('OLT version'), values.olt_version),
 			listRow(_('OMCI VLAN IDs'), displayOmciVlanIds(values)),
@@ -976,11 +1111,10 @@ function renderOam(item) {
 			_('IEEE 802.3ah + CTC') : _('IEEE 802.3ah')),
 		listRow(_('CTC version'), values.ctc_version == null ?
 			_('Not negotiated') : '0x' + Number(values.ctc_version).toString(16)),
-	/*
-	 * EPON OAM always authenticates by LOID, so there is no mode to consult
-	 * here; an unset LOID is simply unconfigured, not a failure.
-	 */
-	listRow(_('LOID configured locally'), displayBoolean(values.loid_configured),
+	/* EPON OAM always authenticates by LOID; print the one actually presented. */
+	listRow(_('LOID configured locally'),
+		(values.loid === undefined) ? displayBoolean(values.loid_configured) :
+			(values.loid ? values.loid : _('Not configured')),
 		values.loid_configured ? 'ok' : ''),
 		listRow(_('CTC VLAN mode'), displayVlanMode(values.vlan_mode)),
 		listRow(_('CTC VLAN IDs'), displayVlanIds(values)),
