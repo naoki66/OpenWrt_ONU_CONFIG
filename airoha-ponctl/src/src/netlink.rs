@@ -385,6 +385,16 @@ const REGISTRATION_FIELDS: &[(&str, StatusKind)] = &[
     ("upstream_tx_armed", StatusKind::Bool),
     ("serial_configured", StatusKind::Bool),
     ("registration_id_configured", StatusKind::Bool),
+    /*
+     * The configured fields above report the line epoch the MAC is running,
+     * i.e. what PLOAM actually transmits. These report what the next line start
+     * will arm, and whether it differs, so "0" cannot be read as "nothing was
+     * ever configured".
+     */
+    ("serial_pending_configured", StatusKind::Bool),
+    ("registration_id_pending_configured", StatusKind::Bool),
+    ("serial_pending_reload", StatusKind::Bool),
+    ("registration_id_pending_reload", StatusKind::Bool),
 ];
 
 const DATAPATH_FIELDS: &[(&str, StatusKind)] = &[

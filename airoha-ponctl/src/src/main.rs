@@ -149,6 +149,10 @@ fn normalize_registration_id(input: &str) -> Result<String> {
     if input.is_empty() || input.eq_ignore_ascii_case("default") {
         return Ok("default".to_owned());
     }
+    /* The driver clears the pending credential on this explicit token. */
+    if input.eq_ignore_ascii_case("none") {
+        return Ok("none".to_owned());
+    }
 
     if let Some(raw) = input.strip_prefix("hex:") {
         if raw.len() == 72 && raw.bytes().all(|byte| byte.is_ascii_hexdigit()) {
@@ -167,7 +171,25 @@ fn normalize_registration_id(input: &str) -> Result<String> {
     Ok(hex_encode_padded(text.as_bytes(), 36))
 }
 
+fn add_registration_identity(device: &PonDevice, snapshot: &mut status::Snapshot) {
+    /*
+     * The netlink reply only carries the configured flags. Read the latched
+     * credential here so status can print the value the PLOAM message actually
+     * sends; older drivers lack the attribute and are skipped.
+     */
+    let Ok(value) = read_trimmed(&device.xpon_path.join("active_registration_id")) else {
+        return;
+    };
+
+    snapshot
+        .entry("registration".to_owned())
+        .or_default()
+        .insert("registration_id".to_owned(), status::Value::Text(value));
+}
+
 fn show_identity(device: &PonDevice) -> Result<()> {
+    let registration = read_trimmed(&device.xpon_path.join("registration_id"))?;
+
     println!(
         "serial_number: {}",
         read_trimmed(&device.xpon_path.join("serial_number"))?
@@ -176,10 +198,22 @@ fn show_identity(device: &PonDevice) -> Result<()> {
         "active_serial_number: {}",
         read_trimmed(&device.xpon_path.join("active_serial_number"))?
     );
-    println!(
-        "registration_id: {}",
-        read_trimmed(&device.xpon_path.join("registration_id"))?
-    );
+    println!("registration_id: {registration}");
+    /*
+     * registration_id above is the pending credential: it is armed when the
+     * line next starts. Print the latched one next to it so a value that has
+     * been stored but not yet transmitted cannot look like it is in use.
+     */
+    match read_trimmed(&device.xpon_path.join("active_registration_id")) {
+        Ok(active) => {
+            println!("active_registration_id: {active}");
+            println!(
+                "registration_id_pending_reload: {}",
+                if active == registration { "no" } else { "yes" }
+            );
+        }
+        Err(_) => println!("active_registration_id: unavailable"),
+    }
     Ok(())
 }
 
@@ -322,7 +356,7 @@ fn print_help() {
          \x20 ponctl [--device ponX] control|identity\n\
          \x20 ponctl [--device ponX] mode [show]\n\
          \x20 ponctl [--device ponX] mode set MODE ({SETTABLE_MODES})\n\
-         \x20 ponctl [--device ponX] identity set [--serial SN] [--registration-id ID]\n\
+         \x20 ponctl [--device ponX] identity set [--serial SN] [--registration-id ID|none]\n\
          \x20 ponctl [--device ponX] data-path [show]\n\
          \x20 ponctl [--device ponX] igmp [show]\n\
          \x20 ponctl [--device ponX] igmp set [--enable 0|1] [--snooping 0|1] [--mld 0|1] [--fast-leave 0|1] [--mvlan 0|1] [--mvlan-strict 0|1]\n\
@@ -385,7 +419,8 @@ fn run() -> Result<()> {
     let device = select_pon_device(requested_device.as_deref())?;
     match command {
         "status" if arguments.len() == 1 || (arguments.len() == 2 && arguments[1] == "--json") => {
-            let snapshot = netlink::get_status(line_ifindex(&device)?)?;
+            let mut snapshot = netlink::get_status(line_ifindex(&device)?)?;
+            add_registration_identity(&device, &mut snapshot);
             if arguments.len() == 2 {
                 println!("{}", status::json(&snapshot));
             } else {
