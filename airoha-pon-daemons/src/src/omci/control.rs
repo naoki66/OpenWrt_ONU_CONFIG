@@ -37,6 +37,9 @@ struct Event {
 struct Inner {
     interface: String,
     loid_configured: bool,
+    /// The credential this agent actually presents. Reported so the status page
+    /// can show the value the OLT sees, not just whether one exists.
+    loid: String,
     /// Which credential the operator issues. Reported so the page can tell a
     /// stored LOID that is in use from one that is deliberately unused.
     auth_mode: &'static str,
@@ -64,6 +67,7 @@ impl StatusHub {
     pub fn new(
         interface: &str,
         loid_configured: bool,
+        loid: String,
         auth_mode: &'static str,
         ctc_loid_advertised: bool,
     ) -> Self {
@@ -71,6 +75,7 @@ impl StatusHub {
             shared: Arc::new(Mutex::new(Inner {
                 interface: interface.to_owned(),
                 loid_configured,
+                loid,
                 auth_mode,
                 ctc_loid_advertised,
                 rx_messages: 0,
@@ -325,7 +330,7 @@ fn status_json(inner: &Inner) -> String {
         concat!(
             "{{\"protocol_version\":{},\"interface\":{},",
             "\"channel_available\":{},\"loid_configured\":{},",
-            "\"auth_mode\":{},\"ctc_loid_advertised\":{},",
+            "\"loid\":{},\"auth_mode\":{},\"ctc_loid_advertised\":{},",
             "\"authentication_status\":{},\"authentication_meaning\":{},",
             "\"olt_vendor_id\":{},\"olt_equipment_id\":{},\"olt_version\":{},",
             "\"rx_messages\":{},\"tx_messages\":{},\"parse_errors\":{},",
@@ -346,6 +351,7 @@ fn status_json(inner: &Inner) -> String {
         json_string(&inner.interface),
         carrier_json,
         inner.loid_configured,
+        json_string(&inner.loid),
         json_string(inner.auth_mode),
         inner.ctc_loid_advertised,
         authentication_status,

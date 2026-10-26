@@ -107,6 +107,7 @@ pub fn run_agent(
     let status = StatusHub::new(
         interface,
         loid_configured,
+        String::from_utf8_lossy(&identity.loid).into_owned(),
         loid_auth.name(),
         ctc_loid_advertised,
     );
@@ -124,10 +125,11 @@ pub fn run_agent(
     let mut unreachable_loid_requests = BTreeSet::<u8>::new();
 
     println!(
-        "OMCI agent started: interface={} control_socket={} loid_configured={} auth_mode={} ctc_loid_advertised={} omcc_version=0x{:02x} disable_enhanced_security={}",
+        "OMCI agent started: interface={} control_socket={} loid_configured={} loid_length={} auth_mode={} ctc_loid_advertised={} omcc_version=0x{:02x} disable_enhanced_security={}",
         interface,
         control_socket.display(),
         loid_configured,
+        identity.loid.len(),
         loid_auth.name(),
         ctc_loid_advertised,
         omcc_version,

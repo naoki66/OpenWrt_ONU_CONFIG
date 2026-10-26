@@ -54,6 +54,7 @@ pub fn run_agent(interface: &str, mut config: OamConfig, control_socket: &Path) 
         interface,
         &config.operator,
         !config.loid.is_empty(),
+        String::from_utf8_lossy(&config.loid).into_owned(),
         ctc.snapshot(),
     );
     let _control_server = start_server(control_socket, status.clone())?;

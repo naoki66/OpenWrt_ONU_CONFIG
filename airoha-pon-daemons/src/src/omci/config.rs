@@ -269,6 +269,31 @@ impl IdentityConfig {
             }
         }
 
+        /*
+         * A LOID outside 1-24 printable ASCII bytes cannot be answered by the
+         * OLT and would only leak an unusable credential into the exchange, so
+         * it is dropped here as well as in /etc/init.d/pon. Dropping it before
+         * the auth mode is resolved also lets an unset mode fall back to
+         * password authentication instead of advertising an empty LOID.
+         */
+        if !config.loid.is_empty()
+            && (config.loid.len() > 24
+                || !config.loid.iter().all(|byte| (0x20..=0x7e).contains(byte)))
+        {
+            println!(
+                "Invalid OMCI loid ({} bytes, printable ASCII 1-24 required); ignoring it",
+                config.loid.len()
+            );
+            config.loid.clear();
+        }
+        if config.loid_password.len() > 12 {
+            println!(
+                "Invalid OMCI loid_password ({} bytes, maximum is 12); ignoring it",
+                config.loid_password.len()
+            );
+            config.loid_password.clear();
+        }
+
         /* A vendor ID written into the configuration is a decision, an empty
          * one is not: the serial number decides what the vendor code is. */
         config.vendor_id_configured = !config.vendor_id.is_empty();
