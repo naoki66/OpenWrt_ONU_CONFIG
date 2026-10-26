@@ -26,7 +26,9 @@
  *                   "band": "5G", "signal": -35, "noise": -89 } },
  *     "traffic": { "10.10.20.93": { "up": 15744, "down": 2776, "conns": 2,
  *                   "device": "br-lan.2" } },
- *     "stats": { "conntrack": 860, "conntrack_max": 16384 }
+ *     "stats": { "conntrack": 860, "conntrack_max": 16384 },
+ *     "snoop4": [ { "mac": "8E:5F:E7:18:85:E3", "ip": "10.10.20.93" } ],
+ *     "snoop6": [ { "mac": "E8:68:B1:36:F4:75", "ip": "2408:...", "fresh": true } ]
  *   }
  *
  * Subcommands:
@@ -63,6 +65,13 @@ const CONNTRACK_COUNT = '/proc/sys/net/netfilter/nf_conntrack_count';
 const CONNTRACK_MAX = '/proc/sys/net/netfilter/nf_conntrack_max';
 
 const DEFAULT_HISTORY = '/tmp/clients-history.json';
+const SNOOP_FILE = '/tmp/clients-snoop.json';
+
+/* A passive observation this fresh counts as the host speaking right now.
+ * Older observations keep attributing the address but stop marking the row
+ * online - a duplicate-address probe from an hour ago is history, not
+ * presence. */
+const SNOOP_FRESH = 120;
 
 /* ---------------- small helpers ---------------- */
 
@@ -1005,6 +1014,90 @@ function nlbw_periods() {
 
 /* ---------------- snapshot ---------------- */
 
+/* ucode initialises top-level functions in statement order, so the helpers a
+ * function calls must be declared above it. */
+function valid_mac_text(text) {
+	if (type(text) != 'string' || !match(lc(text), /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/))
+		return null;
+
+	if (lc(text) == '00:00:00:00:00:00')
+		return null;
+
+	return uc(text);
+}
+
+function valid_ip4_text(text) {
+	if (type(text) != 'string' || !match(text, /^[0-9]{1,3}(\.[0-9]{1,3}){3}$/))
+		return null;
+
+	for (let part in split(text, '.'))
+		if (int(part) > 255)
+			return null;
+
+	return text;
+}
+
+/*
+ * Read what clients-snoop learned by listening on the bridge. On a bridging
+ * device (AP mode) the local daemon stack owns no addresses: dnsmasq leases
+ * nothing, the kernel never resolves a client's global IPv6 address, and the
+ * only place the assignments are visible is the traffic crossing the bridge.
+ * The snoop file carries that - DHCPACK assignments per MAC and IPv6
+ * addresses learned from neighbour discovery - both keyed by MAC.
+ */
+function snoop_state() {
+	let raw = read(SNOOP_FILE);
+	let parsed = null;
+
+	if (!length(raw))
+		return null;
+
+	try {
+		parsed = json(raw);
+	}
+	catch (e) {
+		parsed = null;
+	}
+
+	if (parsed == null || type(parsed) != 'object')
+		return null;
+
+	let dhcp4 = (type(parsed.dhcp4) == 'object') ? parsed.dhcp4 : {};
+	let hosts6 = (type(parsed.hosts6) == 'object') ? parsed.hosts6 : {};
+	let snoop4 = [];
+	let snoop6 = [];
+	let cutoff = time() - SNOOP_FRESH;
+
+	for (let mac, entry in dhcp4) {
+		let hw = valid_mac_text(mac);
+
+		if (hw == null || valid_ip4_text(entry?.ip) == null)
+			continue;
+
+		push(snoop4, { mac: hw, ip: entry.ip });
+	}
+
+	for (let mac, host in hosts6) {
+		let hw = valid_mac_text(mac);
+
+		if (hw == null || type(host) != 'object')
+			continue;
+
+		for (let ip, ts in host) {
+			if (index(ip, ':') < 0)
+				continue;
+
+			push(snoop6, {
+				mac: hw,
+				ip: ip,
+				fresh: (int(ts) ?? 0) >= cutoff
+			});
+		}
+	}
+
+	return { snoop4: snoop4, snoop6: snoop6 };
+}
+
 function snapshot() {
 	let lan = lan_state();
 	let devices = device_names(lan.interfaces);
@@ -1014,6 +1107,7 @@ function snapshot() {
 	let wifi = wifi_state();
 	let leases = dhcp_leases();
 	let names = host_names(leases);
+	let snoop = snoop_state();
 
 	/* Every address ARP resolved belongs in the answer even with zero counters,
 	 * so the page can list a host that has not spoken yet. The scope sub-objects
@@ -1074,7 +1168,9 @@ function snapshot() {
 		wifi: wifi,
 		names: names,
 		traffic: hosts,
-		stats: conntrack_stats()
+		stats: conntrack_stats(),
+		snoop4: snoop?.snoop4 ?? [],
+		snoop6: snoop?.snoop6 ?? []
 	};
 }
 

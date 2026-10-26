@@ -58,6 +58,9 @@ msgstr "dBm"
 msgid "Connections"
 msgstr "连接数"
 
+msgid "Loading failed"
+msgstr "加载失败"
+
 msgid "Last seen"
 msgstr "最后在线"
 

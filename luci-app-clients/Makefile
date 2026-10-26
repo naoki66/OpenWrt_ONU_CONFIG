@@ -7,6 +7,12 @@ LUCI_TITLE:=LuCI Net Clients - addresses, traffic and DNS
 # data sources of the page. rpcd-mod-iwinfo provides the iwinfo ubus object the
 # probe calls for the association list.
 #
+# tcpdump is deliberately NOT a dependency: /usr/libexec/clients-snoop uses it
+# to listen to the bridge for DHCPACKs and IPv6 neighbour discovery, which is
+# what gives an AP (no local leases, no IPv6 of its own) assignment evidence
+# and client IPv6 addresses. Without tcpdump the snoop daemon exits quietly
+# and the page falls back to what ARP sees.
+#
 # nlbwmon is a hard dependency on purpose: it is what turns the "This month"
 # column from an empty heading into a real period total, and the accounting
 # database only starts accumulating from the day it is installed - deferring the

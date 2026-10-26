@@ -4,7 +4,6 @@
 'require dom';
 'require poll';
 'require ui';
-'require view';
 'require view.status.clients.common as common';
 
 /*
@@ -21,6 +20,12 @@
  * a flow is reaped its byte count leaves this table with it - there is no
  * lifetime counter to read. The column header says so rather than implying a
  * precision the data does not have.
+ *
+ * This is deliberately NOT a LuCI view module. L.require() instantiates every
+ * class it loads, and instantiating a View takes over #view - spinner first,
+ * then DOM.content() with the render result. Requiring three of those from the
+ * tab frame meant three of them fought over #view, and the tab bar lost. A
+ * plain class is inert on require(); clients.js mounts it into its pane.
  */
 
 var SORT_KEYS = [ 'state', 'hostname', 'ipv4', 'ipv6', 'mac', 'network', 'signal', 'lan', 'wan', 'month', 'conns', 'last' ];
@@ -30,7 +35,7 @@ var SORT_STORAGE = 'clients.devices.sort';
  * seconds would buy nothing and cost one netlink round trip each time. */
 var NLBW_INTERVAL = 60;
 
-return view.extend({
+return L.Class.extend({
 	store: null,
 	clients: null,
 	oui: null,
@@ -518,9 +523,5 @@ return view.extend({
 				])
 			])
 		]);
-	},
-
-	handleSaveApply: null,
-	handleSave: null,
-	handleReset: null
+	}
 });

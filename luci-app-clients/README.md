@@ -43,12 +43,40 @@ and the live probe; nothing here polls a daemon over a socket.
 | `nf_conntrack` accounting | per-device rates, LAN/WAN split, connection count | `clients-probe` |
 | ARP + IPv6 neighbour cache | who is reachable now, address family | `clients-probe` |
 | `iwinfo` assoclist | SSID, band, signal, noise | `clients-probe` |
+| bridge snooping | IPv4 assignment evidence, IPv6 addresses learned from neighbour discovery | `clients-snoop`, long-running |
 | archive | first / last seen, last known association and name | `clients-probe collect`, every 30 s |
 | dnsmasq query log | DNS records with response time and result | `clients-dns collect`, every 10 s |
 
 `clients-probe` with no argument prints a live snapshot and exits; the page
 samples it and differentiates the cumulative counters itself, because it already
 knows the wall-clock distance between two of its own samples.
+
+## Bridging device (AP mode)
+
+When this box only bridges - an AP without its own DHCP server - two of the
+page's sources go dark: there are no local leases to colour an IPv4 address
+with, and the kernel never resolves a client's global IPv6 address (the box
+itself has none, so `ip -6 neigh` only lists the upstream routers). Verified
+on a real AP: the IPv6 column stays empty for every client.
+
+`clients-snoop` listens instead. It runs `tcpdump` on the LAN bridge with a
+kernel BPF filter that only lifts DHCPv4 and ICMPv6 neighbour-discovery
+packets out of the traffic stream, and reduces them to mac → address facts:
+
+- a **DHCPACK** names the client hardware address and the address assigned,
+  which colours the IPv4 address as DHCP-assigned even though the server is
+  elsewhere;
+- a **neighbour advertisement** announces one of the sender's own addresses,
+  and a **duplicate-address detection probe** (a solicitation from `::`)
+  does the same for the sender - either yields the IPv6 addresses the page
+  could not learn otherwise.
+
+Facts land in `/tmp/clients-snoop.json`; `clients-probe` folds them into its
+snapshot and marks observations from the last two minutes as live traffic.
+The daemon is optional: without `tcpdump` it stays off and the page falls
+back to what ARP sees. On a router that owns its DHCP server it adds nothing
+the lease file does not already say, so `clients.config.snoop.enabled`
+switches it off.
 
 ## Why not bandix
 

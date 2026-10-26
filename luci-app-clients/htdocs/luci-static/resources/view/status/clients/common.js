@@ -539,6 +539,61 @@ function buildClients(state) {
 			entry.noise = assoc.noise;
 	});
 
+	/*
+	 * What the bridge heard. On an AP the DHCP server is somewhere else and
+	 * the kernel never resolves a client's global IPv6 address, so the
+	 * clients-snoop daemon listens to the bridge and records DHCPACK
+	 * assignments and neighbour-discovery announcements. These observations
+	 * only enrich rows another source already created - a passive packet
+	 * proves an address, not a reachable host - except that a fresh one (the
+	 * probe marks observations of the last two minutes) does prove the host
+	 * is speaking right now.
+	 */
+	(state.snoop4 || []).forEach(function(host) {
+		var mac = normalizeMAC(host.mac);
+		var ip = String(host.ip || '').replace(/\/\d+$/, '');
+
+		if (!mac || !ip || state.reserved4[ip])
+			return;
+
+		/* A DHCPACK for an address this box reserved statically does not
+		 * change its colour; anything else the server handed out is dynamic,
+		 * exactly as a local lease would be. */
+		var entry = clients[mac.toLowerCase()];
+
+		if (!entry)
+			return;
+
+		addAddress(entry.ipv4, ip);
+
+		if (!state.ip4Source[ip])
+			state.ip4Source[ip] = 'dynamic';
+	});
+
+	(state.snoop6 || []).forEach(function(host) {
+		var mac = normalizeMAC(host.mac);
+		var ip = String(host.ip || '').replace(/\/\d+$/, '');
+
+		if (!mac || ip.indexOf(':') < 0)
+			return;
+
+		var entry = clients[mac.toLowerCase()];
+
+		if (!entry)
+			return;
+
+		addAddress(entry.ipv6, ip);
+
+		if (!state.ip6Source[ip])
+			state.ip6Source[ip] = 'slaac';
+
+		/* A neighbour announcement or duplicate-address probe from the last
+		 * two minutes is live traffic: the host is on the air. */
+		if (host.fresh)
+			entry.online = true;
+	});
+
+
 	/* Fold a DUID-keyed orphan into the MAC row that already owns its address. */
 	var macOfAddress = Object.create(null);
 
@@ -586,10 +641,13 @@ function buildClients(state) {
 	});
 
 	/* IPv4: an address with no lease behind it was set on the device by hand -
-	 * but only once this box has shown that it hands addresses out at all. */
+	 * but only once this box has shown that it hands addresses out at all.
+	 * Snooped DHCPACKs count: on an AP they are the only evidence that some
+	 * server - just not a local one - assigned addresses here. */
 	var arpAddresses = Object.create(null);
 	var dhcpKnown = state.leases4.length > 0 ||
-		Object.keys(state.reserved4 || {}).length > 0;
+		Object.keys(state.reserved4 || {}).length > 0 ||
+		(state.snoop4 || []).length > 0;
 
 	(state.arp || []).forEach(function(neighbour) {
 		arpAddresses[neighbour.ip] = true;
@@ -878,6 +936,8 @@ function createStore() {
 			wifi: {},
 			traffic: {},
 			stats: null,
+			snoop4: [],
+			snoop6: [],
 			reserved4: Object.create(null),
 			ip6Source: Object.create(null),
 			ip4Source: Object.create(null)
@@ -964,6 +1024,8 @@ function createStore() {
 				self.state.wifi = data.wifi || {};
 				self.state.traffic = traffic;
 				self.state.stats = data.stats || null;
+				self.state.snoop4 = Array.isArray(data.snoop4) ? data.snoop4 : [];
+				self.state.snoop6 = Array.isArray(data.snoop6) ? data.snoop6 : [];
 
 				return data;
 			});
@@ -1063,7 +1125,9 @@ function createStore() {
 				rates: this.rates || {},
 				totals: this.totals || {},
 				archive: this.archive,
-				nlbw: this.nlbw
+				nlbw: this.nlbw,
+				snoop4: this.state.snoop4,
+				snoop6: this.state.snoop6
 			});
 		},
 

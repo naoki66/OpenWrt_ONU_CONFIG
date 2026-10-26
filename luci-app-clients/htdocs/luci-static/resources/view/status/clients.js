@@ -23,6 +23,12 @@
  * Mounting is lazy: switching to a tab that has never been shown loads and
  * renders it on the spot, which keeps the first paint of the page down to the
  * work the default tab actually needs.
+ *
+ * The sub-views are plain L.Class modules, NOT view.extend() classes. LuCI's
+ * L.require() instantiates whatever it loads, and instantiating a View runs
+ * its load()/render() cycle against #view - the sub-views would each replace
+ * the tab frame as soon as this file is required, which read as "the header
+ * flashes and the tabs are gone". Only this file is a real view.
  */
 
 var TABS = [
@@ -54,7 +60,6 @@ return view.extend({
 
 			inst.hidden = (name != this.active);
 			this.instances[name] = inst;
-			console.log('[clients] instance created:', name, 'hidden=' + inst.hidden);
 		}
 
 		return this.instances[name];
@@ -62,37 +67,33 @@ return view.extend({
 
 	/* Load (first time) and render a tab into its pane. A stale mount - the
 	 * user having switched away while the load was in flight - is discarded
-	 * rather than written into the wrong pane. */
+	 * rather than written into the wrong pane. A failed mount is reported in
+	 * the pane itself: one broken tab must not take the page down with it. */
 	mount: function(name) {
 		var self = this;
 		var inst = this.instance(name);
 		var pane = this.nodes[name];
 
-		console.log('[clients] mount started:', name);
-
 		return Promise.resolve(inst.load ? inst.load() : null).then(function() {
-			console.log('[clients] mount settled:', name,
-				'| active=' + self.active,
-				'| pane children=' + pane.childNodes.length);
-
 			if (self.active != name)
 				return;
 
 			dom.content(pane, inst.render());
 			self.loaded[name] = true;
-			console.log('[clients] mounted into pane:', name);
 		}).catch(function(error) {
-			console.error('[clients] mount FAILED:', name, error);
-			self.errorBar('mount ' + name + ': ' + (error && (error.message || error)));
-			L.error(error);
+			console.error('[clients] mount failed:', name, error);
+
+			if (self.active == name)
+				dom.content(pane, E('div', { 'class': 'alert-message error' }, [
+					E('h4', {}, _('Loading failed')),
+					E('pre', {}, String((error && (error.message || error)) || error))
+				]));
 		});
 	},
 
 	handleTab: function(name, ev) {
 		if (ev && ev.preventDefault)
 			ev.preventDefault();
-
-		console.log('[clients] handleTab:', name, '| current:', this.active);
 
 		if (this.active == name)
 			return;
@@ -128,41 +129,10 @@ return view.extend({
 		}
 	},
 
-	/* Any uncaught error during the async mount or a poll tick makes LuCI
-	 * replace the whole #maincontent with an error page, which reads as "the
-	 * header flashed and went away". Pinning the error to a fixed banner keeps
-	 * it visible and diagnosable instead. */
-	errorBar: function(msg) {
-		try {
-			var bar = document.getElementById('clients-error-banner');
-
-			if (!bar) {
-				bar = E('div', {
-					'id': 'clients-error-banner',
-					'style': 'position:fixed;top:0;left:0;right:0;z-index:10000;background:#a02020;color:#fff;padding:0.5rem 1rem;font:12px/1.6 monospace;white-space:pre-wrap;max-height:40%;overflow:auto'
-				});
-				document.body.appendChild(bar);
-			}
-
-			bar.textContent += (bar.textContent ? '\n' : '') + msg;
-		}
-		catch (e) { /* the banner must never be the reason something fails */ }
-	},
-
 	render: function() {
 		var self = this;
 
 		common.ensureStylesheet();
-
-		window.addEventListener('error', function(ev) {
-			self.errorBar(ev.message + ' @ ' + (ev.filename || '') + ':' + ev.lineno);
-		});
-
-		window.addEventListener('unhandledrejection', function(ev) {
-			var r = ev.reason;
-
-			self.errorBar((r && (r.message || r)) || 'unhandled rejection');
-		});
 
 		this.title = E('h2', {}, tabDef(this.active).title);
 

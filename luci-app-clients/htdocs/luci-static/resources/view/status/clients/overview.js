@@ -4,7 +4,6 @@
 'require dom';
 'require poll';
 'require ui';
-'require view';
 'require view.status.clients.common as common';
 
 /*
@@ -22,6 +21,12 @@
  * The totals come from conntrack, so they are floors rather than lifetime
  * figures. The footnote under the chart says that once instead of repeating it
  * in every tile.
+ *
+ * This is deliberately NOT a LuCI view module. L.require() instantiates every
+ * class it loads, and instantiating a View takes over #view - spinner first,
+ * then DOM.content() with the render result. Requiring three of those from the
+ * tab frame meant three of them fought over #view, and the tab bar lost. A
+ * plain class is inert on require(); clients.js mounts it into its pane.
  */
 
 var WINDOWS = [
@@ -53,7 +58,7 @@ function niceCeiling(value) {
 	return 2 * base;
 }
 
-return view.extend({
+return L.Class.extend({
 	store: null,
 	clients: null,
 	selectedMac: '',
@@ -422,9 +427,5 @@ return view.extend({
 					_('Rates are differentiated from kernel conntrack counters, which keep counting for hardware-offloaded flows. The bracketed figures are what this view has seen while it was open - conntrack counters belong to a flow, so they are a floor, not a lifetime total.'))
 			])
 		]);
-	},
-
-	handleSaveApply: null,
-	handleSave: null,
-	handleReset: null
+	}
 });

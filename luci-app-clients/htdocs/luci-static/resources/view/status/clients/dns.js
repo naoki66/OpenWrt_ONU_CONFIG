@@ -5,7 +5,6 @@
 'require fs';
 'require poll';
 'require ui';
-'require view';
 'require view.status.clients.common as common';
 
 /*
@@ -25,11 +24,17 @@
  * dnsmasq logs whole seconds, so the response time is a floor: 6 ms and 900 ms
  * both read 0. The column says so in its tooltip rather than pretending to a
  * precision the source does not have.
+ *
+ * This is deliberately NOT a LuCI view module. L.require() instantiates every
+ * class it loads, and instantiating a View takes over #view - spinner first,
+ * then DOM.content() with the render result. Requiring three of those from the
+ * tab frame meant three of them fought over #view, and the tab bar lost. A
+ * plain class is inert on require(); clients.js mounts it into its pane.
  */
 
 var PAGE_SIZES = [ 20, 50, 100 ];
 
-return view.extend({
+return L.Class.extend({
 	store: null,
 	records: null,
 	page: 0,
@@ -330,9 +335,5 @@ return view.extend({
 					_('A query and its response are two rows, joined by the query id dnsmasq assigns. A query without a response is one that never got an answer.'))
 			])
 		]);
-	},
-
-	handleSaveApply: null,
-	handleSave: null,
-	handleReset: null
+	}
 });
