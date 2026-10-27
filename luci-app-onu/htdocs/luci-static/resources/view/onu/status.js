@@ -387,7 +387,8 @@ function credentialRow(values, registration) {
 	if (values.auth_mode === 'password') {
 		return listRow(_('Registration-ID configured locally'),
 			(registrationId && registrationId !== 'default-zero') ?
-				registrationId : _('Not configured'),
+				(hexToText(registrationId) || registrationId) :
+				_('Not configured'),
 			credentialSeverity(values));
 	}
 
@@ -567,6 +568,32 @@ function serialToHex(value) {
 }
 
 /*
+ * 身份字段（PON SN、Registration-ID）在线上是定长二进制，status 里以 hex
+ * 形式传递。这里把有效字节解码成文本，供需要展示本地填写值的行使用。
+ */
+function hexToText(value) {
+	var text = String(value || '').trim();
+	var bytes = [];
+
+	if (!text || text.length % 2 || !/^[0-9a-fA-F]+$/.test(text))
+		return null;
+
+	for (var i = 0; i < text.length; i += 2)
+		bytes.push(parseInt(text.substring(i, i + 2), 16));
+
+	/* 定长字段在有效内容之后以 0 填充。 */
+	while (bytes.length && bytes[bytes.length - 1] === 0)
+		bytes.pop();
+
+	if (!bytes.length || bytes.some(function(byte) {
+		return byte < 0x20 || byte > 0x7e;
+	}))
+		return null;
+
+	return String.fromCharCode.apply(null, bytes);
+}
+
+/*
  * The burned PON serial is one field of the board identity image, read on
  * demand. Every line reports the same board image, so one read serves the page;
  * the status view polls every three seconds and a failed read is retried on the
@@ -611,11 +638,14 @@ function serialRow(item) {
 	var value = (override != null && override !== '') ? override : item.boardSerial;
 
 	if (!value)
-		return listRow(_('Effective PON SN (hex)'), _('Not reported'));
+		return [ listRow(_('Effective PON SN (hex)'), _('Not reported')) ];
 
-	return listRow(_('Effective PON SN (hex)'),
-		notedValue(serialToHex(value),
-			(override != null && override !== '') ? _('UCI override') : _('board identity')));
+	return [
+		listRow(_('Effective PON SN (hex)'), serialToHex(value)),
+		listRow(_('Serial number (SN)'),
+			notedValue(value,
+				(override != null && override !== '') ? _('UCI override') : _('board identity')))
+	];
 }
 
 function loadStatus() {
@@ -883,7 +913,7 @@ function renderLine(item) {
 			frontendReading(frontend, 'temperature_celsius', '°C'))
 	];
 
-	rows = modeRows(mode).concat([ serialRow(item) ]);
+	rows = modeRows(mode).concat(serialRow(item));
 
 	if (epon) {
 		/* Same ordering rule as the ITU-T branch: the MPCP state stays in the
@@ -1007,7 +1037,7 @@ function renderLine(item) {
 			 * something is off — so keeping the details outside the fold only
 			 * pushed the card taller at rest.
 			 */
-			detailFold(_('Line details'), [ { title: null, rows: rows } ].concat(groups),
+			detailFold(_('Line details'), [ { title: null, rows: rows, split: true } ].concat(groups),
 				item.section['.name'] + '-counters')
 		])
 	] };
@@ -1071,7 +1101,7 @@ function renderOmci(item, registration) {
 			listRow(_('OLT broadcast keys'), displayBroadcastKeys(values)),
 			listRow(_('Received OMCI messages'), values.rx_messages),
 			listRow(_('OMCI parse errors'), values.parse_errors)
-		] } ], item.section['.name'] + '-omci')
+		], split: true } ], item.section['.name'] + '-omci')
 	]);
 }
 
@@ -1126,7 +1156,7 @@ function renderOam(item) {
 	return E('div', { 'class': 'cbi-section' }, [
 		cardHeader(title, tags),
 		metricGrid(tiles),
-		detailFold(_('Protocol details'), [ { title: null, rows: rows } ],
+		detailFold(_('Protocol details'), [ { title: null, rows: rows, split: true } ],
 			item.section['.name'] + '-oam')
 	]);
 }
