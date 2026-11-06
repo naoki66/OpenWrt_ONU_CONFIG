@@ -99,7 +99,10 @@ function frontendReading(frontend, field, unit) {
 	if (!Object.prototype.hasOwnProperty.call(frontend, field))
 		return _('Not supported');
 
-	return E('span', {}, [
+	/* One LTR atom: in RTL the bidi algorithm would otherwise move the minus
+	   sign and the unit around the number once the reading sits inside a
+	   .pon-state flex row. */
+	return E('span', { 'class': 'pon-reading' }, [
 		E('span', { 'class': 'pon-num' }, Number(frontend[field]).toFixed(2)),
 		E('span', { 'class': 'pon-unit' }, unit)
 	]);
@@ -350,6 +353,106 @@ function authenticationSeverity(value) {
 	case 'password-mismatch':
 	case 'loid-conflict':
 	case 'reserved-status': return 'error';
+	default: return '';
+	}
+}
+
+/*
+ * Optical readings get the same three-level dot as the overview card
+ * (luci-app-pon-status, view/status/include/29a_pon.js powerStatus()), so the
+ * two pages can never disagree about one reading:
+ *
+ *   RX (dBm)  > -8 overload | -27..-8 normal | -29..-27 near the limit | < -29 fault
+ *   TX (dBm)  > 5 overload  | 0.5..5 good    | -5..0.5 near the limit  | < -5 fault
+ *
+ * A failed module read is a fault in its own right. No light, or a field the
+ * module does not report, gets no dot: there is nothing to grade, and the
+ * "Optical signal detected" tile already says the line is dark.
+ */
+function opticalSeverity(frontend, line, field, kind) {
+	var value;
+
+	if (frontend.error)
+		return 'error';
+
+	if (!Object.prototype.hasOwnProperty.call(frontend, field) ||
+	    line.optical_signal === false || line.optical_signal === 0 ||
+	    line.optical_signal === '0')
+		return '';
+
+	value = Number(frontend[field]);
+
+	if (!isFinite(value))
+		return '';
+
+	if (kind === 'rx') {
+		if (value > -8 || value < -29)
+			return 'error';
+		if (value < -27)
+			return 'pending';
+		return 'ok';
+	}
+
+	if (value > 5 || value < -5)
+		return 'error';
+	if (value < 0.5)
+		return 'pending';
+	return 'ok';
+}
+
+/*
+ * Temperature has no counterpart on the overview card. Commercial optical
+ * modules are rated for 0..70 degC; ten degrees of headroom separate "near
+ * the limit" from "out of range". These are conservative warning lines, not
+ * a module datasheet - change them if an industrial-grade module is fitted.
+ */
+function temperatureSeverity(frontend) {
+	var value;
+
+	if (frontend.error)
+		return 'error';
+	if (!Object.prototype.hasOwnProperty.call(frontend, 'temperature_celsius'))
+		return '';
+
+	value = Number(frontend.temperature_celsius);
+
+	if (!isFinite(value))
+		return '';
+	if (value >= 80 || value <= -20)
+		return 'error';
+	if (value >= 70 || value <= 0)
+		return 'pending';
+	return 'ok';
+}
+
+/*
+ * The two identity tiles are not health states: their dot only says whether
+ * the value has actually been reported. The text beside it is the answer
+ * itself - a vendor code, or "Not reported" - so no extra label is needed.
+ */
+function reportedSeverity(value) {
+	return (value != null && String(value).trim() !== '') ? 'ok' : 'pending';
+}
+
+function authModeSeverity(mode) {
+	return authModeName(mode) ? 'ok' : 'pending';
+}
+
+/*
+ * A number does not spell out its own condition. The dot is decorative
+ * (aria-hidden), so the tile also carries a short plain-language reading in
+ * its title; colour is never the only carrier of meaning.
+ */
+function measurementHint(frontend, severity) {
+	if (frontend.error)
+		return _('Read failed');
+	if (!severity)
+		return '';
+
+	switch (severity) {
+	case 'ok': return _('Within the normal range');
+	case 'pending': return _('Close to the alarm threshold');
+	case 'error': return _('Outside the normal range');
 	default: return '';
 	}
 }
@@ -747,8 +850,17 @@ function tileValue(value) {
 	return String(value);
 }
 
-function metricTile(label, value, severity) {
-	return E('dl', { 'class': 'pon-tile' }, [
+function metricTile(label, value, severity, hint) {
+	var attrs = { 'class': 'pon-tile' };
+
+	/* The tile carries the state so its edge can be tinted without a second
+	   class; the dot stays decorative and the title spells the state out. */
+	if (severity)
+		attrs['data-state'] = severity;
+	if (hint)
+		attrs.title = hint;
+
+	return E('dl', attrs, [
 		E('dt', {}, label),
 		E('dd', {}, stateLabel(severity, tileValue(value)))
 	]);
@@ -888,12 +1000,17 @@ function renderLine(item) {
 	var epon = isEponMode(mode.shown);
 	var title = _('PON');
 	var tags, tiles, rows, groups;
+	var rxSeverity, txSeverity, tempSeverity;
 
 	if (item.error)
 		return { mode: mode.shown, nodes: [ E('div', { 'class': 'cbi-section' }, [
 			E('h3', {}, title),
 			metricGrid([ metricTile(_('Error'), item.error, 'error') ])
 		]) ] };
+
+	rxSeverity = opticalSeverity(frontend, line, 'rx_power_dbm', 'rx');
+	txSeverity = opticalSeverity(frontend, line, 'tx_power_dbm', 'tx');
+	tempSeverity = temperatureSeverity(frontend);
 
 	tags = [
 		badge(modeLabel(mode.shown)),
@@ -906,11 +1023,14 @@ function renderLine(item) {
 		metricTile(_('Optical signal detected'), displayBoolean(line.optical_signal),
 			booleanSeverity(line.optical_signal)),
 		metricTile(_('Receive optical power'),
-			frontendReading(frontend, 'rx_power_dbm', 'dBm')),
+			frontendReading(frontend, 'rx_power_dbm', 'dBm'),
+			rxSeverity, measurementHint(frontend, rxSeverity)),
 		metricTile(_('Transmit optical power'),
-			frontendReading(frontend, 'tx_power_dbm', 'dBm')),
+			frontendReading(frontend, 'tx_power_dbm', 'dBm'),
+			txSeverity, measurementHint(frontend, txSeverity)),
 		metricTile(_('Optical frontend temperature'),
-			frontendReading(frontend, 'temperature_celsius', '°C'))
+			frontendReading(frontend, 'temperature_celsius', '°C'),
+			tempSeverity, measurementHint(frontend, tempSeverity))
 	];
 
 	rows = modeRows(mode).concat(serialRow(item));
@@ -1079,8 +1199,10 @@ function renderOmci(item, registration) {
 			 * fold with the other line-derived values.
 			 */
 			metricTile(_('Authentication mode'),
-				authModeName(values.auth_mode) || _('Not reported')),
-			metricTile(_('OLT vendor ID'), values.olt_vendor_id)
+				authModeName(values.auth_mode) || _('Not reported'),
+				authModeSeverity(values.auth_mode)),
+			metricTile(_('OLT vendor ID'), values.olt_vendor_id,
+				reportedSeverity(values.olt_vendor_id))
 		]),
 		detailFold(_('Protocol details'), [ { title: null, rows: [
 			listRow(_('Active Alloc-ID'), values.active_alloc_id),

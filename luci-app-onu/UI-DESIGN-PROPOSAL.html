@@ -1,0 +1,1122 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-argon-mode="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ONU 界面设计方案 v2 · Argon 3.1+ 适配</title>
+<style>
+/* ============================================================================
+ * 0. Argon 3.1 token 子集（仅用于本设计稿离线预览）
+ *    实际运行时由 luci-theme-argon 的 cascade.css 提供，插件不定义这些变量。
+ *    选择器与真机 3.1 同构：显式 dark / 显式 light / 跟随系统（normal）。
+ * ========================================================================= */
+:root {
+  color-scheme: light;
+  --light-primary: #5e72e4;
+  --dark-primary: #5a6cc5;
+  --primary: var(--light-primary);
+  --on-primary: #fff;
+  --success: #2dce89;
+  --info: #11cdef;
+  --warning: #fb6340;
+  --danger: #f5365c;
+  --text-strong: #32325d;
+  --text-color: #525f7f;
+  --muted-text: #626f80;
+  --background-color: #f4f5f7;
+  --surface-color: #fff;
+  --surface-raised: #fff;
+  --surface-panel: #fff;
+  --surface-muted: #f6f9fc;
+  --surface-inset: #f4f5f7;
+  --surface-active: #e4e9ee;
+  --surface-contrast: #e9ecef;
+  --border-color: #dee2e6;
+  --border-muted: #e9ecef;
+  --border-strong: #cbd5e1;
+  --separator-color: #f4f5f7;
+  --focus-ring: #3446ab;
+  --control-focus: var(--primary);
+  --link-color: var(--primary);
+  --progress-bg: #e9ecef;
+  --progress-fill: var(--primary);
+  --section-shadow: 0 0 1rem rgba(136, 152, 170, .15);
+  --button-hover-shadow: 0 2px 4px rgba(0, 0, 0, .16), 0 4px 12px rgba(94, 114, 228, .1);
+  --font-family-sans-serif: "Google Sans", "Microsoft YaHei", "PingFang SC", "WenQuanYi Micro Hei", system-ui, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+
+  /* Argon 3.1 公开的间距 / 圆角 / 表单 token */
+  --page-gutter: 1.25rem;
+  --section-inset: 1.25rem;
+  --section-gap: 1rem;
+  --field-gap: 1rem;
+  --control-gap: .5rem;
+  --action-gap: .75rem;
+  --radius-small: .25rem;
+  --radius-control: .375rem;
+  --radius-panel: .5rem;
+  --radius-card: .75rem;
+  --radius-pill: 999px;
+  --radius-circle: 50%;
+  --form-label-width: 23rem;
+}
+
+/* 显式暗色（与系统偏好无关） */
+:root[data-argon-mode="dark"] { 
+  color-scheme: dark;
+  --primary: var(--dark-primary);
+  --warning: #f6c177;
+  --danger: #ffa9ae;
+  --text-strong: #e6e6e6;
+  --text-color: #ccc;
+  --muted-text: #adb5bd;
+  --background-color: #181819;
+  --surface-color: #252526;
+  --surface-raised: #333;
+  --surface-panel: #2d2d2d;
+  --surface-muted: #2d2d2d;
+  --surface-inset: #1e1e1e;
+  --surface-active: #3c3c3c;
+  --surface-contrast: #3c3c3c;
+  --border-color: #3c3c3c;
+  --border-muted: #3c3c3c;
+  --border-strong: #515151;
+  --separator-color: #1e1e1e;
+  --focus-ring: #d3ddff;
+  --control-focus: #7a91ff;
+  --link-color: #b0c1ff;
+  --progress-bg: var(--surface-inset);
+  --progress-fill: #8fa4ff;
+  --section-shadow: 0 0 .5rem rgba(0, 0, 0, .35);
+  --button-hover-shadow: 0 2px 4px rgba(0, 0, 0, .5), 0 4px 12px rgba(176, 193, 255, .1);
+ }
+/* 跟随系统：对齐 Argon 3.1 的 :root:not([light]):not([dark]) 写法 */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-argon-mode="light"]):not([data-argon-mode="dark"]) { 
+  color-scheme: dark;
+  --primary: var(--dark-primary);
+  --warning: #f6c177;
+  --danger: #ffa9ae;
+  --text-strong: #e6e6e6;
+  --text-color: #ccc;
+  --muted-text: #adb5bd;
+  --background-color: #181819;
+  --surface-color: #252526;
+  --surface-raised: #333;
+  --surface-panel: #2d2d2d;
+  --surface-muted: #2d2d2d;
+  --surface-inset: #1e1e1e;
+  --surface-active: #3c3c3c;
+  --surface-contrast: #3c3c3c;
+  --border-color: #3c3c3c;
+  --border-muted: #3c3c3c;
+  --border-strong: #515151;
+  --separator-color: #1e1e1e;
+  --focus-ring: #d3ddff;
+  --control-focus: #7a91ff;
+  --link-color: #b0c1ff;
+  --progress-bg: var(--surface-inset);
+  --progress-fill: #8fa4ff;
+  --section-shadow: 0 0 .5rem rgba(0, 0, 0, .35);
+  --button-hover-shadow: 0 2px 4px rgba(0, 0, 0, .5), 0 4px 12px rgba(176, 193, 255, .1);
+ }
+}
+
+/* ============================================================================
+ * 1. 设计稿外壳（同样只消费上面的 token）
+ * ========================================================================= */
+* { box-sizing: border-box; }
+html { scroll-padding-top: 80px; }
+body {
+  margin: 0;
+  background: var(--background-color);
+  color: var(--text-color);
+  font: 400 14px/1.6 var(--font-family-sans-serif);
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, h4, p, dl, dd, dt, ul, ol { margin: 0; }
+a { color: var(--link-color); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code, pre, .mono { font-family: var(--font-mono); font-variant-ligatures: none; }
+/* RTL 下数字、单位与协议标识必须保持 LTR 内部顺序，否则双向算法会把
+   负号 / 小数点 / 斜杠搬到末尾（实测 −18.42 会显示成 18.42−）。
+   读数用 .onu-reading 把「数字 + 单位」包成一个原子盒：只给 num / unit
+   各自加 isolate，RTL 行仍会把单位拆成 dB + 数字 + m。 */
+code, pre, .mono,
+.onu-result__vlan, .onu-count, .onu-percent,
+.onu-stat, .onu-badge, .onu-input, .onu-chip__value {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.onu-reading {
+  display: inline-block;
+  direction: ltr;
+  unicode-bidi: isolate;
+  white-space: nowrap;
+}
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-small);
+}
+
+.ds-topbar {
+  position: sticky; top: 0; z-index: 30;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px;
+  padding: 14px var(--page-gutter);
+  background: var(--surface-color);
+  border-bottom: 1px solid var(--border-color);
+  box-shadow: var(--section-shadow);
+}
+.ds-brand { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.ds-brand strong { font-size: 16px; font-weight: 600; color: var(--text-strong); white-space: nowrap; }
+.ds-brand span { font-size: 12px; color: var(--muted-text); white-space: nowrap; }
+.ds-controls { display: flex; flex-wrap: wrap; gap: 10px 18px; margin-inline-start: auto; }
+.ds-ctl { display: flex; align-items: center; gap: 8px; }
+.ds-ctl > label { font-size: 11px; letter-spacing: .04em; color: var(--muted-text); white-space: nowrap; }
+.seg { display: inline-flex; padding: 2px; gap: 2px; background: var(--surface-inset); border: 1px solid var(--border-color); border-radius: var(--radius-pill); }
+.seg button {
+  min-height: 28px; padding: 3px 11px; border: 0; border-radius: var(--radius-pill);
+  background: transparent; color: var(--muted-text); font: 500 12px/1.4 var(--font-family-sans-serif);
+  cursor: pointer; transition: background .15s ease, color .15s ease;
+}
+.seg button:hover { color: var(--text-strong); }
+.seg button[aria-pressed="true"] { background: var(--primary); color: var(--on-primary); box-shadow: 0 1px 3px rgba(0,0,0,.16); }
+.swatches { display: inline-flex; gap: 6px; }
+.swatches button {
+  width: 22px; height: 22px; padding: 0; border: 2px solid transparent; border-radius: var(--radius-circle);
+  cursor: pointer; background: var(--sw); box-shadow: 0 0 0 1px var(--border-color);
+}
+.swatches button[aria-pressed="true"] { border-color: var(--text-strong); transform: scale(1.12); }
+
+.ds-shell { display: grid; grid-template-columns: 216px minmax(0, 1fr); gap: 0; max-width: 1500px; margin: 0 auto; }
+.ds-nav {
+  position: sticky; top: 61px; align-self: start; height: calc(100vh - 61px); overflow-y: auto;
+  padding: 28px 18px 40px; border-inline-end: 1px solid var(--border-color);
+}
+.ds-nav .nav-title { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-text); margin: 0 0 12px 10px; }
+.ds-nav a { display: block; padding: 7px 10px; border-radius: var(--radius-control); font-size: 13px; color: var(--text-color); }
+.ds-nav a:hover { background: var(--surface-inset); color: var(--text-strong); text-decoration: none; }
+.ds-nav a.active { background: var(--surface-inset); color: var(--primary); font-weight: 600; }
+.ds-main { min-width: 0; padding: 32px clamp(16px, 3vw, 44px) 96px; }
+
+.ds-section { min-width: 0; margin: 0 0 44px; scroll-margin-top: 80px; }
+.ds-lede, .principle p, .ds-card-descr, .ba li { overflow-wrap: anywhere; }
+.ds-eyebrow { font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--primary); margin-bottom: 6px; }
+.ds-section > h2 { font-size: 22px; font-weight: 600; line-height: 1.35; color: var(--text-strong); letter-spacing: -.01em; }
+.ds-lede { max-width: 78ch; margin-top: 10px; font-size: 14px; line-height: 1.75; color: var(--text-color); }
+.ds-section > h3 { font-size: 15px; font-weight: 600; color: var(--text-strong); margin: 28px 0 12px; }
+
+.card {
+  background: var(--surface-color);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-card);
+  box-shadow: var(--section-shadow);
+}
+.card-pad { padding: var(--section-inset); }
+.ds-card-title { font-size: 15px; font-weight: 600; color: var(--text-strong); }
+.ds-card-descr { font-size: 13px; color: var(--muted-text); line-height: 1.7; margin-top: 4px; }
+
+.ds-grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--section-gap); }
+.ds-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--section-gap); }
+.principle { padding: var(--section-inset); }
+.principle .num { font: 600 12px/1 var(--font-mono); color: var(--primary); letter-spacing: .08em; }
+.principle h4 { font-size: 15px; font-weight: 600; color: var(--text-strong); margin: 10px 0 8px; }
+.principle p { font-size: 13px; line-height: 1.75; color: var(--text-color); }
+.principle .from { margin-top: 12px; font-size: 11px; color: var(--muted-text); }
+
+.ds-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ds-table th, .ds-table td { padding: 9px 12px; text-align: start; border-bottom: 1px solid var(--border-muted); vertical-align: top; }
+.ds-table th { font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted-text); background: var(--surface-muted); }
+.ds-table td { color: var(--text-color); }
+.ds-table tr:last-child td { border-bottom: 0; }
+.ds-table code { font-size: 12px; color: var(--primary); background: var(--surface-inset); padding: 1px 5px; border-radius: var(--radius-small); }
+.ds-tag { display: inline-block; padding: 1px 8px; border-radius: var(--radius-pill); font-size: 11px; font-weight: 500; white-space: nowrap; background: var(--surface-inset); color: var(--muted-text); }
+.ds-tag.arg { background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary); }
+.ds-tag.p0 { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
+.ds-tag.p1 { background: color-mix(in srgb, var(--warning) 16%, transparent); color: var(--warning); }
+.ds-tag.p2 { background: var(--surface-inset); color: var(--muted-text); }
+
+pre.code {
+  margin: 0; padding: 16px 18px; overflow-x: auto;
+  background: var(--surface-inset); border: 1px solid var(--border-muted);
+  border-radius: var(--radius-control);
+  font-size: 12px; line-height: 1.7; color: var(--text-strong);
+}
+pre.code .k { color: var(--primary); }
+pre.code .c { color: var(--muted-text); }
+pre.code .v { color: var(--success); }
+
+/* ============================================================================
+ * 2. 建议的组件层（onu-*）——只补主题没有的件，颜色/间距/圆角全走 token
+ *    这段就是提案的「目标 CSS」骨架，可直接作为 onu.css 的起点。
+ * ========================================================================= */
+/* 固定 3 列 × 2 行：auto-fit 在宽卡片里会算出 5+1 的孤行，读起来像少了一格 */
+.onu-grid { display: grid; gap: var(--control-gap); grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.onu-tile {
+  display: flex; flex-direction: column; justify-content: center; min-height: 5.25rem;
+  padding: calc(var(--control-gap) * 1.75) var(--field-gap);
+  background: var(--surface-color, #fff);
+  border: 1px solid var(--border-color, #dee2e6);
+  border-radius: var(--radius-control);
+  box-shadow: var(--section-shadow);
+  color: var(--text-strong, #32325d);
+}
+.onu-tile > dt { font-size: .75rem; line-height: 1.3; color: var(--muted-text, #626f80); }
+.onu-tile > dd { margin-top: .25rem; font-size: 1.125rem; font-weight: 600; line-height: 1.3; color: var(--text-strong, #32325d); overflow-wrap: anywhere; }
+.onu-num { font-size: 1.375rem; font-weight: 600; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.onu-unit { margin-inline-start: .25rem; font-size: .8125rem; font-weight: 500; color: var(--muted-text, #626f80); }
+
+.onu-state { display: inline-flex; align-items: center; gap: .375rem; }
+.onu-dot { flex: 0 0 auto; width: .5rem; height: .5rem; border-radius: var(--radius-circle); background: var(--muted-text); }
+.onu-dot[data-state="ok"] { background: var(--success); }
+.onu-dot[data-state="pending"] { background: var(--warning); }
+.onu-dot[data-state="error"] { background: var(--danger); }
+.onu-dot[data-state="info"] { background: var(--info); }
+/* 形状冗余：不只靠颜色区分，色觉障碍/投影下仍可辨 */
+.onu-dot[data-state="pending"] { border-radius: 2px; transform: rotate(45deg); }
+.onu-dot[data-state="error"] { clip-path: polygon(50% 0, 100% 100%, 0 100%); border-radius: 0; }
+
+.onu-list { display: grid; grid-template-columns: minmax(7.5rem, 32%) minmax(0, 1fr); column-gap: var(--field-gap); align-items: baseline; }
+.onu-list > dt, .onu-list > dd { padding-block: .4375rem; border-top: 1px solid var(--border-muted); line-height: 1.45; overflow-wrap: anywhere; }
+.onu-list > dt { font-size: .8125rem; color: var(--muted-text); }
+.onu-list > dd { margin: 0; font-size: .875rem; font-weight: 600; color: var(--text-strong); font-variant-numeric: tabular-nums; }
+.onu-list > dt:first-child, .onu-list > dt:first-child + dd { border-top: 0; }
+.onu-subhead { padding-block: var(--control-gap) .25rem; font-size: .875rem; font-weight: 600; color: var(--muted-text); }
+.onu-fold { margin-inline: var(--section-inset); margin-block-end: var(--section-gap); }
+.onu-fold > summary { padding-block: var(--control-gap); cursor: pointer; font-size: .875rem; font-weight: 600; color: var(--muted-text); }
+.onu-fold > summary:hover { color: var(--primary); }
+.onu-fold[open] > summary { margin-block-end: var(--control-gap); border-bottom: 1px solid var(--border-muted); }
+.onu-count { margin-inline-start: var(--control-gap); padding: .0625rem .4375rem; border-radius: var(--radius-pill); background: var(--surface-inset); font: 500 .75rem/1.5 var(--font-mono); color: var(--muted-text); }
+
+.onu-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--control-gap);
+  min-height: 2.25rem; padding: .4rem .95rem; border: 1px solid transparent;
+  border-radius: var(--radius-control); font: 500 .875rem/1.4 var(--font-family-sans-serif);
+  cursor: pointer; transition: background .15s ease, box-shadow .15s ease, transform .15s ease;
+}
+.onu-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.onu-btn:disabled { opacity: .48; cursor: not-allowed; pointer-events: none; }
+.onu-btn--primary { background: var(--primary); color: var(--on-primary); }
+.onu-btn--primary:hover:not(:disabled) { box-shadow: var(--button-hover-shadow); transform: translateY(-1px); }
+.onu-btn--neutral { background: var(--surface-inset); color: var(--text-strong); border-color: var(--border-color); }
+.onu-btn--neutral:hover:not(:disabled) { background: var(--surface-active); }
+.onu-btn--danger { background: transparent; color: var(--danger); border-color: var(--danger); }
+.onu-btn--danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.onu-btn[aria-busy="true"]::after {
+  content: ''; width: .8rem; height: .8rem; border: 2px solid currentColor;
+  border-inline-end-color: transparent; border-radius: var(--radius-circle);
+  animation: onu-spin .8s linear infinite;
+}
+@keyframes onu-spin { to { transform: rotate(360deg); } }
+
+.onu-field { display: grid; grid-template-columns: minmax(5.5rem, 22%) minmax(0, 1fr); column-gap: var(--field-gap); row-gap: .25rem; padding-block: .55rem; border-top: 1px solid var(--border-muted); align-items: baseline; }
+.onu-field > label { font-size: .875rem; color: var(--muted-text); }
+.onu-field__control { display: flex; flex-wrap: wrap; align-items: center; gap: var(--control-gap) 1.1rem; min-width: 0; }
+.onu-field__help { grid-column: 2; font-size: .8rem; line-height: 1.55; color: var(--muted-text); }
+.onu-field.is-disabled .onu-field__control { opacity: .5; }
+.onu-field.is-disabled .onu-field__help { color: var(--warning); }
+.onu-opt { display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap; font-size: .9rem; cursor: pointer; }
+.onu-opt input { margin: 0; accent-color: var(--primary); }
+.onu-input {
+  flex: 0 0 4.25rem; width: 4.25rem; padding: .3rem .4rem; text-align: center;
+  background: var(--surface-inset); color: var(--text-strong);
+  border: 1px solid var(--border-color); border-radius: var(--radius-control);
+  font-variant-numeric: tabular-nums; font-family: var(--font-mono);
+}
+.onu-input:focus-visible { outline: 2px solid var(--control-focus); outline-offset: 1px; }
+
+.onu-chip { display: inline-flex; align-items: baseline; gap: .4rem; max-width: 100%; padding: .2rem .6rem; border-radius: var(--radius-pill); background: var(--surface-inset); font-size: .8rem; }
+.onu-chip__label { color: var(--muted-text); white-space: nowrap; }
+.onu-chip__value { font-weight: 600; color: var(--text-strong); overflow-wrap: anywhere; }
+.onu-chip.is-warn .onu-chip__value { color: var(--warning); }
+.onu-chip.is-warn .onu-chip__value::before { content: '△ '; }
+.onu-chip.is-error .onu-chip__value { color: var(--danger); }
+.onu-chip.is-error .onu-chip__value::before { content: '✕ '; }
+
+.onu-progress-row { display: flex; align-items: center; gap: var(--action-gap); margin-block-start: var(--field-gap); }
+.onu-progress { flex: 1 1 auto; min-width: 0; height: .75rem; border-radius: var(--radius-pill); background: var(--progress-bg); overflow: hidden; }
+.onu-progress__bar { height: 100%; width: 42%; border-radius: var(--radius-pill); background: var(--progress-fill); transition: width .5s cubic-bezier(.4,0,.2,1); }
+.onu-percent { flex: none; min-width: 3.25rem; text-align: end; font: 500 .8rem/1.4 var(--font-mono); color: var(--muted-text); }
+
+.onu-result { display: grid; grid-template-columns: 5.5rem 5rem minmax(0, 1fr) auto; column-gap: .9rem; align-items: center; padding-block: .55rem; border-top: 1px solid var(--border-muted); font-size: .85rem; }
+.onu-result--head { border-top: 0; padding-block-end: .35rem; color: var(--muted-text); font-size: .78rem; }
+.onu-result__vlan { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-strong); }
+.onu-result__proto { color: var(--muted-text); }
+.onu-result__answer { min-width: 0; overflow-wrap: anywhere; color: var(--text-strong); }
+.onu-result__sub { display: block; font-size: .8rem; color: var(--muted-text); }
+.onu-result__action { text-align: end; white-space: nowrap; }
+.onu-result__action .onu-btn { min-height: 1.9rem; padding: .25rem .7rem; font-size: .8rem; }
+
+.onu-callout { display: flex; align-items: flex-start; gap: .6rem; padding: .6rem .8rem; border-radius: var(--radius-control); border: 1px solid var(--border-color); background: var(--surface-inset); font-size: .8rem; line-height: 1.6; color: var(--text-color); }
+.onu-callout strong { color: var(--text-strong); }
+.onu-callout--cost { border-inline-start: 3px solid var(--warning); }
+.onu-callout--error { border-inline-start: 3px solid var(--danger); }
+.onu-callout__icon { flex: 0 0 auto; font-weight: 700; color: var(--warning); }
+.onu-callout--error .onu-callout__icon { color: var(--danger); }
+
+.onu-empty { padding: 1.5rem 1rem; text-align: center; border: 1px dashed var(--border-color); border-radius: var(--radius-control); color: var(--muted-text); font-size: .85rem; }
+.onu-empty strong { display: block; color: var(--text-strong); font-size: .95rem; margin-block-end: .25rem; }
+.onu-skeleton { height: .8rem; border-radius: var(--radius-small); background: linear-gradient(90deg, var(--surface-inset), var(--surface-active), var(--surface-inset)); background-size: 200% 100%; animation: onu-shimmer 1.4s linear infinite; }
+@keyframes onu-shimmer { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .onu-skeleton, .onu-btn[aria-busy="true"]::after { animation: none; }
+  .onu-progress__bar, .onu-btn, .seg button { transition: none; }
+  html { scroll-behavior: auto; }
+}
+
+/* 单一断点口径：全部 rem。设计稿用容器查询，让「手机 / 平板」切换真正触发
+   组件的响应规则；插件落地时换成同口径的视口媒体查询即可。 */
+/* 宽→窄排列：两个 max-width 会同时命中窄容器，后写的 3 列覆盖会留下 2 列孤行 */
+@container (max-width: 48rem) {
+  .onu-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 30rem) {
+  .onu-grid { grid-template-columns: 1fr; }
+  .onu-field { grid-template-columns: 1fr; }
+  .onu-field__help { grid-column: 1; }
+  .onu-result { grid-template-columns: 4.5rem minmax(0, 1fr); row-gap: .25rem; }
+  .onu-result--head { display: none; }               /* 表头收起，列名由表格 aria-label 承担 */
+  .onu-result__vlan { grid-column: 1; grid-row: 1; }
+  .onu-result__proto { grid-column: 1; grid-row: 2; display: block; font-size: .75rem; }
+  .onu-result__answer { grid-column: 2; grid-row: 1 / span 2; }
+  .onu-result__action { grid-column: 1 / -1; grid-row: 3; text-align: end; }
+  .onu-stat { margin-inline-start: 0; flex-basis: 100%; }
+}
+@container (min-width: 48rem) {
+  .onu-list--split { grid-template-columns: minmax(7.5rem, 20%) 1fr minmax(7.5rem, 20%) 1fr; }
+}
+
+/* 预览舞台：RTL / 视口切换只作用于这里，说明文字仍保持阅读方向 */
+#ds-stage { max-width: 100%; margin-inline: auto; container-type: inline-size; transition: max-width .25s ease; }
+.stage-frame { padding: clamp(12px, 2vw, 24px); background: var(--surface-muted); border: 1px solid var(--border-color); border-radius: var(--radius-card); }
+.stage-label { display: flex; justify-content: space-between; gap: 12px; margin-block-end: 10px; font-size: 11px; letter-spacing: .04em; color: var(--muted-text); }
+.onu-section { margin-block-end: var(--section-gap); background: var(--surface-color); border: 1px solid var(--border-color); border-radius: var(--radius-card); box-shadow: var(--section-shadow); }
+.onu-section > h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: var(--section-inset) var(--section-inset) 0; font-size: 1.1rem; font-weight: 600; color: var(--text-strong); }
+.onu-section > .descr { padding: .35rem var(--section-inset) var(--section-gap); font-size: 13px; line-height: 1.7; color: var(--muted-text); }
+.onu-section > .body { padding: 0 var(--section-inset) var(--section-inset); }
+.onu-badge { padding: .1rem .55rem; border-radius: var(--radius-pill); background: var(--surface-inset); border: 1px solid var(--border-color); font: 500 .72rem/1.5 var(--font-mono); color: var(--muted-text); }
+.onu-badges { display: inline-flex; gap: .35rem; margin-inline-start: auto; flex-wrap: wrap; }
+.onu-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--action-gap); margin-block-start: var(--field-gap); }
+.onu-stat { margin-inline-start: auto; font: 500 .85rem/1.4 var(--font-mono); color: var(--muted-text); white-space: nowrap; }
+.onu-hr { border: 0; border-top: 1px solid var(--border-muted); margin-block: var(--field-gap); }
+.onu-note { font-size: .8rem; line-height: 1.6; color: var(--muted-text); }
+
+.ds-caption { margin-block: 10px 0; font-size: 12px; color: var(--muted-text); }
+.ds-split { display: grid; grid-template-columns: 1fr 1fr; gap: var(--section-gap); }
+@media (max-width: 60rem) { .ds-split { grid-template-columns: 1fr; } }
+.ba { padding: var(--field-gap); }
+.ba h4 { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted-text); margin-block-end: 10px; }
+.ba.before { border-inline-start: 3px solid var(--danger); }
+.ba.after { border-inline-start: 3px solid var(--success); }
+.ba ul { margin: 0; padding-inline-start: 1.2em; font-size: 13px; line-height: 1.8; color: var(--text-color); }
+.ba li + li { margin-block-start: 4px; }
+.ba code { font-size: 12px; color: var(--primary); }
+
+.checklist { display: grid; gap: 8px; }
+.checkitem { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; background: var(--surface-color); border: 1px solid var(--border-color); border-radius: var(--radius-control); font-size: 13px; line-height: 1.6; }
+.checkitem .tick { flex: 0 0 auto; font-weight: 700; color: var(--success); }
+.checkitem strong { color: var(--text-strong); }
+
+.ds-selfcheck {
+  position: fixed; inset-block-end: 14px; inset-inline-end: 14px; z-index: 40;
+  max-width: 340px; padding: 10px 32px 10px 14px; border-radius: var(--radius-control);
+  background: var(--surface-raised); border: 1px solid var(--border-color);
+  box-shadow: var(--section-shadow); font-size: 12px; line-height: 1.6; color: var(--text-strong);
+}
+.ds-selfcheck > summary { cursor: pointer; font-size: 12px; }
+.ds-selfcheck[open] > summary { margin-block-end: 6px; }
+.ds-selfcheck__detail { padding-block-start: 6px; border-top: 1px solid var(--border-muted); font-size: 11px; line-height: 1.7; color: var(--muted-text); }
+.ds-selfcheck > button {
+  position: absolute; inset-block-start: 4px; inset-inline-end: 6px;
+  width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--radius-small);
+  background: transparent; color: var(--muted-text); font-size: 16px; line-height: 1; cursor: pointer;
+}
+.ds-selfcheck > button:hover { background: var(--surface-inset); color: var(--text-strong); }
+.ds-selfcheck b { color: var(--success); }
+.ds-selfcheck.is-fail b { color: var(--danger); }
+
+@media (max-width: 62rem) {
+  .ds-shell { grid-template-columns: minmax(0, 1fr); }
+  .ds-selfcheck { position: static; max-width: none; border-radius: 0; border-inline: 0; box-shadow: none; }
+  .ds-nav { position: static; height: auto; padding: 12px var(--page-gutter); border-inline-end: 0; border-block-end: 1px solid var(--border-color); display: flex; overflow-x: auto; gap: 4px; }
+  .ds-nav .nav-title { display: none; }
+  .ds-nav a { white-space: nowrap; }
+  .ds-controls { margin-inline-start: 0; }
+}
+</style>
+</head>
+<body>
+
+<header class="ds-topbar">
+  <div class="ds-brand">
+    <strong>ONU 界面设计方案 <span style="opacity:.55">v2</span></strong>
+    <span>适配 luci-theme-argon ≥ 3.1 · UI Designer</span>
+  </div>
+  <div class="ds-controls">
+    <div class="ds-ctl">
+      <label>配色</label>
+      <div class="seg" id="segMode" role="group" aria-label="配色模式">
+        <button type="button" data-mode="light" aria-pressed="false">浅色</button>
+        <button type="button" data-mode="dark" aria-pressed="true">深色</button>
+        <button type="button" data-mode="normal" aria-pressed="false">跟随系统</button>
+      </div>
+    </div>
+    <div class="ds-ctl">
+      <label>主色</label>
+      <div class="swatches" id="swAccent" role="group" aria-label="自定义主色">
+        <button type="button" data-accent="indigo" style="--sw:#5e72e4" aria-pressed="true" aria-label="靛蓝"></button>
+        <button type="button" data-accent="teal" style="--sw:#0e9f8a" aria-pressed="false" aria-label="青绿"></button>
+        <button type="button" data-accent="amber" style="--sw:#d97706" aria-pressed="false" aria-label="琥珀"></button>
+      </div>
+    </div>
+    <div class="ds-ctl">
+      <label>方向</label>
+      <div class="seg" id="segDir" role="group" aria-label="文字方向">
+        <button type="button" data-dir="ltr" aria-pressed="true">LTR</button>
+        <button type="button" data-dir="rtl" aria-pressed="false">RTL</button>
+      </div>
+    </div>
+    <div class="ds-ctl">
+      <label>视口</label>
+      <div class="seg" id="segWidth" role="group" aria-label="预览视口">
+        <button type="button" data-w="360" aria-pressed="false">手机</button>
+        <button type="button" data-w="768" aria-pressed="false">平板</button>
+        <button type="button" data-w="0" aria-pressed="true">桌面</button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="ds-shell">
+  <nav class="ds-nav" aria-label="方案章节">
+    <p class="nav-title">目录</p>
+    <a href="#sec-principles" class="active">01 · 设计原则</a>
+    <a href="#sec-tokens">02 · 设计 Token</a>
+    <a href="#sec-components">03 · 组件与状态</a>
+    <a href="#sec-screens">04 · 界面预览</a>
+    <a href="#sec-before">05 · 改造前后</a>
+    <a href="#sec-interaction">06 · 交互与用户习惯</a>
+    <a href="#sec-a11y">07 · 无障碍 / WCAG AA</a>
+    <a href="#sec-roadmap">08 · 落地清单</a>
+  </nav>
+
+  <main class="ds-main">
+
+    <!-- 01 -->
+    <section class="ds-section" id="sec-principles">
+      <p class="ds-eyebrow">01 / Foundation</p>
+      <h2>三条原则：让主题成为唯一的设计系统</h2>
+      <p class="ds-lede">
+        现有 <code>DESIGN.md</code> 写着「跟随 Argon，不自建设计系统」，但当年的 Argon 没有暴露 surface / text / border token，
+        于是插件用 <code>--pon-*</code> 自己补了一整套写死的六色，并在浅色、显式暗色、跟随系统三处各写一遍。
+        真机核对确认：设备上 Argon 已提供 <strong>22 个 surface / text / spacing / radius / focus 变量</strong>与
+        <strong>114 处逻辑属性</strong>，属于 3.1+ 代际。这条妥协现在可以真正兑现了。
+      </p>
+      <div class="ds-grid-3" style="margin-top:22px">
+        <div class="card principle">
+          <p class="num">01</p>
+          <h4>Token 单一来源</h4>
+          <p>颜色、间距、圆角、焦点环一律 <code>var(--…)</code>。插件只补主题没有的「组件」，不再维护调色板。自定义主色、亮暗、背景图由主题自己驱动，插件零改动跟随。</p>
+          <p class="from">对应改动：<code>onu.css:45–100</code> 整块删除</p>
+        </div>
+        <div class="card principle">
+          <p class="num">02</p>
+          <h4>一套语言，两级密度</h4>
+          <p>瓦片（有框有影，扫读）→ 键值行（发丝线，排查）。折叠只改变可见性，不改变组件种类；不新增常显瓦片，不引入 <code>.table</code> 做多列结果。</p>
+          <p class="from">沿用项目既有红线，本次只统一命名与断点</p>
+        </div>
+        <div class="card principle">
+          <p class="num">03</p>
+          <h4>状态先于数据，文字先于颜色</h4>
+          <p>第一屏只回答「线通不通」；每个状态都写出文字，颜色与形状只做加强。危险操作先说代价、再要确认。</p>
+          <p class="from">修复扫描卡「仅靠颜色表达严重度」的问题</p>
+        </div>
+      </div>
+      <div class="card card-pad" style="margin-top:var(--section-gap)">
+        <p class="ds-card-title">顶部切换器是活的验收工具</p>
+        <p class="ds-card-descr">切到「主色 / 深色 / RTL / 手机」，下面所有组件与两张界面预览会同步变化——这正是「消费主题 token」与「写死私有色」最直观的差别。若某个块没跟着变，就是还没改干净。</p>
+      </div>
+    </section>
+
+    <!-- 02 -->
+    <section class="ds-section" id="sec-tokens">
+      <p class="ds-eyebrow">02 / Tokens</p>
+      <h2>设计 Token：全部来自 Argon 3.1+</h2>
+      <p class="ds-lede">下表是插件允许使用的全部变量。<span class="ds-tag arg">ARGON</span> 表示主题自带；<span class="ds-tag">ONU</span> 表示插件补充的语义别名（仍指向主题变量），仅用于减少重复书写。</p>
+
+      <div class="card" style="margin-top:20px; overflow-x:auto">
+        <table class="ds-table">
+          <thead><tr><th>类别</th><th>变量</th><th>浅色</th><th>深色</th><th>用途</th></tr></thead>
+          <tbody>
+            <tr><td>表面</td><td><code>--surface-color</code> <span class="ds-tag arg">ARGON</span></td><td>#fff</td><td>#252526</td><td>卡片、瓦片底</td></tr>
+            <tr><td>内嵌面</td><td><code>--surface-inset</code> / <code>--surface-active</code></td><td>#f4f5f7 / #e4e9ee</td><td>#1e1e1e / #3c3c3c</td><td>芯片、徽标、输入框、轨道</td></tr>
+            <tr><td>文字</td><td><code>--text-strong</code> / <code>--text-color</code> / <code>--muted-text</code></td><td>#32325d / #525f7f / #626f80</td><td>#e6e6e6 / #ccc / #adb5bd</td><td>读数 / 正文 / 标签</td></tr>
+            <tr><td>描边</td><td><code>--border-color</code> / <code>--border-muted</code></td><td>#dee2e6 / #e9ecef</td><td>#3c3c3c / #3c3c3c</td><td>卡片框 / 发丝分隔线</td></tr>
+            <tr><td>语义色</td><td><code>--success</code> <code>--warning</code> <code>--danger</code> <code>--info</code></td><td>#2dce89 / #fb6340 / #f5365c / #11cdef</td><td>沿用 / #f6c177 / #ffa9ae / 沿用</td><td>只做点缀，不写正文</td></tr>
+            <tr><td>品牌</td><td><code>--primary</code> · <code>--progress-fill</code> · <code>--link-color</code></td><td>#5e72e4</td><td>#5a6cc5 / #8fa4ff</td><td>主按钮、进度、链接（随自定义主色）</td></tr>
+            <tr><td>焦点</td><td><code>--focus-ring</code> / <code>--control-focus</code></td><td>#3446ab</td><td>#d3ddff / #7a91ff</td><td>键盘焦点环</td></tr>
+            <tr><td>间距</td><td><code>--section-inset</code> <code>--section-gap</code> <code>--field-gap</code> <code>--control-gap</code> <code>--action-gap</code></td><td colspan="2">1.25rem / 1rem / 1rem / .5rem / .75rem</td><td>卡片内缩、卡片间距、行距、控件间距</td></tr>
+            <tr><td>圆角</td><td><code>--radius-control</code> <code>--radius-card</code> <code>--radius-pill</code></td><td colspan="2">.375rem / .75rem / 999px</td><td>控件、卡片、胶囊</td></tr>
+            <tr><td>阴影</td><td><code>--section-shadow</code></td><td>0 0 1rem rgba(136,152,170,.15)</td><td>0 0 .5rem rgba(0,0,0,.35)</td><td>卡片与瓦片高度</td></tr>
+            <tr><td>字体</td><td><code>--font-family-sans-serif</code></td><td colspan="2">Google Sans / Microsoft YaHei / WenQuanYi</td><td>全部文字；数字另加 tabular-nums</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>目标写法（可直接作为 onu.css 的开头）</h3>
+      <pre class="code"><span class="c">/* 不再声明 --pon-*：主题自己负责亮暗、主色与背景 */</span>
+<span class="k">.onu-tile</span> {
+  background: <span class="v">var(--surface-color, #fff)</span>;      <span class="c">/* 兜底只给旧主题 */</span>
+  border: 1px solid <span class="v">var(--border-color, #dee2e6)</span>;
+  border-radius: <span class="v">var(--radius-control, .375rem)</span>;
+  box-shadow: <span class="v">var(--section-shadow)</span>;
+  color: <span class="v">var(--text-strong, #32325d)</span>;
+  padding: <span class="v">calc(var(--control-gap, .5rem) * 1.75) var(--field-gap, 1rem)</span>;
+}
+<span class="k">.onu-progress__bar</span> { background: <span class="v">var(--progress-fill, var(--primary))</span>; }
+<span class="k">.onu-fold</span> { margin-inline: <span class="v">var(--section-inset, 1.25rem)</span>; } <span class="c">/* RTL 自动镜像 */</span>
+<span class="k">.onu-reading</span> { display: inline-block; direction: ltr; unicode-bidi: isolate; } <span class="c">/* 数字+单位不被 bidi 拆开 */</span>
+<span class="k">:focus-visible</span> { outline: 2px solid <span class="v">var(--focus-ring)</span>; outline-offset: 2px; }</pre>
+      <p class="ds-caption">暗色不再由插件判断：主题的 <code>:root[data-argon-mode="dark"]</code> 与 <code>:root:not([light]):not([dark])</code> 媒体查询会自己换掉这些变量，插件的 3 处重复暗色规则可整体删除。</p>
+    </section>
+
+    <!-- 舞台：03 + 04 受亮暗 / 主色 / RTL / 视口控制 -->
+    <div id="ds-stage" dir="ltr">
+
+    <!-- 03 -->
+    <section class="ds-section" id="sec-components">
+      <p class="ds-eyebrow">03 / Components</p>
+      <h2>组件与状态</h2>
+      <p class="ds-lede">两级密度 + 完整状态集。所有示例都是真实 DOM，不是图片——切换顶部控件即可验证它们在深色、自定义主色、RTL 与窄屏下的表现。</p>
+
+      <div class="stage-frame" style="margin-top:20px">
+        <div class="stage-label"><span>PREVIEW · 组件库</span><span id="stageMeta">LTR · 桌面</span></div>
+
+        <div class="onu-section">
+          <h3>指标瓦片 · 状态 <span class="onu-badges"><span class="onu-badge">XGS-PON</span><span class="onu-badge">OMCI</span></span></h3>
+          <div class="body">
+            <div class="onu-grid">
+              <dl class="onu-tile"><dt>线路状态</dt><dd><span class="onu-state"><span class="onu-dot" data-state="ok" aria-hidden="true"></span>O5 Operation</span></dd></dl>
+              <dl class="onu-tile"><dt>光信号</dt><dd><span class="onu-state"><span class="onu-dot" data-state="ok" aria-hidden="true"></span>正常</span></dd></dl>
+              <dl class="onu-tile"><dt>接收光功率</dt><dd><span class="onu-reading"><span class="onu-num">−18.42</span><span class="onu-unit">dBm</span></span></dd></dl>
+              <dl class="onu-tile"><dt>发送光功率</dt><dd><span class="onu-reading"><span class="onu-num">2.31</span><span class="onu-unit">dBm</span></span></dd></dl>
+              <dl class="onu-tile"><dt>光模块温度</dt><dd><span class="onu-reading"><span class="onu-num">43.6</span><span class="onu-unit">°C</span></span></dd></dl>
+              <dl class="onu-tile"><dt>ONU 状态</dt><dd><span class="onu-state"><span class="onu-dot" data-state="pending" aria-hidden="true"></span>O4 Ranging</span></dd></dl>
+            </div>
+            <p class="ds-caption">读数压过单位；状态永远是「文字 + 装饰点」，圆点用形状冗余（圆 / 菱形 / 三角）而不只是颜色。</p>
+          </div>
+        </div>
+
+        <div class="onu-section">
+          <h3>折叠明细 · 键值行</h3>
+          <div class="body">
+            <details class="onu-fold" style="margin-inline:0" open>
+              <summary>线路详情 <span class="onu-count">7</span></summary>
+              <div>
+                <h4 class="onu-subhead">链路</h4>
+                <dl class="onu-list">
+                  <dt>当前线路模式</dt><dd>XGS-PON</dd>
+                  <dt>配置状态</dt><dd>已生效</dd>
+                  <dt>模块电压 / 电流</dt><dd>3.25 V / 12.06 mA</dd>
+                  <dt>PHY ready</dt><dd>是</dd>
+                  <dt>ONU-ID</dt><dd>0x0041</dd>
+                </dl>
+                <h4 class="onu-subhead">帧计数</h4>
+                <dl class="onu-list">
+                  <dt>下行 GEM 帧</dt><dd>1 284 902</dd>
+                  <dt>FEC  corrected</dt><dd>0</dd>
+                </dl>
+              </div>
+            </details>
+            <p class="ds-caption">默认收起，轮询重建后保持展开；数字 tabular-nums 对齐，长 token 用 overflow-wrap:anywhere 而不是裁切。</p>
+          </div>
+        </div>
+
+        <div class="onu-section">
+          <h3>按钮 · 表单 · 反馈</h3>
+          <div class="body">
+            <div class="onu-actions" style="margin-top:0">
+              <button class="onu-btn onu-btn--primary" type="button">保存并应用</button>
+              <button class="onu-btn onu-btn--neutral" type="button">重置</button>
+              <button class="onu-btn onu-btn--danger" type="button">重启 PON 线路</button>
+              <button class="onu-btn onu-btn--primary" type="button" aria-busy="true">扫描中</button>
+              <button class="onu-btn onu-btn--neutral" type="button" disabled>停止</button>
+              <span class="onu-stat">已探测 18 / 47</span>
+            </div>
+            <hr class="onu-hr">
+            <div class="onu-field">
+              <label>扫描范围</label>
+              <div class="onu-field__control">
+                <label class="onu-opt"><input type="radio" name="range" checked> 运营商常见 VLAN</label>
+                <label class="onu-opt"><input type="radio" name="range"> 自定义</label>
+                <input class="onu-input" type="text" value="1" aria-label="起始 VLAN" disabled>
+                <span aria-hidden="true">–</span>
+                <input class="onu-input" type="text" value="4094" aria-label="结束 VLAN" disabled>
+              </div>
+              <p class="onu-field__help">仅选「自定义」时可编辑；范围 1–4094，全量扫描耗时为小时级。</p>
+            </div>
+            <div class="onu-field is-disabled">
+              <label>业务 VLAN</label>
+              <div class="onu-field__control"><input class="onu-input" type="text" value="—" disabled></div>
+              <p class="onu-field__help">当前为透传 UNTAG 模式，不需要 VLAN；改回 TAG 后此字段恢复可编辑。</p>
+            </div>
+            <hr class="onu-hr">
+            <div class="onu-progress-row">
+              <div class="onu-progress" role="progressbar" aria-label="VLAN 探测进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="42" aria-valuetext="已探测 18 / 47 个 VLAN"><div class="onu-progress__bar"></div></div>
+              <span class="onu-percent" aria-live="polite">42%</span>
+            </div>
+            <div style="display:grid;gap:10px;margin-top:var(--field-gap)">
+              <div class="onu-callout onu-callout--cost"><span class="onu-callout__icon" aria-hidden="true">!</span><span><strong>有代价：</strong>约 40 个探测包会让整条线路静默 10–15 分钟，之后的探测全部变成假阴性。开始扫描前需二次确认。</span></div>
+              <div class="onu-callout onu-callout--error"><span class="onu-callout__icon" aria-hidden="true">✕</span><span><strong>读取失败：</strong>无法读取 PON 状态（rpc 超时）。<a href="#">重试</a></span></div>
+              <div class="onu-empty"><strong>窗口内没有下行组播流量</strong>组播 VLAN 只在机顶盒正在推流时可见；打开机顶盒或换台后再侦听一次。</div>
+              <div aria-hidden="true"><div class="onu-skeleton" style="width:42%;margin-bottom:8px"></div><div class="onu-skeleton" style="width:78%;margin-bottom:8px"></div><div class="onu-skeleton" style="width:60%"></div></div>
+            </div>
+            <p class="ds-caption">禁用态保留行并写明原因（不是把行删掉）；加载 / 空 / 错误三态齐全且都给出下一步动作。</p>
+          </div>
+        </div>
+
+        <div class="onu-section">
+          <h3>上下文芯片 · 结果行</h3>
+          <div class="body">
+            <div style="display:flex;flex-wrap:wrap;gap:.45rem .55rem">
+              <span class="onu-chip"><span class="onu-chip__label">业务</span><span class="onu-chip__value">VLAN 466</span></span>
+              <span class="onu-chip"><span class="onu-chip__label">下行流量</span><span class="onu-chip__value">12.4 Mbps</span></span>
+              <span class="onu-chip is-warn"><span class="onu-chip__label">默认路由</span><span class="onu-chip__value">缺失</span></span>
+              <span class="onu-chip is-error"><span class="onu-chip__label">拨号日志</span><span class="onu-chip__value">ppp-up 未通知 netifd</span></span>
+            </div>
+            <div style="margin-top:var(--field-gap)" role="table" aria-label="VLAN 探测命中结果" aria-rowcount="3">
+              <div class="onu-result onu-result--head" role="row">
+                <span role="columnheader">VLAN</span><span role="columnheader">探针</span><span role="columnheader">线路回答</span><span role="columnheader">操作</span>
+              </div>
+              <div class="onu-result" role="row">
+                <span class="onu-result__vlan" role="cell">466</span><span class="onu-result__proto" role="cell">PPPoE</span>
+                <span class="onu-result__answer" role="cell">JS-NJ-GL-vBRAS-CP-02.CTC.NMAN.V6000<span class="onu-result__sub">AC 名称 · PADO 应答</span></span>
+                <span class="onu-result__action" role="cell"><button class="onu-btn onu-btn--neutral" type="button">填入上网页</button></span>
+              </div>
+              <div class="onu-result" role="row">
+                <span class="onu-result__vlan" role="cell">4035</span><span class="onu-result__proto" role="cell">被动侦听</span>
+                <span class="onu-result__answer" role="cell">igmp / 组播下行<span class="onu-result__sub">双层标签 4035/51 · 38 帧</span></span>
+                <span class="onu-result__action" role="cell"><button class="onu-btn onu-btn--neutral" type="button">查看详情</button></span>
+              </div>
+            </div>
+            <p class="ds-caption">用 grid + <code>role="table"</code> 保语义，不用 Argon 的 <code>.table</code>（窄屏会重排成块并藏掉表头）。窄屏让操作换列，不隐藏任何信息。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 04 -->
+    <section class="ds-section" id="sec-screens">
+      <p class="ds-eyebrow">04 / Screens</p>
+      <h2>改造后的两个关键界面</h2>
+      <p class="ds-lede">状态页回答「线通不通」，诊断页回答「该用哪个 VLAN」。两者共用同一套组件，只是密度不同。</p>
+
+      <div class="stage-frame" style="margin-top:20px">
+        <div class="stage-label"><span>PREVIEW · admin/onu/status</span><span>常显 6 瓦片 + 默认收起的线路详情</span></div>
+        <div class="onu-section">
+          <h3>PON <span class="onu-badges"><span class="onu-badge">XGS-PON</span><span class="onu-badge">OMCI</span></span></h3>
+          <p class="descr">线路的实时状态。需要排查配置或计数时展开「线路详情」；页面每 3 秒更新，展开状态与滚动位置保持不变。</p>
+          <div class="body">
+            <div class="onu-grid">
+              <dl class="onu-tile"><dt>线路状态</dt><dd><span class="onu-state"><span class="onu-dot" data-state="ok" aria-hidden="true"></span>O5 Operation</span></dd></dl>
+              <dl class="onu-tile"><dt>光信号</dt><dd><span class="onu-state"><span class="onu-dot" data-state="ok" aria-hidden="true"></span>正常</span></dd></dl>
+              <dl class="onu-tile"><dt>接收光功率</dt><dd><span class="onu-reading"><span class="onu-num">−18.42</span><span class="onu-unit">dBm</span></span></dd></dl>
+              <dl class="onu-tile"><dt>发送光功率</dt><dd><span class="onu-reading"><span class="onu-num">2.31</span><span class="onu-unit">dBm</span></span></dd></dl>
+              <dl class="onu-tile"><dt>光模块温度</dt><dd><span class="onu-reading"><span class="onu-num">43.6</span><span class="onu-unit">°C</span></span></dd></dl>
+              <dl class="onu-tile"><dt>ONU 状态</dt><dd><span class="onu-state"><span class="onu-dot" data-state="ok" aria-hidden="true"></span>O5 Operation</span></dd></dl>
+            </div>
+          </div>
+          <details class="onu-fold">
+            <summary>线路详情 <span class="onu-count">12</span></summary>
+            <div>
+              <dl class="onu-list">
+                <dt>当前线路模式</dt><dd>XGS-PON</dd>
+                <dt>配置线路模式</dt><dd>XGS-PON</dd>
+                <dt>配置状态</dt><dd>已生效</dd>
+                <dt>模块电压 / 电流</dt><dd>3.25 V / 12.06 mA</dd>
+                <dt>PHY ready</dt><dd>是</dd>
+                <dt>GTC/XGTC 状态</dt><dd>已同步</dd>
+                <dt>ONU-ID</dt><dd>0x0041</dd>
+              </dl>
+            </div>
+          </details>
+        </div>
+      </div>
+
+      <div class="stage-frame" style="margin-top:var(--section-gap)">
+        <div class="stage-label"><span>PREVIEW · admin/onu/diagnostics</span><span>成本前置 + 进度可播报</span></div>
+        <div class="onu-section">
+          <h3>VLAN 探测 <span class="onu-badges"><span class="onu-badge" id="hitBadge">2 个命中</span></span></h3>
+          <p class="descr">运营商没有下发 VLAN 时，向上联探测哪个 VLAN 会应答。只发现、不拨号、不提交凭据；结果是一个提示，用于预填上网页。</p>
+          <div class="body">
+            <div style="display:flex;flex-wrap:wrap;gap:.45rem .55rem;margin-bottom:var(--field-gap)">
+              <span class="onu-chip"><span class="onu-chip__label">业务</span><span class="onu-chip__value">VLAN 466</span></span>
+              <span class="onu-chip"><span class="onu-chip__label">下行流量</span><span class="onu-chip__value">12.4 Mbps</span></span>
+              <span class="onu-chip"><span class="onu-chip__label">默认路由</span><span class="onu-chip__value">已就绪</span></span>
+              <span class="onu-chip"><span class="onu-chip__label">拨号日志</span><span class="onu-chip__value">已连接</span></span>
+            </div>
+
+            <div class="onu-field">
+              <label>范围</label>
+              <div class="onu-field__control">
+                <label class="onu-opt"><input type="radio" name="scanrange" checked> 运营商常见 VLAN（47 个）</label>
+                <label class="onu-opt"><input type="radio" name="scanrange"> 全量 1–4094</label>
+                <label class="onu-opt"><input type="radio" name="scanrange"> 自定义</label>
+              </div>
+              <p class="onu-field__help">BRAS 对 PADI 限速：短时间 40+ 个探测会让整条线路静默 10–15 分钟。因此严格串行、每批 10 个、批间 30 秒，并带金丝雀自动停扫。常见列表几分钟，全量为小时级。</p>
+            </div>
+            <div class="onu-field">
+              <label>探针</label>
+              <div class="onu-field__control">
+                <label class="onu-opt"><input type="checkbox" checked> PPPoE discovery</label>
+                <label class="onu-opt"><input type="checkbox" checked> DHCP request</label>
+                <label class="onu-opt"><input type="checkbox" checked> 无标签上联</label>
+              </div>
+              <p class="onu-field__help">DHCP 只在没有 BRAS 应答的 VLAN 上跑，并会释放租约；IPoE 线路请保留。</p>
+            </div>
+
+            <div class="onu-callout onu-callout--cost" style="margin-top:var(--field-gap)">
+              <span class="onu-callout__icon" aria-hidden="true">!</span>
+              <span><strong>开始前请确认：</strong>扫描期间线路可能被限速静默，原本在线的业务会短暂中断。建议先在上方芯片确认「哪一层坏了」再决定是否扫描。</span>
+            </div>
+
+            <div class="onu-actions">
+              <button class="onu-btn onu-btn--primary" type="button" id="demoStart">开始扫描</button>
+              <button class="onu-btn onu-btn--neutral" type="button">停止</button>
+              <span class="onu-stat">已探测 18 / 47</span>
+            </div>
+
+            <div class="onu-progress-row">
+              <div class="onu-progress" role="progressbar" aria-label="VLAN 探测进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="38" aria-valuetext="已探测 18 / 47 个 VLAN"><div class="onu-progress__bar" style="width:38%"></div></div>
+              <span class="onu-percent" aria-live="polite">38%</span>
+            </div>
+
+            <div style="margin-top:var(--field-gap)" role="table" aria-label="VLAN 探测命中结果" aria-rowcount="3">
+              <div class="onu-result onu-result--head" role="row">
+                <span role="columnheader">VLAN</span><span role="columnheader">探针</span><span role="columnheader">线路回答</span><span role="columnheader">操作</span>
+              </div>
+              <div class="onu-result" role="row">
+                <span class="onu-result__vlan" role="cell">466</span><span class="onu-result__proto" role="cell">PPPoE</span>
+                <span class="onu-result__answer" role="cell">JS-NJ-GL-vBRAS-CP-02.CTC.NMAN.V6000<span class="onu-result__sub">AC 名称 · PADO 应答</span></span>
+                <span class="onu-result__action" role="cell"><button class="onu-btn onu-btn--neutral" type="button">填入上网页</button></span>
+              </div>
+              <div class="onu-result" role="row">
+                <span class="onu-result__vlan" role="cell">4035</span><span class="onu-result__proto" role="cell">被动侦听</span>
+                <span class="onu-result__answer" role="cell">igmp / 组播下行<span class="onu-result__sub">双层标签 4035/51 · 38 帧</span></span>
+                <span class="onu-result__action" role="cell"><button class="onu-btn onu-btn--neutral" type="button">查看详情</button></span>
+              </div>
+            </div>
+            <p class="onu-note" style="margin-top:var(--field-gap)">负结果只表示「窗口内没有应答」，不等于「该 VLAN 没有业务」——GPON 上行按 VLAN 分类时，OLT 未映射的 VLAN 不回包。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    </div><!-- /stage -->
+
+    <!-- 05 -->
+    <section class="ds-section" id="sec-before">
+      <p class="ds-eyebrow">05 / Delta</p>
+      <h2>改造前后：六处最影响观感与可靠性的差异</h2>
+      <div class="ds-grid-2" style="margin-top:20px">
+        <div class="card ba before"><h4>现状</h4><ul>
+          <li><code>--pon-surface / --text / --muted …</code> 六色在浅色、显式暗色、媒体查询里写三遍；自定义主色与背景图进不来。</li>
+          <li>暗色靠插件自己猜 <code>data-argon-mode</code>；新增主题态或属性改名即回落到白底深字。</li>
+          <li><code>padding-left</code> / <code>margin-left:auto</code> / <code>text-align:right</code> / <code>pull-right</code>；RTL 下缩进叠加、按钮错位，读数 <code>−18.42</code> 的负号还会被双向算法搬到末尾。</li>
+          <li>断点 <code>30rem / 32rem / 48rem / 600px / 640px</code> 混用；<code>auto-fit minmax(14rem)</code> 在宽卡片里排成 5+1 孤行；窄屏用 <code>display:none</code> 藏掉探针列。</li>
+          <li>扫描卡严重度只改文字颜色；进度条无 <code>role</code>、无播报；自定义控件没有 focus 样式。</li>
+          <li>状态页轮询整块重建，焦点、滚动、文本选择全丢；VLAN 扫描却是字段级更新，两套机制。</li>
+        </ul></div>
+        <div class="card ba after"><h4>方案</h4><ul>
+          <li>删除私有调色板，改 <code>var(--surface-color)</code> 等主题 token；字面量只作旧主题兜底，亮暗由主题负责。</li>
+          <li>不再判模式；确需判断时对齐主题的 <code>:root:not([light]):not([dark])</code> 写法。</li>
+          <li>全量逻辑属性 <code>margin-inline</code> / <code>padding-inline</code> / <code>text-align:end</code>；读数用 <code>.onu-reading</code> 把「数字 + 单位」包成一个 LTR 原子盒，ID / 计数另加 <code>direction:ltr; unicode-bidi:isolate</code>。</li>
+          <li>单一 rem 口径 <code>30rem / 48rem</code>；常显 6 瓦片固定 3×2 / 2×3 / 单列；窄屏让操作换行，信息一列不删。</li>
+          <li>文字 + 形状 + 色三重编码；<code>role="progressbar"</code>、<code>aria-live</code>、<code>:focus-visible</code> 环齐全。</li>
+          <li>统一为字段级更新 + 展开/滚动/焦点保留；状态变化才用 <code>aria-live</code> 播报。</li>
+        </ul></div>
+      </div>
+    </section>
+
+    <!-- 06 -->
+    <section class="ds-section" id="sec-interaction">
+      <p class="ds-eyebrow">06 / Interaction</p>
+      <h2>交互规范：贴合运维人员的实际动作</h2>
+      <div class="card" style="margin-top:20px; overflow-x:auto">
+        <table class="ds-table">
+          <thead><tr><th>场景</th><th>规则</th><th>为什么符合习惯</th></tr></thead>
+          <tbody>
+            <tr><td>落地页</td><td>默认进状态页；第一屏只有 6 个「线通不通」的瓦片，其余全部折叠</td><td>排障第一步是判断有没有问题，不是读参数表；不新增常显瓦片</td></tr>
+            <tr><td>配置页</td><td>卡片顺序固定：标题 → 一句说明 → 表单行 → 页脚「保存 / 保存并应用 / 重置」；危险动作不进页脚</td><td>位置记忆稳定，八个子页可迁移同一套操作</td></tr>
+            <tr><td>危险动作</td><td>先写代价（会断线多久），再二次确认；按钮用危险样式；执行中 <code>aria-busy</code> + 旋转指示</td><td>扫描会封线 10–15 分钟，代价必须前置，不能点完才知道</td></tr>
+            <tr><td>禁用字段</td><td>保留行、置灰、并写明原因与「怎样恢复可编辑」</td><td>直接删行会让用户以为功能不存在（现状 UNTAG 模式就是这个毛病）</td></tr>
+            <tr><td>轮询</td><td>字段级更新；保留展开态、滚动位置、输入焦点；只有状态变化才 <code>aria-live</code> 播报</td><td>长时间驻留的运维页面不能闪、不能抢焦点</td></tr>
+            <tr><td>三态</td><td>加载给骨架/文案、空态给「为什么空 + 下一步」、错误给「什么错 + 重试入口」</td><td>「抓不到组播」要写明只在推流时可见，而不是留一片空白</td></tr>
+            <tr><td>术语</td><td>菜单项 = 页面 h2 = 同一 msgid；VLAN 类字段统一叫法；协议名与单位保留英文，说明句用中文</td><td>现在菜单「ONU Status」与页面「ONU PON status」是两套 msgid、两份翻译</td></tr>
+            <tr><td>窄屏</td><td>≤30rem 单列、按钮独占一行；长 AC 名 <code>overflow-wrap:anywhere</code>；不隐藏数据列</td><td>手机上的排障不该比桌面少信息</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 07 -->
+    <section class="ds-section" id="sec-a11y">
+      <p class="ds-eyebrow">07 / Accessibility</p>
+      <h2>无障碍与验收：WCAG AA 为下限</h2>
+      <div class="ds-grid-2" style="margin-top:20px">
+        <div class="card card-pad">
+          <p class="ds-card-title">硬性指标</p>
+          <div class="checklist" style="margin-top:12px">
+            <div class="checkitem"><span class="tick">✓</span><span>正文对比度 <strong>≥ 4.5:1</strong>，大字号 <strong>≥ 3:1</strong>；语义色只做点缀，正文用 <code>--text-strong / --text-color</code>（#2dce89 作文字色仅约 2:1，禁止）</span></div>
+            <div class="checkitem"><span class="tick">✓</span><span>所有自定义按钮 / 输入 / 折叠有 <strong>:focus-visible 环</strong> <code>var(--focus-ring)</code>，键盘 Tab 全程可达</span></div>
+            <div class="checkitem"><span class="tick">✓</span><span>触控目标 <strong>≥ 44px</strong>；状态圆点 <code>aria-hidden</code>，文字才是语义载体</span></div>
+            <div class="checkitem"><span class="tick">✓</span><span><code>role="progressbar"</code> 带 <code>aria-valuenow/min/max</code>；百分比与状态变化用 <code>aria-live="polite"</code></span></div>
+            <div class="checkitem"><span class="tick">✓</span><span>grid 结果表带 <code>role="table/row/cell"</code> + <code>aria-label</code> + <code>aria-rowcount</code>，不留空 columnheader</span></div>
+            <div class="checkitem"><span class="tick">✓</span><span><code>prefers-reduced-motion</code> 关闭 shimmer、扫描光泽与进度过渡</span></div>
+            <div class="checkitem"><span class="tick">✓</span><span>全量逻辑属性；<code>[dir="rtl"]</code> 下文字起点、按钮位置不叠加，且 <code>direction:ltr; unicode-bidi:isolate</code> 保证负号 / 小数点 / 斜杠不搬家</span></div>
+          </div>
+        </div>
+        <div class="card card-pad">
+          <p class="ds-card-title">验收方式（可执行）</p>
+          <div style="margin-top:12px;font-size:13px;line-height:1.9;color:var(--text-color)">
+            <p><strong>① 亮暗 5 组合</strong>：系统 light/dark × 主题 light/dark/normal，用 <code>getComputedStyle</code> 比对瓦片背景与文字，不能只看截图。</p>
+            <p><strong>② 三档宽度</strong>：320 / 768 / 1280，量 <code>td.scrollWidth &gt; clientWidth</code>（<code>getBoundingClientRect</code> 恒等于列宽，看不出裁切）。</p>
+            <p><strong>③ 自定义主色</strong>：Argon Config 改主色后，按钮、进度条、链接、焦点环应同步变化。</p>
+            <p><strong>④ RTL</strong>：<code>dir="rtl"</code> 下量文字起点（元素 left + padding-left），别只量盒子 left。</p>
+            <p><strong>⑤ 键盘</strong>：Tab 走完状态页与扫描卡，焦点可见、危险操作有确认、轮询不抢焦点。</p>
+            <p><strong>⑥ 对比度</strong>：对浅/深两套分别跑一遍，语义色文字单独复核。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 08 -->
+    <section class="ds-section" id="sec-roadmap">
+      <p class="ds-eyebrow">08 / Handoff</p>
+      <h2>落地清单</h2>
+      <p class="ds-lede">按「先修主题适配与可读性，再修体验一致性，最后做命名收敛」排序。每项都有明确的验收点；P0 未完成时不要上 3.1 真机。</p>
+      <div class="card" style="margin-top:20px; overflow-x:auto">
+        <table class="ds-table">
+          <thead><tr><th>优先级</th><th>文件 / 位置</th><th>改动</th><th>验收</th></tr></thead>
+          <tbody>
+            <tr><td><span class="ds-tag p0">P0</span></td><td><code>onu.css:45–100</code></td><td>删除 <code>--pon-*</code> 六色的三套定义；引用点改 <code>--surface-color / --surface-inset / --text-strong / --text-color / --muted-text / --border-color / --border-muted</code>，字面量仅作旧主题兜底</td><td>亮暗 5 组合计算色一致；不再有插件侧判模式代码</td></tr>
+            <tr><td><span class="ds-tag p0">P0</span></td><td><code>onu.css</code> 全文 ≈20 处</td><td>物理属性改逻辑属性；<code>pull-right</code> 改逻辑定位；<code>text-align:right</code> → <code>end</code>；<code>margin-left:auto</code> → <code>margin-inline-start:auto</code>；读数整体包成 LTR 原子盒（<code>.onu-reading</code>），ID / 计数加 <code>direction:ltr; unicode-bidi:isolate</code></td><td>RTL 下三档宽度文字起点对齐，<code>−18.42 dBm</code> 不被拆成 <code>dB−18.42 m</code></td></tr>
+            <tr><td><span class="ds-tag p0">P0</span></td><td><code>onu.css:109/210/741/811/830</code></td><td>断点统一为 <code>30rem / 48rem</code>；删除 600px、640px、32rem；<code>.pon-grid</code> 改固定 3 / 2 / 1 列，消除 5+1 孤行；窄屏不再 <code>display:none</code> 隐藏数据列</td><td>320px 无信息丢失、无横向溢出、瓦片不成孤行</td></tr>
+            <tr><td><span class="ds-tag p0">P0</span></td><td><code>onu.css:364–366</code></td><td>删 <code>padding-bottom:4rem</code>，改 <code>padding-block-end:var(--section-gap)</code>；<code>999px / .375rem</code> → <code>--radius-pill / --radius-control</code></td><td>改主题圆角后卡片跟随</td></tr>
+            <tr><td><span class="ds-tag p0">P0</span></td><td>6 个视图的 <code>ensureStylesheet()</code></td><td>收敛为一份带版本号的加载器（现仅 diagnostics.js 有 <code>STYLESHEET_REV</code>）</td><td>主题升级后 CSS 不落旧缓存</td></tr>
+            <tr><td><span class="ds-tag p0">P0</span></td><td><code>onu.css</code> / 扫描卡</td><td>补 <code>:focus-visible</code>、<code>role="progressbar"</code> + <code>aria-valuenow</code>、<code>aria-live</code>、表格 <code>aria-label / aria-rowcount</code>、范围输入 label</td><td>键盘全程可达，读屏能播报进度</td></tr>
+            <tr><td><span class="ds-tag p1">P1</span></td><td><code>status.js:1216</code></td><td>整块 <code>dom.content</code> 重建 → 字段级更新，保留展开态 / 滚动 / 焦点</td><td>轮询时展开详情、输入焦点不丢</td></tr>
+            <tr><td><span class="ds-tag p1">P1</span></td><td><code>diagnostics.js:246, 903</code></td><td>「开始扫描」补代价说明 + 二次确认；「重启 PON 线路」改危险按钮并确认</td><td>危险动作均有成本提示与确认</td></tr>
+            <tr><td><span class="ds-tag p1">P1</span></td><td><code>internet.js:358–365</code> / <code>onu.css:375–382</code></td><td>禁用时保留 VLAN 行并写明原因；删掉与之矛盾的死规则</td><td>UNTAG 模式下用户知道字段为何不可编辑</td></tr>
+            <tr><td><span class="ds-tag p1">P1</span></td><td><code>iptv.js:366/391/398</code></td><td>实时输出转义后再入 DOM，补加载 / 空 / 错误三态，不再用 <code>&lt;pre&gt;</code> rawhtml 硬塞</td><td>命令输出含 HTML 字符也不破版</td></tr>
+            <tr><td><span class="ds-tag p1">P1</span></td><td><code>status.js:892–896</code></td><td>错误态从指标瓦片中分离为独立的错误条，错误与数据不同构</td><td>出错时仍能看出是「通信失败」而非「某项读数」</td></tr>
+            <tr><td><span class="ds-tag p2">P2</span></td><td><code>onu.css</code> + 各视图</td><td><code>pon-*</code> / <code>pon-scan__*</code> 两套命名统一为 <code>onu-*</code>（需同步改 JS 类名）</td><td>全仓只剩一套组件前缀</td></tr>
+            <tr><td><span class="ds-tag p2">P2</span></td><td><code>menu.d/*.json</code> / po</td><td>菜单项与页面 h2 用同一 msgid；补 <code>UDP / TLS / G.711 / DHCP / PPPoE</code> 等漏掉的 <code>_()</code>；跑 <code>tools/po-audit.py</code></td><td>po 审计干净，中英术语一致</td></tr>
+            <tr><td><span class="ds-tag p2">P2</span></td><td><code>config.js:81</code> / <code>hardware.js:135</code> / 三份端口互斥</td><td>抽取共用逻辑，减少同一规则的多份维护</td><td>改一处，多页同时生效</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="ds-caption">本稿只交付设计与验收标准，未改动仓库中的 <code>onu.css</code> 与任何视图 JS——这些规则在真机上验证过，改动应随一次可回滚的提交进行，并在设备上跑完第 07 节的六项验收。</p>
+    </section>
+
+  </main>
+</div>
+
+<details class="ds-selfcheck" id="selfcheck" role="status" aria-live="polite">
+  <summary id="selfcheckBody">正在运行设计稿自检…</summary>
+  <div class="ds-selfcheck__detail" id="selfcheckDetail"></div>
+  <button type="button" id="selfcheckClose" aria-label="关闭自检结果">×</button>
+</details>
+
+<script>
+(function () {
+  'use strict';
+  var root = document.documentElement;
+  var stage = document.getElementById('ds-stage');
+  var meta = document.getElementById('stageMeta');
+  var results = [];
+  var ACCENTS = {
+    indigo: { light: '#5e72e4', dark: '#5a6cc5' },
+    teal:   { light: '#0e9f8a', dark: '#4db6a4' },
+    amber:  { light: '#d97706', dark: '#e0a458' }
+  };
+
+  function pressed(group, value, attr) {
+    Array.prototype.forEach.call(group.querySelectorAll('button'), function (b) {
+      b.setAttribute('aria-pressed', String(b.getAttribute(attr) === value));
+    });
+  }
+  function cssVar(name) {
+    return getComputedStyle(root).getPropertyValue(name).trim();
+  }
+  function setMeta() {
+    meta.textContent = stage.getAttribute('dir').toUpperCase() + ' · ' +
+      (stage.style.maxWidth ? Math.round(parseFloat(stage.style.maxWidth)) + 'px' : '桌面');
+  }
+
+  /* 配色：与 Argon 3.1 同构的三种模式 */
+  var segMode = document.getElementById('segMode');
+  segMode.addEventListener('click', function (ev) {
+    var b = ev.target.closest('button[data-mode]');
+    if (!b) return;
+    root.setAttribute('data-argon-mode', b.getAttribute('data-mode'));
+    pressed(segMode, b.getAttribute('data-mode'), 'data-mode');
+  });
+
+  /* 主色：模拟 Argon Config 的自定义主色 */
+  var swAccent = document.getElementById('swAccent');
+  swAccent.addEventListener('click', function (ev) {
+    var b = ev.target.closest('button[data-accent]');
+    if (!b) return;
+    var c = ACCENTS[b.getAttribute('data-accent')];
+    root.style.setProperty('--light-primary', c.light);
+    root.style.setProperty('--dark-primary', c.dark);
+    pressed(swAccent, b.getAttribute('data-accent'), 'data-accent');
+  });
+
+  var segDir = document.getElementById('segDir');
+  segDir.addEventListener('click', function (ev) {
+    var b = ev.target.closest('button[data-dir]');
+    if (!b) return;
+    stage.setAttribute('dir', b.getAttribute('data-dir'));
+    pressed(segDir, b.getAttribute('data-dir'), 'data-dir');
+    setMeta();
+  });
+
+  var segWidth = document.getElementById('segWidth');
+  segWidth.addEventListener('click', function (ev) {
+    var b = ev.target.closest('button[data-w]');
+    if (!b) return;
+    var w = parseFloat(b.getAttribute('data-w'));
+    stage.style.maxWidth = w ? w + 'px' : '';
+    pressed(segWidth, b.getAttribute('data-w'), 'data-w');
+    setMeta();
+  });
+
+  /* 主交互演示：开始扫描需要确认（真实页面同样应为二次确认） */
+  var demoStart = document.getElementById('demoStart');
+  if (demoStart) demoStart.addEventListener('click', function () {
+    /* 设计稿内不弹系统确认框，用内联状态条演示成本前置 */
+    var note = demoStart.parentNode.parentNode.querySelector('.onu-callout--cost');
+    if (note) {
+      note.style.boxShadow = '0 0 0 2px var(--warning)';
+      setTimeout(function () { note.style.boxShadow = ''; }, 900);
+    }
+  });
+
+  /* 章节高亮 */
+  var links = Array.prototype.slice.call(document.querySelectorAll('.ds-nav a'));
+  links.forEach(function (a) {
+    a.addEventListener('click', function () {
+      links.forEach(function (x) { x.classList.remove('active'); });
+      a.classList.add('active');
+    });
+  });
+
+  /* ---------- 自检：真实入口跑一次，验证渲染与主交互 ---------- */
+  function check(name, fn) {
+    try { results.push({ name: name, ok: !!fn() }); }
+    catch (e) { results.push({ name: name, ok: false, err: String(e) }); }
+  }
+  function clickButton(el) { el.dispatchEvent(new MouseEvent('click', { bubbles: true })); }
+
+  check('Token 全部可解析', function () {
+    return ['--surface-color', '--text-strong', '--muted-text', '--border-color',
+            '--section-inset', '--radius-card', '--primary', '--focus-ring', '--progress-fill']
+      .every(function (v) { return cssVar(v).length > 0; });
+  });
+  check('组件与两张界面预览已渲染', function () {
+    return document.querySelectorAll('.onu-tile').length >= 12 &&
+           document.querySelectorAll('.onu-section').length >= 6 &&
+           document.querySelectorAll('[role="progressbar"]').length >= 2;
+  });
+  check('深色 / 浅色切换改变表面色', function () {
+    clickButton(segMode.querySelector('[data-mode="light"]'));
+    var light = cssVar('--surface-color');
+    clickButton(segMode.querySelector('[data-mode="dark"]'));
+    var dark = cssVar('--surface-color');
+    return light !== dark && light.toLowerCase() === '#fff';
+  });
+  check('自定义主色传导到 primary', function () {
+    var before = cssVar('--primary');
+    clickButton(swAccent.querySelector('[data-accent="teal"]'));
+    var after = cssVar('--primary');
+    clickButton(swAccent.querySelector('[data-accent="indigo"]'));
+    return before !== after;
+  });
+  check('RTL 切换生效', function () {
+    clickButton(segDir.querySelector('[data-dir="rtl"]'));
+    var ok = getComputedStyle(stage).direction === 'rtl';
+    clickButton(segDir.querySelector('[data-dir="ltr"]'));
+    return ok;
+  });
+  check('窄屏视口切换生效', function () {
+    clickButton(segWidth.querySelector('[data-w="360"]'));
+    var ok = parseFloat(stage.style.maxWidth) === 360;
+    clickButton(segWidth.querySelector('[data-w="0"]'));
+    return ok;
+  });
+  check('无障碍标记齐全', function () {
+    return document.querySelectorAll('[role="progressbar"][aria-valuenow]').length >= 2 &&
+           document.querySelectorAll('[aria-live]').length >= 2 &&
+           document.querySelectorAll('.onu-dot[aria-hidden="true"]').length >= 6 &&
+           document.querySelectorAll('[role="table"][aria-label]').length >= 2;
+  });
+  check('容器查询可用（窄屏断点会触发）', function () {
+    return typeof CSS !== 'undefined' && CSS.supports && CSS.supports('container-type', 'inline-size');
+  });
+  check('当前文档无横向溢出', function () {
+    return document.documentElement.scrollWidth <= window.innerWidth + 1;
+  });
+
+  var pass = results.filter(function (r) { return r.ok; }).length;
+  var box = document.getElementById('selfcheck');
+  document.getElementById('selfcheckBody').innerHTML =
+    '<b>' + (pass === results.length ? '✓ 自检通过 ' : '✕ 自检未全通过 ') +
+    pass + '/' + results.length + '</b> · 展开明细';
+  document.getElementById('selfcheckDetail').innerHTML =
+    results.map(function (r) { return (r.ok ? '· ' : '· ✕ ') + r.name + (r.err ? ' (' + r.err + ')' : ''); }).join('<br>');
+  if (pass !== results.length) { box.classList.add('is-fail'); box.open = true; }
+  document.getElementById('selfcheckClose').addEventListener('click', function () {
+    box.style.display = 'none';
+  });
+
+  /* 复现某个验收组合：?mode=light&accent=teal&dir=rtl&w=360 */
+  (function applyFromQuery() {
+    var q = new URLSearchParams(location.search);
+    var mode = q.get('mode'), accent = q.get('accent'),
+        dir = q.get('dir'), w = parseFloat(q.get('w'));
+    if (['light', 'dark', 'normal'].indexOf(mode) >= 0) {
+      root.setAttribute('data-argon-mode', mode);
+      pressed(segMode, mode, 'data-mode');
+    }
+    if (ACCENTS[accent]) {
+      root.style.setProperty('--light-primary', ACCENTS[accent].light);
+      root.style.setProperty('--dark-primary', ACCENTS[accent].dark);
+      pressed(swAccent, accent, 'data-accent');
+    }
+    if (dir === 'rtl' || dir === 'ltr') {
+      stage.setAttribute('dir', dir);
+      pressed(segDir, dir, 'data-dir');
+    }
+    if (w > 0) {
+      stage.style.maxWidth = w + 'px';
+      pressed(segWidth, String(w), 'data-w');
+    }
+    /* 直接跳到指定章节，便于把某个验收组合固定成一张可复核的截图 */
+    if (location.hash) {
+      try {
+        var target = document.querySelector(location.hash);
+        if (target) {
+          var top = target.getBoundingClientRect().top + window.scrollY - 80;
+          window.scrollTo(0, Math.max(0, top));
+        }
+      } catch (e) { /* 非法 hash 忽略 */ }
+    }
+  })();
+  setMeta();
+})();
+</script>
+</body>
+</html>

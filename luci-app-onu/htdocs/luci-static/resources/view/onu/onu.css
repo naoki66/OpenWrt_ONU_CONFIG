@@ -119,6 +119,13 @@ html[data-argon-mode="dark"] {
 	margin: 0;
 	padding: 0.875rem 1rem;
 	border: 1px solid var(--pon-rule);
+	/*
+	 * A thin coloured edge gives every tile a little definition without
+	 * turning a row of six into six coloured boxes: the surface stays neutral.
+	 * border-inline-start mirrors under RTL, so the accent always sits on the
+	 * reading edge of the card.
+	 */
+	border-inline-start: 3px solid var(--pon-tile-accent, var(--border-strong, #dee2e6));
 	border-radius: 0.375rem;
 	background: var(--pon-surface);
 	/* The tile is a colour scope of its own: Argon leaves .main-right at the
@@ -126,6 +133,17 @@ html[data-argon-mode="dark"] {
 	color: var(--pon-text);
 	box-shadow: 0 0 0.5rem 0 rgba(136, 152, 170, 0.1);
 }
+
+/*
+ * One accent per state, taken from Argon's own semantic colours so a custom
+ * theme accent, the light/dark switch and any future palette all follow.
+ * pending maps to --warning (amber/orange in light, yellow in dark), which is
+ * the same "near the limit" grade luci-app-pon-status uses.
+ */
+.pon-tile[data-state="ok"]      { --pon-tile-accent: var(--success, #2dce89); }
+.pon-tile[data-state="pending"] { --pon-tile-accent: var(--warning, #fb6340); }
+.pon-tile[data-state="error"]   { --pon-tile-accent: var(--danger, #f5365c); }
+.pon-tile[data-state="info"]    { --pon-tile-accent: var(--info, #11cdef); }
 
 .pon-tile > dt {
 	font-size: 0.75rem;
@@ -146,6 +164,20 @@ html[data-argon-mode="dark"] {
  * A measurement is carried by its number; the unit only qualifies it. Setting
  * the unit smaller and muted keeps the reading as the focal point of the tile.
  */
+/*
+ * The number and its unit are one LTR atom. Under RTL the bidirectional
+ * algorithm moves the minus sign and the unit around the digits otherwise
+ * (-18.42 dBm reads as 18.42 dBm -) once a status dot is placed in front.
+ * Isolating the pair keeps it intact in both directions; as a flex item it
+ * stays a single box, so the dot never lands between the number and the unit.
+ */
+.pon-reading {
+	display: inline-block;
+	direction: ltr;
+	unicode-bidi: isolate;
+	white-space: nowrap;
+}
+
 .pon-num {
 	font-size: 1.375rem;
 	font-weight: 600;

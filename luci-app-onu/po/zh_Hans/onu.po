@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: luci-app-onu\n"
-"PO-Revision-Date: 2026-10-25 18:06+0800\n"
+"PO-Revision-Date: 2026-11-07 04:14+0800\n"
 "Last-Translator: Ziyou Xu <xuziyougm@gmail.com>\n"
 "Language: zh_Hans\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -2083,3 +2083,12 @@ msgstr "路由"
 
 msgid "Dial log"
 msgstr "拨号日志"
+
+msgid "Within the normal range"
+msgstr "在正常范围内"
+
+msgid "Close to the alarm threshold"
+msgstr "接近告警门限"
+
+msgid "Outside the normal range"
+msgstr "超出正常范围"
