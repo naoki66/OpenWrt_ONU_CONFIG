@@ -7,7 +7,7 @@
 'require view';
 
 var STYLESHEET = 'view/onu/onu.css';
-var STYLESHEET_REV = '20261107a';
+var STYLESHEET_REV = '20261107b';
 
 /* Fully qualified name of the protocol list: <config>.<section>.<option>. */
 var PROTOCOL_OPTION = 'onu-voice.config.protocol';
@@ -300,9 +300,9 @@ function transportOption(s, tab, name, title) {
 	var o = s.taboption(tab, form.ListValue, name, title);
 
 	o.default = 'udp';
-	o.value('udp', 'UDP');
-	o.value('tcp', 'TCP');
-	o.value('tls', 'TLS');
+	o.value('udp', _('UDP'));
+	o.value('tcp', _('TCP'));
+	o.value('tls', _('TLS'));
 	o.rmempty = false;
 
 	return forSip(o);
@@ -952,10 +952,10 @@ return view.extend({
 		s.addremove = true;
 
 		o = s.option(form.ListValue, 'codec', _('Codec'));
-		o.value('G.711ALaw', 'G.711 A-law');
-		o.value('G.711MuLaw', 'G.711 u-law');
-		o.value('G.722', 'G.722');
-		o.value('G.729', 'G.729');
+		o.value('G.711ALaw', _('G.711 A-law'));
+		o.value('G.711MuLaw', _('G.711 u-law'));
+		o.value('G.722', _('G.722'));
+		o.value('G.729', _('G.729'));
 		o.rmempty = false;
 
 		o = s.option(form.ListValue, 'packetization', _('Packetization period (ms)'),

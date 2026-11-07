@@ -21,7 +21,7 @@ var STYLESHEET = 'view/onu/onu.css';
  * onu.css changes (the built package gets a new URL with every release anyway,
  * this is what makes the incremental work visible before that).
  */
-var STYLESHEET_REV = '20261107a';
+var STYLESHEET_REV = '20261107b';
 
 /*
  * The pace lives in the helper, not here, and it is deliberately slow: a BRAS
@@ -255,6 +255,10 @@ return view.extend({
 		if (!spec)
 			return;
 
+		/* The card already spells out the cost; this is the last-chance gate. */
+		if (!window.confirm(_('A scan probes one VLAN at a time and can briefly disrupt the line. Start the scan now?')))
+			return;
+
 		this.scanStart.disabled = true;
 		this.scanStart.classList.add('spinning');
 
@@ -362,7 +366,7 @@ return view.extend({
 					return;
 
 				add(dhcp, 'dhcp:' + (hit.server || hit.gateway),
-					'DHCP %s'.format(hit.server || hit.gateway));
+					_('DHCP') + ' ' + (hit.server || hit.gateway));
 			}
 		});
 
@@ -391,7 +395,7 @@ return view.extend({
 						: ''
 				]),
 				E('span', { 'class': 'pon-scan__hit-proto', 'role': 'cell' },
-					(hit.proto === 'dhcp') ? 'DHCP' : 'PPPoE'),
+					(hit.proto === 'dhcp') ? _('DHCP') : _('PPPoE')),
 				E('div', { 'class': 'pon-scan__hit-answer', 'role': 'cell' }, self.describeHit(hit)),
 				E('div', { 'class': 'pon-scan__hit-action', 'role': 'cell' }, [
 					E('button', {
@@ -421,10 +425,10 @@ return view.extend({
 			parts.push(_('%d IGMP').format(entry.igmp));
 
 		if (entry.pppoe)
-			parts.push('PPPoE');
+			parts.push(_('PPPoE'));
 
 		if (entry.dhcp)
-			parts.push('DHCP');
+			parts.push(_('DHCP'));
 
 		if (!parts.length)
 			parts.push(_('other traffic'));

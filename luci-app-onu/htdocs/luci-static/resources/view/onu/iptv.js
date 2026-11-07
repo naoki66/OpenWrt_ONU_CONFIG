@@ -8,7 +8,24 @@
 'require view';
 
 var STYLESHEET = 'view/onu/onu.css';
-var STYLESHEET_REV = '20261107a';
+var STYLESHEET_REV = '20261107b';
+
+/* CLI output is untrusted text. Escape it before it reaches rawhtml, and give
+ * the three states (helper failed / nothing reported / reading) their own
+ * markup so an empty answer never looks like a broken page. */
+function escapeCli(text) {
+	return String(text).replace(/[&<>"']/g, function(c) {
+		return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+	});
+}
+
+function cliState(value) {
+	if (value == null)
+		return '<p class="pon-cli-state">' + escapeCli(_('Unable to read the live state.')) + '</p>';
+	if (!String(value).trim())
+		return '<p class="pon-cli-state">' + escapeCli(_('No live state is reported.')) + '</p>';
+	return '<pre class="pon-cli-output">' + escapeCli(value) + '</pre>';
+}
 
 /*
  * The PON views follow luci-theme-argon: cards, form rows and buttons all come
@@ -148,21 +165,31 @@ function proxyMode() {
 
 return view.extend({
 	load: function() {
+		/* null = the helper failed, '' = it ran but reported nothing. Both are
+		 * distinct from a real reading and neither may be injected as HTML. */
+		var readLive = function(args) {
+			return fs.exec('/usr/sbin/airoha-ponctl', args).then(function(res) {
+				if (!res || (res.code != null && res.code !== 0))
+					return null;
+				return res.stdout || '';
+			}).catch(function() { return null; });
+		};
+
 		return Promise.all([
 			network.getDevices(),
 			uci.load('pon'),
 			uci.load('onu-iptv'),
 			uci.load('onu-internet'),
 			uci.load('onu-voice'),
-			fs.exec('/usr/sbin/airoha-ponctl', ['igmp', 'show']).catch(function() { return { stdout: '' }; }),
-			fs.exec('/usr/sbin/airoha-ponctl', ['igmp', 'fwd']).catch(function() { return { stdout: '' }; }),
-			fs.exec('/usr/sbin/airoha-ponctl', ['igmp', 'mvlan']).catch(function() { return { stdout: '' }; })
+			readLive(['igmp', 'show']),
+			readLive(['igmp', 'fwd']),
+			readLive(['igmp', 'mvlan'])
 		]).then(function(results) {
 			return {
 				devices: results[0],
-				igmpStatus: results[5].stdout || '',
-				igmpFwd: results[6].stdout || '',
-				igmpMvlan: results[7].stdout || ''
+				igmpStatus: results[5],
+				igmpFwd: results[6],
+				igmpMvlan: results[7]
 			};
 		});
 	},
@@ -361,12 +388,10 @@ return view.extend({
 		o.rmempty = true;
 		o.depends('xpon_mvlan', '1');
 
-		if (igmpMvlan) {
-			o = s.option(form.DummyValue, '_xpon_igmp_mvlan', _('PON multicast VLAN table'),
-				_('Live state from airoha-ponctl igmp mvlan.'));
-			o.rawhtml = true;
-			o.cfgvalue = function() { return '<pre>' + igmpMvlan + '</pre>'; };
-		}
+		o = s.option(form.DummyValue, '_xpon_igmp_mvlan', _('PON multicast VLAN table'),
+			_('Live state from airoha-ponctl igmp mvlan.'));
+		o.rawhtml = true;
+		o.cfgvalue = function() { return cliState(igmpMvlan); };
 
 		o = s.option(form.Flag, 'igmp_snooping', _('Enable bridge IGMP snooping'),
 			_('The bridge learns which port joined a group and stops flooding multicast to the remaining ports.'));
@@ -386,19 +411,15 @@ return view.extend({
 		o.rmempty = false;
 		o.depends('enabled', '1');
 
-		if (igmpStatus) {
-			o = s.option(form.DummyValue, '_xpon_igmp_status', _('PON IGMP module status'),
-				_('Live state from airoha-ponctl igmp show.'));
-			o.rawhtml = true;
-			o.cfgvalue = function() { return '<pre>' + igmpStatus + '</pre>'; };
-		}
+		o = s.option(form.DummyValue, '_xpon_igmp_status', _('PON IGMP module status'),
+			_('Live state from airoha-ponctl igmp show.'));
+		o.rawhtml = true;
+		o.cfgvalue = function() { return cliState(igmpStatus); };
 
-		if (igmpFwd) {
-			o = s.option(form.DummyValue, '_xpon_igmp_fwd', _('PON multicast forwarding table'),
-				_('Live state from airoha-ponctl igmp fwd.'));
-			o.rawhtml = true;
-			o.cfgvalue = function() { return '<pre>' + igmpFwd + '</pre>'; };
-		}
+		o = s.option(form.DummyValue, '_xpon_igmp_fwd', _('PON multicast forwarding table'),
+			_('Live state from airoha-ponctl igmp fwd.'));
+		o.rawhtml = true;
+		o.cfgvalue = function() { return cliState(igmpFwd); };
 
 		/* IPv6 side, same card */
 		o = s.option(form.Flag, 'mld_snooping', _('Enable MLD snooping'),

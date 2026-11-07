@@ -9,7 +9,7 @@
 'require view';
 
 var STYLESHEET = 'view/onu/onu.css';
-var STYLESHEET_REV = '20261107a';
+var STYLESHEET_REV = '20261107b';
 
 /*
  * A backup leaves the device the way the diagnostic package does: the helper

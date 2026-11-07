@@ -8,7 +8,7 @@
 'require view';
 
 var STYLESHEET = 'view/onu/onu.css';
-var STYLESHEET_REV = '20261107a';
+var STYLESHEET_REV = '20261107b';
 
 /*
  * The names internet-apply derives from this page. Keeping them here mirrors
@@ -390,6 +390,13 @@ return view.extend({
 				return origVlanParse.call(this, section_id);
 			};
 		})();
+
+		/* depends() hides the VLAN row in UNTAG. Say why, so the field does
+		 * not look like it went missing. */
+		o = s.option(form.DummyValue, '_untag_vlan_note', _('Internet VLAN'),
+			_('In UNTAG mode the service carries no VLAN tag, so this field is not needed and is hidden.'));
+		o.cfgvalue = function() { return _('Not used'); };
+		o.depends({ enabled: '1', transparent_mode: 'untag' });
 
 		/*
 		 * Internet mode (Bridged / DHCP / PPPoE) lives below the VLAN field:

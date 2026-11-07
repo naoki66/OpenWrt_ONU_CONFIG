@@ -8,7 +8,7 @@
 'require view';
 
 var STYLESHEET = 'view/onu/onu.css';
-var STYLESHEET_REV = '20261107a';
+var STYLESHEET_REV = '20261107b';
 
 /*
  * The PON views follow luci-theme-argon: cards, tables, buttons and the type
@@ -673,8 +673,9 @@ function serialToHex(value) {
 }
 
 /*
- * 身份字段（PON SN、Registration-ID）在线上是定长二进制，status 里以 hex
- * 形式传递。这里把有效字节解码成文本，供需要展示本地填写值的行使用。
+ * Identity fields (PON SN, Registration-ID) travel as fixed-width binary
+ * and reach status as hex. Decode the valid bytes into text for the rows
+ * that show a locally configured value.
  */
 function hexToText(value) {
 	var text = String(value || '').trim();
@@ -686,7 +687,7 @@ function hexToText(value) {
 	for (var i = 0; i < text.length; i += 2)
 		bytes.push(parseInt(text.substring(i, i + 2), 16));
 
-	/* 定长字段在有效内容之后以 0 填充。 */
+	/* Fixed-width fields are zero padded after their content. */
 	while (bytes.length && bytes[bytes.length - 1] === 0)
 		bytes.pop();
 
@@ -873,6 +874,32 @@ function metricGrid(tiles) {
 }
 
 /* One label/value pair of a detail list. */
+/*
+ * A communication fault is not a reading. It gets its own banner above the
+ * grid, so the tiles keep answering "what is the value" and never have to
+ * double as an error message.
+ */
+function errorBanner(text) {
+	return E('div', { 'class': 'pon-error-banner' }, [
+		E('strong', {}, _('Read failed')),
+		': ',
+		text
+	]);
+}
+
+/*
+ * While the optical module does not answer, the three readings show a neutral
+ * placeholder instead of a red "reading": the red belongs to the banner, not
+ * to a number that does not exist.
+ */
+function readingTile(label, frontend, field, unit, severity) {
+	if (frontend.error)
+		return metricTile(label, '—');
+
+	return metricTile(label, frontendReading(frontend, field, unit),
+		severity, measurementHint(frontend, severity));
+}
+
 function listRow(label, value, severity) {
 	return [
 		E('dt', {}, label),
@@ -924,7 +951,7 @@ function detailFold(title, groups, instance) {
 	}, 0);
 
 	return E('details', { 'class': 'pon-fold', 'data-pon-details': instance }, [
-		E('summary', {}, [
+		E('summary', { 'data-pon-focus': instance }, [
 			title,
 			E('span', { 'class': 'pon-count' }, String(count))
 		]),
@@ -1011,7 +1038,7 @@ function renderLine(item) {
 	if (item.error)
 		return { mode: mode.shown, nodes: [ E('div', { 'class': 'cbi-section' }, [
 			E('h3', {}, title),
-			metricGrid([ metricTile(_('Error'), item.error, 'error') ])
+			errorBanner(item.error)
 		]) ] };
 
 	rxSeverity = opticalSeverity(frontend, line, 'rx_power_dbm', 'rx');
@@ -1028,15 +1055,12 @@ function renderLine(item) {
 			lifecycleSeverity(line.lifecycle)),
 		metricTile(_('Optical signal detected'), displayBoolean(line.optical_signal),
 			booleanSeverity(line.optical_signal)),
-		metricTile(_('Receive optical power'),
-			frontendReading(frontend, 'rx_power_dbm', 'dBm'),
-			rxSeverity, measurementHint(frontend, rxSeverity)),
-		metricTile(_('Transmit optical power'),
-			frontendReading(frontend, 'tx_power_dbm', 'dBm'),
-			txSeverity, measurementHint(frontend, txSeverity)),
-		metricTile(_('Optical frontend temperature'),
-			frontendReading(frontend, 'temperature_celsius', '°C'),
-			tempSeverity, measurementHint(frontend, tempSeverity))
+		readingTile(_('Receive optical power'), frontend,
+			'rx_power_dbm', 'dBm', rxSeverity),
+		readingTile(_('Transmit optical power'), frontend,
+			'tx_power_dbm', 'dBm', txSeverity),
+		readingTile(_('Optical frontend temperature'), frontend,
+			'temperature_celsius', '°C', tempSeverity)
 	];
 
 	rows = modeRows(mode).concat(serialRow(item));
@@ -1156,6 +1180,8 @@ function renderLine(item) {
 	return { mode: mode.shown, nodes: [
 		E('div', { 'class': 'cbi-section' }, [
 			cardHeader(title, tags),
+			frontend.error ? errorBanner(
+				_('The optical module did not answer. Power and temperature readings are unavailable.')) : '',
 			metricGrid(tiles),
 			/*
 			 * Line details and the counters are one fold, details first: both
@@ -1176,7 +1202,7 @@ function renderOmci(item, registration) {
 	if (item.error)
 		return E('div', { 'class': 'cbi-section' }, [
 			E('h3', {}, title),
-			metricGrid([ metricTile(_('Error'), item.error, 'error') ])
+			errorBanner(item.error)
 		]);
 
 	/*
@@ -1242,7 +1268,7 @@ function renderOam(item) {
 	if (item.error)
 		return E('div', { 'class': 'cbi-section' }, [
 			E('h3', {}, title),
-			metricGrid([ metricTile(_('Error'), item.error, 'error') ])
+			errorBanner(item.error)
 		]);
 
 	tags = [
@@ -1323,20 +1349,38 @@ return view.extend({
 
 	render: function(data) {
 		var container = E('div', { 'id': 'pon-status' }, renderStatus(data));
+		/* Kept outside the rebuilt container: the screen reader hears a fault
+		 * only when the fault changes, not once every three seconds. */
+		var live = E('div', {
+			'class': 'visually-hidden', 'role': 'status', 'aria-live': 'polite'
+		}, '');
+		var lastFault = '';
 		var root = E('div', { 'class': 'cbi-map' }, [
-			E('h2', {}, _('ONU PON status')),
+			E('h2', {}, _('ONU Status')),
 			E('div', { 'class': 'cbi-map-descr' },
 				_('Live PON line status, optical readings and registration details reported by the ONU.')),
+			live,
 			container
 		]);
 
 		ensureStylesheet();
 
 		poll.add(function() {
+			/* This LuCI keeps polling a hidden tab; skip the round entirely. */
+			if (document.hidden)
+				return Promise.resolve();
+
 			return loadStatus().then(function(status) {
 				var opened = Object.create(null);
+				var active = document.activeElement;
+				var focusKey = (active && container.contains(active))
+					? active.getAttribute('data-pon-focus') : null;
+				var scrollX = window.scrollX;
+				var scrollY = window.scrollY;
+				var fault = [];
 
-				/* Polling rebuilds the tables, so keep expanded counters open. */
+				/* Polling rebuilds the cards, so keep expanded groups open,
+				 * the focus on its summary and the page where it was. */
 				container.querySelectorAll('details[data-pon-details]').forEach(function(node) {
 					if (node.open)
 						opened[node.getAttribute('data-pon-details')] = true;
@@ -1345,6 +1389,32 @@ return view.extend({
 				container.querySelectorAll('details[data-pon-details]').forEach(function(node) {
 					node.open = opened[node.getAttribute('data-pon-details')] === true;
 				});
+
+				if (focusKey) {
+					var target = container.querySelector('summary[data-pon-focus="' + focusKey + '"]');
+					if (target) {
+						try { target.focus({ preventScroll: true }); }
+						catch (e) { target.focus(); }
+					}
+				}
+				window.scrollTo(scrollX, scrollY);
+
+				status.lines.forEach(function(item) {
+					if (item.error)
+						fault.push(String(item.error));
+					else if (item.frontend && item.frontend.error)
+						fault.push(_('The optical module did not answer. Power and temperature readings are unavailable.'));
+				});
+				status.omci.concat(status.oam).forEach(function(item) {
+					if (item.error)
+						fault.push(String(item.error));
+				});
+
+				var summary = fault.join(' / ');
+				if (summary !== lastFault) {
+					live.textContent = summary;
+					lastFault = summary;
+				}
 			});
 		}, 3);
 		return root;

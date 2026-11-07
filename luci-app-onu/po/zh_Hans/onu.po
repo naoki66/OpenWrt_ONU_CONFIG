@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: luci-app-onu\n"
-"PO-Revision-Date: 2026-11-07 05:10+0800\n"
+"PO-Revision-Date: 2026-11-07 09:43+0800\n"
 "Last-Translator: Ziyou Xu <xuziyougm@gmail.com>\n"
 "Language: zh_Hans\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -1892,9 +1892,6 @@ msgstr "该端口已被语音页面占用，请先在语音页面释放。"
 msgid "This port is dedicated to the voice bridge; free it on the voice page first."
 msgstr "该端口已专用于语音网桥，请先在语音页面释放。"
 
-msgid "ONU PON status"
-msgstr "ONU PON 状态"
-
 msgid "LAN0 MAC address"
 msgstr "LAN0 MAC 地址"
 
@@ -1960,24 +1957,6 @@ msgstr "PON 组播转发表"
 
 msgid "Live state from airoha-ponctl igmp fwd."
 msgstr "来自 airoha-ponctl igmp fwd 的实时状态。"
-
-msgid "State"
-msgstr "状态"
-
-msgid "MAC address"
-msgstr "MAC 地址"
-
-msgid "Upload"
-msgstr "上传"
-
-msgid "Download"
-msgstr "下载"
-
-msgid "of %s"
-msgstr "共 %s"
-
-msgid "Manual"
-msgstr "手动配置"
 
 msgid "Scan stopped: %s"
 msgstr "探测已停止：%s"
@@ -2098,3 +2077,43 @@ msgstr "起始 VLAN"
 
 msgid "Last VLAN"
 msgstr "结束 VLAN"
+
+msgid "The optical module did not answer. Power and temperature readings are unavailable."
+msgstr "光模块未响应，光功率与温度读数暂不可用。"
+
+msgid "A scan probes one VLAN at a time and can briefly disrupt the line. Start the scan now?"
+msgstr "扫描会逐个 VLAN 发送探针，可能短暂影响线路。现在开始扫描吗？"
+
+msgid "In UNTAG mode the service carries no VLAN tag, so this field is not needed and is hidden."
+msgstr "UNTAG 模式下业务不带 VLAN 标签，因此不需要此字段，已隐藏。"
+
+msgid "Not used"
+msgstr "不使用"
+
+msgid "Unable to read the live state."
+msgstr "无法读取实时状态。"
+
+msgid "No live state is reported."
+msgstr "暂无实时状态上报。"
+
+# Protocol names stay identical in Chinese; _() keeps them switchable.
+msgid "UDP"
+msgstr "UDP"
+
+msgid "TCP"
+msgstr "TCP"
+
+msgid "TLS"
+msgstr "TLS"
+
+msgid "G.711 A-law"
+msgstr "G.711 A-law"
+
+msgid "G.711 u-law"
+msgstr "G.711 u-law"
+
+msgid "G.722"
+msgstr "G.722"
+
+msgid "G.729"
+msgstr "G.729"

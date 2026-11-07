@@ -339,22 +339,6 @@
 }
 
 /*
- * Internet page: a conditionally disabled form row. When Transparent mode is
- * UNTAG, the Internet VLAN field is dimmed and its input made non-interactive
- * (the input itself is disabled in JS; this only fades the row so the disabled
- * state reads at a glance). Scoped to the onu-internet card to avoid touching
- * any theme-level disabled styling elsewhere.
- */
-#cbi-onu-internet .cbi-value.cbi-value-disabled {
-	opacity: 0.45;
-}
-
-#cbi-onu-internet .cbi-value.cbi-value-disabled input,
-#cbi-onu-internet .cbi-value.cbi-value-disabled select {
-	cursor: not-allowed;
-}
-
-/*
  * VLAN detection panel (diagnostics page).
  *
  * A control panel, not a form: the rows are a grid with one fixed label column,
@@ -916,4 +900,70 @@
 @keyframes pon-scan-sheen-rtl {
 	from { transform: translateX(100%); }
 	to   { transform: translateX(-100%); }
+}
+
+/* CLI output is untrusted text: it is escaped in JS before reaching rawhtml.
+ * These are the three states of a live-state row - helper failed, nothing
+ * reported, or the escaped output itself - all using theme tokens. */
+.pon-cli-output {
+	margin: 0;
+	padding: var(--control-gap, 0.5rem) var(--field-gap, 1rem);
+	border-radius: var(--radius-control, 0.375rem);
+	background: var(--surface-inset, #f4f5f7);
+	color: var(--text-strong, #32325d);
+	font-size: 0.8125rem;
+	line-height: 1.5;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+/*
+ * Argon gives every p inside a section a section-inset padding. A live-state
+ * line sits in a form row that already owns its alignment, so beat that
+ * selector's specificity: otherwise the one-line note becomes a 51px block.
+ */
+.cbi-section p.pon-cli-state,
+.pon-cli-state {
+	margin: 0;
+	padding: 0;
+	color: var(--muted-text, #626f80);
+	font-size: 0.875rem;
+}
+
+/*
+ * A read fault belongs inside the card, above the grid. Argon's
+ * .alert-message is a fixed, centred 20rem overlay (only its direct child of
+ * #maincontent is reset to static), so reusing it here would pile every
+ * failing line into one floating toast in the middle of the viewport.
+ * Build a row instead, using the theme's own feedback colours; the accent
+ * line is the same state language as the metric tiles.
+ */
+.pon-error-banner {
+	margin-inline: var(--section-inset, 1.25rem);
+	margin-block-end: var(--field-gap, 1rem);
+	padding: var(--control-gap, 0.5rem) var(--field-gap, 1rem);
+	border-inline-start: 3px solid var(--danger, #f5365c);
+	border-radius: var(--radius-control, 0.375rem);
+	background: var(--error-bg, #fb6340);
+	color: var(--feedback-text, var(--text-strong, #32325d));
+	font-size: 0.875rem;
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+}
+
+/*
+ * Argon 3.1+ ships .visually-hidden. Keep a local fallback so the status
+ * page's polite fault announcer never turns into visible text on a theme
+ * that does not define the class.
+ */
+.visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	white-space: nowrap;
+	border: 0;
 }

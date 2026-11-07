@@ -895,7 +895,25 @@ pre.code .v { color: var(--success); }
     <section class="ds-section" id="sec-roadmap">
       <p class="ds-eyebrow">08 / Handoff</p>
       <h2>落地清单</h2>
-      <p class="ds-lede">按「先修主题适配与可读性，再修体验一致性，最后做命名收敛」排序。每项都有明确的验收点；P0 未完成时不要上 3.1 真机。</p>
+      <p class="ds-lede">按「先修主题适配与可读性，再修体验一致性，最后做命名收敛」排序。每项都有明确的验收点。下表保留原始优先级，作为回归检查清单。</p>
+      <div class="card" style="margin-top:20px">
+        <h4>实施状态 · 2026-11-07</h4>
+        <ul>
+          <li><span class="ds-tag" style="background:var(--success,#2dce89);color:#fff">已落地</span>
+            <strong>P0 全部 6 项</strong>：消费 Argon 3.1+ 主题 token、全量逻辑属性、<code>30rem / 48rem</code>
+            断点与固定 3/2/1 列网格、圆角/阴影/progress token、统一带版本号的样式加载器、
+            <code>:focus-visible</code> 与扫描卡 ARIA。亮暗 24 组计算色、三档宽度、RTL 均已验收。</li>
+          <li><span class="ds-tag" style="background:var(--success,#2dce89);color:#fff">已落地</span>
+            <strong>P1 全部 5 项</strong>：轮询保留展开态 / 焦点 / 滚动且隐藏标签页不轮询、
+            读取失败独立为错误条、扫描二次确认、UNTAG 隐藏字段写明原因、IPTV 输出转义并补三态。
+            错误条用卡片内的行内块而非 Argon 的 <code>.alert-message</code>：后者是
+            <code>position:fixed</code> 的 20rem 居中浮层，多条线路故障会叠在视口中央。</li>
+          <li><span class="ds-tag p2">部分</span>
+            <strong>P2</strong>：i18n 审计已干净（821 条文案、0 缺词条、0 空译文、0 未引用词条），
+            菜单标题与页面主标题已统一；<code>onu-*</code> 命名收敛与三处共用逻辑抽取仍是提案，未动代码。</li>
+        </ul>
+        <p class="ds-caption">P0 与 P1 已部署到 Argon 3.1+ 真机；下方表格不再代表待办，仅用于回归时逐项验收。</p>
+      </div>
       <div class="card" style="margin-top:20px; overflow-x:auto">
         <table class="ds-table">
           <thead><tr><th>优先级</th><th>文件 / 位置</th><th>改动</th><th>验收</th></tr></thead>
