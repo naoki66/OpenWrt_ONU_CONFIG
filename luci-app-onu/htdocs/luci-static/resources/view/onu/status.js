@@ -8,7 +8,7 @@
 'require view';
 
 var STYLESHEET = 'view/onu/onu.css';
-var STYLESHEET_REV = '20261107b';
+var STYLESHEET_REV = '20261107c';
 
 /*
  * The PON views follow luci-theme-argon: cards, tables, buttons and the type
@@ -19,7 +19,7 @@ var STYLESHEET_REV = '20261107b';
 function ensureStylesheet() {
 	var href;
 
-	if (document.querySelector('link[data-pon-stylesheet]'))
+	if (document.querySelector('link[data-onu-stylesheet]'))
 		return;
 
 	href = (typeof L.resource == 'function') ? L.resource(STYLESHEET) : null;
@@ -31,7 +31,7 @@ function ensureStylesheet() {
 	document.head.appendChild(E('link', {
 		'rel': 'stylesheet',
 		'href': href + '?v=' + STYLESHEET_REV,
-		'data-pon-stylesheet': ''
+		'data-onu-stylesheet': ''
 	}));
 }
 
@@ -103,10 +103,10 @@ function frontendReading(frontend, field, unit) {
 
 	/* One LTR atom: in RTL the bidi algorithm would otherwise move the minus
 	   sign and the unit around the number once the reading sits inside a
-	   .pon-state flex row. */
-	return E('span', { 'class': 'pon-reading' }, [
-		E('span', { 'class': 'pon-num' }, Number(frontend[field]).toFixed(2)),
-		E('span', { 'class': 'pon-unit' }, unit)
+	   .onu-state flex row. */
+	return E('span', { 'class': 'onu-reading' }, [
+		E('span', { 'class': 'onu-num' }, Number(frontend[field]).toFixed(2)),
+		E('span', { 'class': 'onu-unit' }, unit)
 	]);
 }
 
@@ -818,10 +818,10 @@ function loadStatus() {
 
 function stateLabel(severity, text) {
 	if (!severity)
-		return E('span', { 'class': 'pon-state' }, text);
+		return E('span', { 'class': 'onu-state' }, text);
 
-	return E('span', { 'class': 'pon-state' }, [
-		E('span', { 'class': 'pon-dot', 'data-state': severity, 'aria-hidden': 'true' }),
+	return E('span', { 'class': 'onu-state' }, [
+		E('span', { 'class': 'onu-dot', 'data-state': severity, 'aria-hidden': 'true' }),
 		text
 	]);
 }
@@ -841,7 +841,7 @@ function notedValue(text, note) {
 
 	return E('span', {}, [
 		text,
-		E('span', { 'class': 'pon-note' }, note)
+		E('span', { 'class': 'onu-note' }, note)
 	]);
 }
 
@@ -854,7 +854,7 @@ function tileValue(value) {
 }
 
 function metricTile(label, value, severity, hint) {
-	var attrs = { 'class': 'pon-tile' };
+	var attrs = { 'class': 'onu-tile' };
 
 	/* The tile carries the state so its edge can be tinted without a second
 	   class; the dot stays decorative and the title spells the state out. */
@@ -870,7 +870,7 @@ function metricTile(label, value, severity, hint) {
 }
 
 function metricGrid(tiles) {
-	return E('div', { 'class': 'pon-grid' }, tiles);
+	return E('div', { 'class': 'onu-grid' }, tiles);
 }
 
 /* One label/value pair of a detail list. */
@@ -880,7 +880,7 @@ function metricGrid(tiles) {
  * double as an error message.
  */
 function errorBanner(text) {
-	return E('div', { 'class': 'pon-error-banner' }, [
+	return E('div', { 'class': 'onu-error-banner' }, [
 		E('strong', {}, _('Read failed')),
 		': ',
 		text
@@ -923,12 +923,12 @@ function listNodes(rows) {
  * values, give long strings room to wrap and let figures share a column start.
  */
 function detailList(rows, flags) {
-	var classes = [ 'pon-list' ];
+	var classes = [ 'onu-list' ];
 
 	if (flags && flags.split)
-		classes.push('pon-list--split');
+		classes.push('onu-list--split');
 	if (flags && flags.numeric)
-		classes.push('pon-list--numeric');
+		classes.push('onu-list--numeric');
 
 	return E('dl', { 'class': classes.join(' ') }, listNodes(rows));
 }
@@ -940,7 +940,7 @@ function detailGroup(group) {
 		return list;
 
 	return E('div', {}, [
-		E('h4', { 'class': 'pon-subhead' }, group.title),
+		E('h4', { 'class': 'onu-subhead' }, group.title),
 		list
 	]);
 }
@@ -950,12 +950,12 @@ function detailFold(title, groups, instance) {
 		return total + group.rows.length;
 	}, 0);
 
-	return E('details', { 'class': 'pon-fold', 'data-pon-details': instance }, [
-		E('summary', { 'data-pon-focus': instance }, [
+	return E('details', { 'class': 'onu-fold', 'data-onu-details': instance }, [
+		E('summary', { 'data-onu-focus': instance }, [
 			title,
-			E('span', { 'class': 'pon-count' }, String(count))
+			E('span', { 'class': 'onu-count' }, String(count))
 		]),
-		E('div', { 'class': 'pon-fold-body' }, groups.map(detailGroup))
+		E('div', { 'class': 'onu-fold-body' }, groups.map(detailGroup))
 	]);
 }
 
@@ -963,7 +963,7 @@ function cardHeader(title, tags) {
 	return E('h3', {}, [
 		title,
 		/* Argon floats .pull-right, so the tags stay on the header row. */
-		E('span', { 'class': 'pull-right pon-tags' }, tags)
+		E('span', { 'class': 'pull-right onu-tags' }, tags)
 	]);
 }
 
@@ -1000,7 +1000,7 @@ function moduleSupplyRow(frontend) {
 	/* One LTR atom for the whole pair: under RTL the bidi algorithm otherwise
 	   turns "3.30 V / 12.40 mA" into "V / 12.40 mA 3.30". */
 	return listRow(label, readings.length
-		? [ E('span', { 'class': 'pon-reading' }, readings.join(' / ')) ]
+		? [ E('span', { 'class': 'onu-reading' }, readings.join(' / ')) ]
 		: _('Not supported'));
 }
 
@@ -1374,24 +1374,24 @@ return view.extend({
 				var opened = Object.create(null);
 				var active = document.activeElement;
 				var focusKey = (active && container.contains(active))
-					? active.getAttribute('data-pon-focus') : null;
+					? active.getAttribute('data-onu-focus') : null;
 				var scrollX = window.scrollX;
 				var scrollY = window.scrollY;
 				var fault = [];
 
 				/* Polling rebuilds the cards, so keep expanded groups open,
 				 * the focus on its summary and the page where it was. */
-				container.querySelectorAll('details[data-pon-details]').forEach(function(node) {
+				container.querySelectorAll('details[data-onu-details]').forEach(function(node) {
 					if (node.open)
-						opened[node.getAttribute('data-pon-details')] = true;
+						opened[node.getAttribute('data-onu-details')] = true;
 				});
 				dom.content(container, renderStatus(status));
-				container.querySelectorAll('details[data-pon-details]').forEach(function(node) {
-					node.open = opened[node.getAttribute('data-pon-details')] === true;
+				container.querySelectorAll('details[data-onu-details]').forEach(function(node) {
+					node.open = opened[node.getAttribute('data-onu-details')] === true;
 				});
 
 				if (focusKey) {
-					var target = container.querySelector('summary[data-pon-focus="' + focusKey + '"]');
+					var target = container.querySelector('summary[data-onu-focus="' + focusKey + '"]');
 					if (target) {
 						try { target.focus({ preventScroll: true }); }
 						catch (e) { target.focus(); }

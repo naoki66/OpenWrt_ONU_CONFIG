@@ -9,7 +9,7 @@
 'require view';
 
 var STYLESHEET = 'view/onu/onu.css';
-var STYLESHEET_REV = '20261107b';
+var STYLESHEET_REV = '20261107c';
 
 /*
  * A backup leaves the device the way the diagnostic package does: the helper
@@ -56,7 +56,7 @@ var boardLabels = {
 function ensureStylesheet() {
 	var href;
 
-	if (document.querySelector('link[data-pon-stylesheet]'))
+	if (document.querySelector('link[data-onu-stylesheet]'))
 		return;
 
 	href = (typeof L.resource == 'function') ? L.resource(STYLESHEET) : null;
@@ -68,7 +68,7 @@ function ensureStylesheet() {
 	document.head.appendChild(E('link', {
 		'rel': 'stylesheet',
 		'href': href + '?v=' + STYLESHEET_REV,
-		'data-pon-stylesheet': ''
+		'data-onu-stylesheet': ''
 	}));
 }
 

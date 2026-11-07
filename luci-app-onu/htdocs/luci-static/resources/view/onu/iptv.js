@@ -8,7 +8,7 @@
 'require view';
 
 var STYLESHEET = 'view/onu/onu.css';
-var STYLESHEET_REV = '20261107b';
+var STYLESHEET_REV = '20261107c';
 
 /* CLI output is untrusted text. Escape it before it reaches rawhtml, and give
  * the three states (helper failed / nothing reported / reading) their own
@@ -21,10 +21,10 @@ function escapeCli(text) {
 
 function cliState(value) {
 	if (value == null)
-		return '<p class="pon-cli-state">' + escapeCli(_('Unable to read the live state.')) + '</p>';
+		return '<p class="onu-cli-state">' + escapeCli(_('Unable to read the live state.')) + '</p>';
 	if (!String(value).trim())
-		return '<p class="pon-cli-state">' + escapeCli(_('No live state is reported.')) + '</p>';
-	return '<pre class="pon-cli-output">' + escapeCli(value) + '</pre>';
+		return '<p class="onu-cli-state">' + escapeCli(_('No live state is reported.')) + '</p>';
+	return '<pre class="onu-cli-output">' + escapeCli(value) + '</pre>';
 }
 
 /*
@@ -34,7 +34,7 @@ function cliState(value) {
 function ensureStylesheet() {
 	var href;
 
-	if (document.querySelector('link[data-pon-stylesheet]'))
+	if (document.querySelector('link[data-onu-stylesheet]'))
 		return;
 
 	href = (typeof L.resource == 'function') ? L.resource(STYLESHEET) : null;
@@ -46,7 +46,7 @@ function ensureStylesheet() {
 	document.head.appendChild(E('link', {
 		'rel': 'stylesheet',
 		'href': href + '?v=' + STYLESHEET_REV,
-		'data-pon-stylesheet': ''
+		'data-onu-stylesheet': ''
 	}));
 }
 

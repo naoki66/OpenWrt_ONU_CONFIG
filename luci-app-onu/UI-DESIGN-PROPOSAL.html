@@ -908,11 +908,22 @@ pre.code .v { color: var(--success); }
             读取失败独立为错误条、扫描二次确认、UNTAG 隐藏字段写明原因、IPTV 输出转义并补三态。
             错误条用卡片内的行内块而非 Argon 的 <code>.alert-message</code>：后者是
             <code>position:fixed</code> 的 20rem 居中浮层，多条线路故障会叠在视口中央。</li>
-          <li><span class="ds-tag p2">部分</span>
-            <strong>P2</strong>：i18n 审计已干净（821 条文案、0 缺词条、0 空译文、0 未引用词条），
-            菜单标题与页面主标题已统一；<code>onu-*</code> 命名收敛与三处共用逻辑抽取仍是提案，未动代码。</li>
+          <li><span class="ds-tag" style="background:var(--success,#2dce89);color:#fff">已落地</span>
+            <strong>P2 i18n</strong>：审计干净（821 条文案、0 缺词条、0 空译文、0 未引用词条），菜单标题与页面主标题已统一。</li>
+          <li><span class="ds-tag" style="background:var(--success,#2dce89);color:#fff">已落地</span>
+            <strong>P2 命名收敛（① + ③）</strong>：组件前缀统一为 <code>onu-*</code>——59 个 CSS 类名、
+            <code>data-onu-*</code> 属性、<code>--onu-tile-accent</code> 与两个 <code>onu-scan-sheen*</code> 动画名，
+            共 437 处精确替换；本稿第 02 节的示例 CSS 与实现现在同名。命名空间约定写入
+            <code>onu.css</code> 顶部与 <code>DESIGN.md</code> 第 0 节：<code>pon</code> 保留给底层 PON 共用配置与
+            <code>pon0</code>，元素 ID 作为稳定 DOM 契约有意冻结，不与样式命名空间混谈。</li>
+          <li><span class="ds-tag" style="background:var(--success,#2dce89);color:#fff">已落地</span>
+            <strong>② 一致性守护</strong>：新增 <code>tools/check-duplicates.py</code>，机器校验六份
+            <code>ensureStylesheet()</code>、两份 <code>toggleModeSections()</code>、六处
+            <code>STYLESHEET_REV</code> 与组件前缀，漂移即非零退出。经风险收益评估，
+            <strong>不引入自定义运行时模块</strong>（会把故障域从 1 页扩到 6 页）、
+            <strong>不抽取端口互斥逻辑</strong>（三份业务语义不同，属伪重复）。</li>
         </ul>
-        <p class="ds-caption">P0 与 P1 已部署到 Argon 3.1+ 真机；下方表格不再代表待办，仅用于回归时逐项验收。</p>
+        <p class="ds-caption">P0、P1、P2 均已部署到 Argon 3.1+ 真机；下方表格不再代表待办，仅用于回归时逐项验收。</p>
       </div>
       <div class="card" style="margin-top:20px; overflow-x:auto">
         <table class="ds-table">
@@ -920,7 +931,7 @@ pre.code .v { color: var(--success); }
           <tbody>
             <tr><td><span class="ds-tag p0">P0</span></td><td><code>onu.css:45–100</code></td><td>删除 <code>--pon-*</code> 六色的三套定义；引用点改 <code>--surface-color / --surface-inset / --text-strong / --text-color / --muted-text / --border-color / --border-muted</code>，字面量仅作旧主题兜底</td><td>亮暗 5 组合计算色一致；不再有插件侧判模式代码</td></tr>
             <tr><td><span class="ds-tag p0">P0</span></td><td><code>onu.css</code> 全文 ≈20 处</td><td>物理属性改逻辑属性；<code>pull-right</code> 改逻辑定位；<code>text-align:right</code> → <code>end</code>；<code>margin-left:auto</code> → <code>margin-inline-start:auto</code>；读数整体包成 LTR 原子盒（<code>.onu-reading</code>），ID / 计数加 <code>direction:ltr; unicode-bidi:isolate</code></td><td>RTL 下三档宽度文字起点对齐，<code>−18.42 dBm</code> 不被拆成 <code>dB−18.42 m</code></td></tr>
-            <tr><td><span class="ds-tag p0">P0</span></td><td><code>onu.css:109/210/741/811/830</code></td><td>断点统一为 <code>30rem / 48rem</code>；删除 600px、640px、32rem；<code>.pon-grid</code> 改固定 3 / 2 / 1 列，消除 5+1 孤行；窄屏不再 <code>display:none</code> 隐藏数据列</td><td>320px 无信息丢失、无横向溢出、瓦片不成孤行</td></tr>
+            <tr><td><span class="ds-tag p0">P0</span></td><td><code>onu.css:109/210/741/811/830</code></td><td>断点统一为 <code>30rem / 48rem</code>；删除 600px、640px、32rem；<code>.onu-grid</code> 改固定 3 / 2 / 1 列，消除 5+1 孤行；窄屏不再 <code>display:none</code> 隐藏数据列</td><td>320px 无信息丢失、无横向溢出、瓦片不成孤行</td></tr>
             <tr><td><span class="ds-tag p0">P0</span></td><td><code>onu.css:364–366</code></td><td>删 <code>padding-bottom:4rem</code>，改 <code>padding-block-end:var(--section-gap)</code>；<code>999px / .375rem</code> → <code>--radius-pill / --radius-control</code></td><td>改主题圆角后卡片跟随</td></tr>
             <tr><td><span class="ds-tag p0">P0</span></td><td>6 个视图的 <code>ensureStylesheet()</code></td><td>收敛为一份带版本号的加载器（现仅 diagnostics.js 有 <code>STYLESHEET_REV</code>）</td><td>主题升级后 CSS 不落旧缓存</td></tr>
             <tr><td><span class="ds-tag p0">P0</span></td><td><code>onu.css</code> / 扫描卡</td><td>补 <code>:focus-visible</code>、<code>role="progressbar"</code> + <code>aria-valuenow</code>、<code>aria-live</code>、表格 <code>aria-label / aria-rowcount</code>、范围输入 label</td><td>键盘全程可达，读屏能播报进度</td></tr>
@@ -929,9 +940,9 @@ pre.code .v { color: var(--success); }
             <tr><td><span class="ds-tag p1">P1</span></td><td><code>internet.js:358–365</code> / <code>onu.css:375–382</code></td><td>禁用时保留 VLAN 行并写明原因；删掉与之矛盾的死规则</td><td>UNTAG 模式下用户知道字段为何不可编辑</td></tr>
             <tr><td><span class="ds-tag p1">P1</span></td><td><code>iptv.js:366/391/398</code></td><td>实时输出转义后再入 DOM，补加载 / 空 / 错误三态，不再用 <code>&lt;pre&gt;</code> rawhtml 硬塞</td><td>命令输出含 HTML 字符也不破版</td></tr>
             <tr><td><span class="ds-tag p1">P1</span></td><td><code>status.js:892–896</code></td><td>错误态从指标瓦片中分离为独立的错误条，错误与数据不同构</td><td>出错时仍能看出是「通信失败」而非「某项读数」</td></tr>
-            <tr><td><span class="ds-tag p2">P2</span></td><td><code>onu.css</code> + 各视图</td><td><code>pon-*</code> / <code>pon-scan__*</code> 两套命名统一为 <code>onu-*</code>（需同步改 JS 类名）</td><td>全仓只剩一套组件前缀</td></tr>
+            <tr><td><span class="ds-tag p2">P2</span></td><td><code>onu.css</code> + 各视图 + <code>DESIGN.md</code></td><td>组件前缀统一为 <code>onu-*</code>：59 个类名 / <code>data-onu-*</code> / CSS 变量 / 动画名，按白名单词边界替换，元素 ID 与 UCI 值保持不动；命名空间约定文档化</td><td>组件只剩一套前缀；<code>tools/check-duplicates.py</code> 阻止回退</td></tr>
             <tr><td><span class="ds-tag p2">P2</span></td><td><code>menu.d/*.json</code> / po</td><td>菜单项与页面 h2 用同一 msgid；补 <code>UDP / TLS / G.711 / DHCP / PPPoE</code> 等漏掉的 <code>_()</code>；跑 <code>tools/po-audit.py</code></td><td>po 审计干净，中英术语一致</td></tr>
-            <tr><td><span class="ds-tag p2">P2</span></td><td><code>config.js:81</code> / <code>hardware.js:135</code> / 三份端口互斥</td><td>抽取共用逻辑，减少同一规则的多份维护</td><td>改一处，多页同时生效</td></tr>
+            <tr><td><span class="ds-tag p2">P2</span></td><td><code>config.js</code> / <code>hardware.js</code> / 三份端口互斥</td><td>经评估<strong>不做运行时抽取</strong>：六份加载器与两份切换逻辑字节相同，但抽成共享模块会把故障域从 1 页扩到 6 页；端口互斥三份业务语义不同，属伪重复。改为 <code>tools/check-duplicates.py</code> 构建期守护，零运行时依赖</td><td>提交前检查全绿；故意改坏一处即非零退出</td></tr>
           </tbody>
         </table>
       </div>

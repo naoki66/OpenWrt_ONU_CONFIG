@@ -7,7 +7,7 @@
 'require view';
 
 var STYLESHEET = 'view/onu/onu.css';
-var STYLESHEET_REV = '20261107b';
+var STYLESHEET_REV = '20261107c';
 
 /* Fully qualified name of the protocol list: <config>.<section>.<option>. */
 var PROTOCOL_OPTION = 'onu-voice.config.protocol';
@@ -26,7 +26,7 @@ var VOICE_DEVICE = 'ct-voice';
 function ensureStylesheet() {
 	var href;
 
-	if (document.querySelector('link[data-pon-stylesheet]'))
+	if (document.querySelector('link[data-onu-stylesheet]'))
 		return;
 
 	href = (typeof L.resource == 'function') ? L.resource(STYLESHEET) : null;
@@ -38,7 +38,7 @@ function ensureStylesheet() {
 	document.head.appendChild(E('link', {
 		'rel': 'stylesheet',
 		'href': href + '?v=' + STYLESHEET_REV,
-		'data-pon-stylesheet': ''
+		'data-onu-stylesheet': ''
 	}));
 }
 

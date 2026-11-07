@@ -1,5 +1,33 @@
 # luci-app-onu 界面设计说明
 
+## 0. 命名约定（2026-11-07 冻结）
+
+组件前缀统一为 `onu-*`，`pon-` 不再是组件前缀。这一层只覆盖**样式与 DOM 组件标识**：
+
+| 层级 | 前缀 | 例子 |
+| --- | --- | --- |
+| 组件命名空间 | `onu-*` | `.onu-tile`、`.onu-scan__hit-proto`、`--onu-tile-accent`、`@keyframes onu-scan-sheen`、`data-onu-details` |
+| 底层 PON 共用配置 / 上行设备 | `pon` | `uci 'pon'`、`pon0`、`/usr/libexec/pon-board-identity` |
+| 本包业务 UCI 配置 | `onu-*` | `onu-internet`、`onu-iptv`、`onu-voice` |
+| 稳定的 DOM 元素 ID | `pon-*` | `#pon-status`、`#pon-vlan-scan`、`pon-vlan-scan-from`、`pon-debug-download` |
+
+两点需要留意：
+
+- `onu-*` 同时是 CSS 组件前缀和 UCI 包名，靠上下文区分，不要因为「看起来撞名」就去改 UCI 配置。
+- **元素 ID 有意保留 `pon-` 前缀并冻结**：它们由 JS 按 id 查找，不属于样式命名空间；迁移只会扩大改动面，还会与 helper `/usr/libexec/onu-vlan-scan` 混淆。所以「组件前缀只剩一套」不等于「仓库里没有 `pon-` 字样」。
+
+命名法本身有两套且都要保留：独立组件用短名（`.onu-tile`），VLAN 扫描卡内部用 BEM（`.onu-scan__*`）。新代码不得引入第三种前缀或第三套命名法。
+
+另外，本文第 1 节末尾关于「Argon 没暴露 surface / chip / rule / text，插件需自建 `--pon-*` 六色」是 **P0 之前的历史结论**：Argon 3.1+ 已公开主题 token，插件侧私有调色板与判模式代码均已删除，现存代码只消费主题变量。该段保留仅作改造前对照。
+
+这些约束由 `tools/check-duplicates.py` 守护。提交前运行：
+
+```sh
+python3 tools/check-duplicates.py
+```
+
+它校验六份 `ensureStylesheet()`、两份 `toggleModeSections()` 是否字节一致、六个视图的 `STYLESHEET_REV` 是否统一，以及组件前缀没有回退到 `pon-*`。任一处漂移即以非零码退出。仓库目前没有 CI workflow，所以这一步暂时是提交前本地检查；将来接入 CI 时直接调用同一脚本即可。
+
 ## 1. 设计原则：跟随 Argon，不自建设计系统
 
 luci-theme-argon 已经提供了完整的调色板、字体栈、卡片与表单样式。PON 页面**不引入第二套设计系统**，
@@ -9,14 +37,14 @@ luci-app-onu 只补充主题没有提供的东西，全部集中在 `view/onu/on
 
 | 类名 | 用途 | 为什么主题不够用 |
 | --- | --- | --- |
-| `.pon-grid` | 自适应指标网格 | Argon 内嵌 Pure 的 `.pure-u-*` 是固定宽度，小屏不换行 |
-| `.pon-tile` | 常显指标瓦片 | 主题只有整块 `cbi-section`，没有小尺寸指标瓦片 |
-| `.pon-num` / `.pon-unit` | 读数与单位分级 | 数值与单位同号会淹没读数本身 |
-| `.pon-list` | 明细/计数用的键值行列表 | 主题没有无边框的键值列表；十几块瓦片会读成一张表格 |
-| `.pon-fold` / `.pon-fold-body` | 折叠分组（线路详情 + 计数与诊断） | 主题的 `details` 无间距 |
-| `.pon-count` | 折叠标题上的条目数 | 主题没有计数徽标 |
-| `.pon-dot` / `.pon-state` | 状态圆点 | 主题没有状态指示件 |
-| `.pon-subhead` | 分组标题 | 主题只给 `.cbi-section > h4:first-child` 加了间距 |
+| `.onu-grid` | 自适应指标网格 | Argon 内嵌 Pure 的 `.pure-u-*` 是固定宽度，小屏不换行 |
+| `.onu-tile` | 常显指标瓦片 | 主题只有整块 `cbi-section`，没有小尺寸指标瓦片 |
+| `.onu-num` / `.onu-unit` | 读数与单位分级 | 数值与单位同号会淹没读数本身 |
+| `.onu-list` | 明细/计数用的键值行列表 | 主题没有无边框的键值列表；十几块瓦片会读成一张表格 |
+| `.onu-fold` / `.onu-fold-body` | 折叠分组（线路详情 + 计数与诊断） | 主题的 `details` 无间距 |
+| `.onu-count` | 折叠标题上的条目数 | 主题没有计数徽标 |
+| `.onu-dot` / `.onu-state` | 状态圆点 | 主题没有状态指示件 |
+| `.onu-subhead` | 分组标题 | 主题只给 `.cbi-section > h4:first-child` 加了间距 |
 
 复用（零新增样式）：`.cbi-map`、`.cbi-section`、`.cbi-section-descr`、`.cbi-value`、
 `.cbi-value-title`、`.cbi-value-field`、`.cbi-input-text`、`.cbi-input-invalid`、
@@ -59,7 +87,7 @@ luci-app-onu 只补充主题没有提供的东西，全部集中在 `view/onu/on
 
 ### 暗色模式：跟主题的 `data-argon-mode`，不能只跟系统偏好
 
-`.pon-tile` / `.pon-list` / `.pon-chip` 需要 Argon 没暴露的四个颜色（surface / chip / rule / text），
+`.onu-tile` / `.onu-list` / `.pon-chip` 需要 Argon 没暴露的四个颜色（surface / chip / rule / text），
 在 `onu.css` 里以 `--pon-*` 声明，按模式各写一份。判色规则必须覆盖 Argon 的**三种**模式——
 `argon.@global[0].mode` 由主题头部模板写进 `<html data-argon-mode="...">`：
 
@@ -93,13 +121,13 @@ luci-app-onu 只补充主题没有提供的东西，全部集中在 `view/onu/on
 | --- | --- | --- |
 | 页面标题 | `h2` | 「PON 状态」「硬件身份」 |
 | 卡片标题 | `h3`，1.1rem，`--gray-dark` | 每个 PON 线路 / 身份分组 |
-| 分组标题 | `.pon-subhead`，0.875rem | 板级身份下的存储目标 |
-| 指标名 | `.pon-tile > dt`，0.75rem，`--text-secondary` | 接收光功率等 |
-| 指标值 | `.pon-tile > dd`，1.125rem / 600 | 同上 |
-| 读数 | `.pon-num`，1.375rem / 600 | 收/发光功率、温度的数字部分 |
-| 读数单位 | `.pon-unit`，0.8125rem / 500，`--text-secondary` | dBm / °C |
-| 明细名 | `.pon-list > dt`，0.8125rem，`--text-secondary` | 线路详情与计数的标签 |
-| 明细值 | `.pon-list > dd`，0.875rem / 600 | 线路详情与计数的值 |
+| 分组标题 | `.onu-subhead`，0.875rem | 板级身份下的存储目标 |
+| 指标名 | `.onu-tile > dt`，0.75rem，`--text-secondary` | 接收光功率等 |
+| 指标值 | `.onu-tile > dd`，1.125rem / 600 | 同上 |
+| 读数 | `.onu-num`，1.375rem / 600 | 收/发光功率、温度的数字部分 |
+| 读数单位 | `.onu-unit`，0.8125rem / 500，`--text-secondary` | dBm / °C |
+| 明细名 | `.onu-list > dt`，0.8125rem，`--text-secondary` | 线路详情与计数的标签 |
+| 明细值 | `.onu-list > dd`，0.875rem / 600 | 线路详情与计数的值 |
 | 说明文字 | `.cbi-section-descr`，small / 1.5 行高 | 卡片说明、字段描述 |
 | 标识值 | `<var>`（主题：斜体 `#0069d6`） | ONU-ID、LLID、序列号、各类 ID |
 
@@ -111,7 +139,7 @@ luci-app-onu 只补充主题没有提供的东西，全部集中在 `view/onu/on
 - 容器：`.cbi-map`（主题已为 flex 列 + 1rem 间距），卡片即 `.cbi-section`（白底、圆角、阴影）。
 - 指标网格：`grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr))`，**无需媒体查询即可自适应**；
   仅在 ≤30rem（约 480px）时显式降为单列，避免小屏挤压。
-- 键值列表：`.pon-list` 两列 `minmax(7.5rem, 32%) 1fr`；计数加 `.pon-list--split` 后
+- 键值列表：`.onu-list` 两列 `minmax(7.5rem, 32%) 1fr`；计数加 `.onu-list--split` 后
   ≥48rem（768px）变四列、每行两对，组内间距 1rem、组间 1.5rem，窄屏自动退回一对一行。
 - 表单行：`.cbi-value` + `.cbi-value-title`（右对齐固定宽）+ `.cbi-value-field`，沿用主题表单节奏。
 - 移动端优先：先保证 320px 单列可用，再向上增强为多列。
@@ -121,10 +149,10 @@ luci-app-onu 只补充主题没有提供的东西，全部集中在 `view/onu/on
 | 组件 | 实现 | 状态 |
 | --- | --- | --- |
 | 模式/协议徽章 | `.ifacebadge` | 静态文本（XGS-PON / OMCI / EPON OAM） |
-| 状态指示 | `.pon-state` + `.pon-dot[data-state]` | ok / pending / error / 灰 |
-| 常显指标瓦片 | `dl.pon-tile` + `dt` + `dd`（读数用 `.pon-num` + `.pon-unit`） | 值缺失显示「未知」 |
-| 折叠明细分组 | `details.pon-fold[data-pon-details]` + `.pon-subhead` + `dl.pon-list`（计数段加 `--split`） | 首段「线路详情」无小标题，其后按主题分组的计数段；≥48rem 时每行两对；数字 `tabular-nums` 对齐；轮询重建后保持展开态 |
-| 折叠条目数 | `summary` 上的 `.pon-count` | 纯数字，提示是否值得展开 |
+| 状态指示 | `.onu-state` + `.onu-dot[data-state]` | ok / pending / error / 灰 |
+| 常显指标瓦片 | `dl.onu-tile` + `dt` + `dd`（读数用 `.onu-num` + `.onu-unit`） | 值缺失显示「未知」 |
+| 折叠明细分组 | `details.onu-fold[data-onu-details]` + `.onu-subhead` + `dl.onu-list`（计数段加 `--split`） | 首段「线路详情」无小标题，其后按主题分组的计数段；≥48rem 时每行两对；数字 `tabular-nums` 对齐；轮询重建后保持展开态 |
+| 折叠条目数 | `summary` 上的 `.onu-count` | 纯数字，提示是否值得展开 |
 | 文本输入 | `input.cbi-input-text` | 校验失败加 `.cbi-input-invalid`（主题红色描边） |
 | 操作按钮 | `.cbi-button-action` / `.cbi-button-negative` | 只读权限时 `disabled` |
 
@@ -184,13 +212,13 @@ IPTV 页始终显示；如果配置或后端组件尚未就绪，页面内报告
 
 每张 PON 线路 = **一张卡片**，自上而下两层，密度递减：
 
-1. **常显指标网格** `.pon-grid`（瓦片）：线路状态、光信号、收/发光功率、光模块温度，
+1. **常显指标网格** `.onu-grid`（瓦片）：线路状态、光信号、收/发光功率、光模块温度，
    以及 **ONU 状态 / MPCP 状态**（两个分支各留一个注册状态瓦片，数量对称）。
-   收发光功率与温度用 `.pon-num` + `.pon-unit`，数字压过单位。
-2. **折叠「线路详情」** `details.pon-fold`，默认合上：首段是**无小标题**的键值行列表——
+   收发光功率与温度用 `.onu-num` + `.onu-unit`，数字压过单位。
+2. **折叠「线路详情」** `details.onu-fold`，默认合上：首段是**无小标题**的键值行列表——
    线路模式三项、模块电压/电流、PHY ready、GTC/XGTC 状态、ONU-ID 或 LLID0、数据通路、业务就绪、
    突发发射机就绪；其后接按主题分组的计数行——「链路事件」「帧计数」（ITU-T）或
-   「注册过程」（EPON）、「光模块」。计数段展开后是 `.pon-list--split`（宽屏每行两对）
+   「注册过程」（EPON）、「光模块」。计数段展开后是 `.onu-list--split`（宽屏每行两对）
    而非十几块瓦片。
 
 > **为什么线路详情与计数合成同一个折叠**：两者在同一个时刻被读——瓦片说"这条线有问题"，
@@ -1265,9 +1293,9 @@ canary_vlan() {        # 第一条 PPPoE 命中（VLAN 0 不算）
 
 现在的做法：
 
-- **行是 `.pon-scan__row` 网格**：固定 5.5rem 标签列 + 自适应内容列，说明文字
+- **行是 `.onu-scan__row` 网格**：固定 5.5rem 标签列 + 自适应内容列，说明文字
   `grid-column: 2` 缩进在内容列下。这样单选/复选/输入框永远在同一条竖线上。
-- **结果列表是 `.pon-scan__hit` 网格**，不是 `<table>`；可用的表格语义用
+- **结果列表是 `.onu-scan__hit` 网格**，不是 `<table>`；可用的表格语义用
   `role="table" / "row" / "cell"` 补回去，不为视觉去和主题打架。
 - **进度条是内缩胶囊 + 右侧百分比**：`border-radius: 999px`、高 12px（6px 太细，
   在 1080p 上像条发丝线，用户第一次就否了），左右内缩、旁边固定 3.25rem 显示 `45%`。
@@ -1307,19 +1335,19 @@ canary_vlan() {        # 第一条 PPPoE 命中（VLAN 0 不算）
    自己带 `STYLESHEET_REV`（改 `onu.css` 就 bump），等于给这个文件一个独立的缓存键。
 2. **`.cbi-section` 自己没有内边距**：Argon 把 `padding: 0 var(--section-inset)`
    只挂在它认识的元素上（`> h3` 标题、首段 `> p`、`.cbi-value` 行）。手写卡片的
-   `.pon-scan__row` 不是这三者，于是标题缩进 20px、行却贴着卡片边——看起来就是
-   "Range / Probes / Also probe 溢出板块"。修法：`.pon-scan > *:not(h3):not(.cbi-section-descr)`
+   `.onu-scan__row` 不是这三者，于是标题缩进 20px、行却贴着卡片边——看起来就是
+   "Range / Probes / Also probe 溢出板块"。修法：`.onu-scan > *:not(h3):not(.cbi-section-descr)`
    统一吃 `var(--section-inset, 1.25rem)`，并对 `:last-child` 补 `var(--field-gap)` 下边距。
    **判断"有没有对齐"要看文字的起点，不是元素盒子的 left**——子块盒子本来就横跨整卡，
    量盒子会得出"都从 0 开始"的假结论（我第一次就这么量错了）。
-3. **内边距只缩内容、不缩背景**：上游设备条（`.pon-scan__upstream`）自带底色，
+3. **内边距只缩内容、不缩背景**：上游设备条（`.onu-scan__upstream`）自带底色，
    给它 `padding` 只会把字往中间推，灰条仍然顶到卡片两边 = "同样溢出"。
    这类"自己画背景"的块要从统一规则里排除，改用 `margin: 0 var(--section-inset)` 定位，
    内层再留 `0.75rem` 的字距。量下来灰条起点 20px、文字起点 32px，和其它行的文字 20px 对齐。
 4. **主题给 section 里每个 `<p>` 加了上下 padding**（`.cbi-section p { padding: var(--field-gap) var(--section-inset) }`）。
    这张卡片是手写布局、纵向节奏自己管，于是"探明上行 / 跳过 466 / 无标签提示"三行小字
    每行都被撑成 51px 高的盒子（字只有 19px），相邻行之间空 36px，整卡虚胖 300px。
-   修法：`#pon-vlan-scan p:not(.cbi-section-descr):not(.pon-scan__upstream)` 把上下 padding 归零，
+   修法：`#pon-vlan-scan p:not(.cbi-section-descr):not(.onu-scan__upstream)` 把上下 padding 归零，
    间距交给 margin；**描述段和上游条要排除**——前者要和别的卡片长得一样，后者要留自己的底色内边距。
 5. **长串不会换行，窄屏直接被裁**：`JS-NJ-GL-vBRAS-CP-02.CTC.NMAN.V6000` 是一个没有断点的
    token，360px 手机上答案列只有 73px（`scrollWidth` 141px），尾巴被无声截掉。

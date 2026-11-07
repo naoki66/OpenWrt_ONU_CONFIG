@@ -21,7 +21,7 @@ var STYLESHEET = 'view/onu/onu.css';
  * onu.css changes (the built package gets a new URL with every release anyway,
  * this is what makes the incremental work visible before that).
  */
-var STYLESHEET_REV = '20261107b';
+var STYLESHEET_REV = '20261107c';
 
 /*
  * The pace lives in the helper, not here, and it is deliberately slow: a BRAS
@@ -43,7 +43,7 @@ var INTERNET_VIEW = 'admin/onu/internet';
 function ensureStylesheet() {
 	var href;
 
-	if (document.querySelector('link[data-pon-stylesheet]'))
+	if (document.querySelector('link[data-onu-stylesheet]'))
 		return;
 
 	href = (typeof L.resource == 'function') ? L.resource(STYLESHEET) : null;
@@ -55,7 +55,7 @@ function ensureStylesheet() {
 	document.head.appendChild(E('link', {
 		'rel': 'stylesheet',
 		'href': href + '?v=' + STYLESHEET_REV,
-		'data-pon-stylesheet': ''
+		'data-onu-stylesheet': ''
 	}));
 }
 
@@ -245,7 +245,7 @@ return view.extend({
 	renderScanError: function(message) {
 		this.scanPolling = false;
 		this.scanSummary.textContent = message;
-		this.scanSummary.classList.add('pon-scan__summary--error');
+		this.scanSummary.classList.add('onu-scan__summary--error');
 	},
 
 	handleScanStart: function() {
@@ -327,7 +327,7 @@ return view.extend({
 
 		return E('div', {}, [
 			E('span', { 'style': 'font-weight:500' }, main),
-			sub.length ? E('div', { 'class': 'pon-scan__sub' }, sub.join(' · ')) : ''
+			sub.length ? E('div', { 'class': 'onu-scan__sub' }, sub.join(' · ')) : ''
 		]);
 	},
 
@@ -387,17 +387,17 @@ return view.extend({
 		return (hits || []).map(function(hit) {
 			var vlan = (hit.vlan === '0') ? _('Untagged') : hit.vlan;
 
-			return E('div', { 'class': 'pon-scan__hit', 'role': 'row' }, [
-				E('span', { 'class': 'pon-scan__hit-vlan', 'role': 'cell' }, [
-					E('span', { 'class': 'pon-scan__vid' }, vlan),
+			return E('div', { 'class': 'onu-scan__hit', 'role': 'row' }, [
+				E('span', { 'class': 'onu-scan__hit-vlan', 'role': 'cell' }, [
+					E('span', { 'class': 'onu-scan__vid' }, vlan),
 					(hit.vlan === '0')
-						? E('div', { 'class': 'pon-scan__sub' }, _('No VLAN tag'))
+						? E('div', { 'class': 'onu-scan__sub' }, _('No VLAN tag'))
 						: ''
 				]),
-				E('span', { 'class': 'pon-scan__hit-proto', 'role': 'cell' },
+				E('span', { 'class': 'onu-scan__hit-proto', 'role': 'cell' },
 					(hit.proto === 'dhcp') ? _('DHCP') : _('PPPoE')),
-				E('div', { 'class': 'pon-scan__hit-answer', 'role': 'cell' }, self.describeHit(hit)),
-				E('div', { 'class': 'pon-scan__hit-action', 'role': 'cell' }, [
+				E('div', { 'class': 'onu-scan__hit-answer', 'role': 'cell' }, self.describeHit(hit)),
+				E('div', { 'class': 'onu-scan__hit-action', 'role': 'cell' }, [
 					E('button', {
 						'class': 'cbi-button cbi-button-action',
 						'click': ui.createHandlerFn(self, function() { openInternetPage(hit); })
@@ -451,10 +451,10 @@ return view.extend({
 				tags = (entry.vlan === '0') ? _('Untagged') : entry.vlan;
 
 			return E('li', {}, [
-				E('span', { 'class': 'pon-scan__vid' }, tags),
-				E('span', { 'class': 'pon-scan__frames' },
+				E('span', { 'class': 'onu-scan__vid' }, tags),
+				E('span', { 'class': 'onu-scan__frames' },
 					_('%d frames').format(entry.frames)),
-				E('span', { 'class': 'pon-scan__what' }, self.describeObserved(entry))
+				E('span', { 'class': 'onu-scan__what' }, self.describeObserved(entry))
 			]);
 		});
 	},
@@ -478,7 +478,7 @@ return view.extend({
 	},
 
 	setChip: function(chip, text, severity) {
-		chip.querySelector('.pon-scan__chip-value').textContent = text;
+		chip.querySelector('.onu-scan__chip-value').textContent = text;
 		chip.classList.toggle('is-warn', severity === 'warn');
 		chip.classList.toggle('is-error', severity === 'error');
 	},
@@ -606,13 +606,13 @@ return view.extend({
 			this.scanSummary.textContent = total
 				? _('Checking one VLAN at a time.')
 				: _('Preparing the scan.');
-			this.scanSummary.classList.remove('pon-scan__summary--error');
+			this.scanSummary.classList.remove('onu-scan__summary--error');
 		}
 		else if (data.state === 'done') {
 			this.scanStat.textContent = '%s / %s · %s'.format(total, total, formatElapsed(data.elapsed));
 			this.scanSummary.textContent = _('Scan finished: %s VLANs checked in %s, %s answers.')
 				.format(total, formatElapsed(data.elapsed), hits.length);
-			this.scanSummary.classList.remove('pon-scan__summary--error');
+			this.scanSummary.classList.remove('onu-scan__summary--error');
 		}
 		else if (data.state === 'stopped') {
 			this.scanStat.textContent = '%s / %s · %s'.format(done, total, formatElapsed(data.elapsed));
@@ -620,22 +620,22 @@ return view.extend({
 				? _('Scan stopped: %s').format(data.error)
 				: _('Scan stopped after %s of %s VLANs, %s answers.')
 					.format(done, total, hits.length);
-			this.scanSummary.classList.toggle('pon-scan__summary--error', !!data.error);
+			this.scanSummary.classList.toggle('onu-scan__summary--error', !!data.error);
 		}
 		else if (data.state === 'error') {
 			this.scanStat.textContent = '';
 			this.scanSummary.textContent = _('Scan failed: %s').format(data.error || '');
-			this.scanSummary.classList.add('pon-scan__summary--error');
+			this.scanSummary.classList.add('onu-scan__summary--error');
 		}
 		else if (data.state === 'idle') {
 			this.scanStat.textContent = '';
 			this.scanSummary.textContent = _('No scan has been run since the last boot.');
-			this.scanSummary.classList.remove('pon-scan__summary--error');
+			this.scanSummary.classList.remove('onu-scan__summary--error');
 		}
 		else {
 			this.scanStat.textContent = '';
 			this.scanSummary.textContent = _('Scan is starting.');
-			this.scanSummary.classList.remove('pon-scan__summary--error');
+			this.scanSummary.classList.remove('onu-scan__summary--error');
 		}
 
 		(data.lines || []).forEach(function(line) {
@@ -690,7 +690,7 @@ return view.extend({
 		var option;
 
 		option = function(kind, id, value, text, checked) {
-			return E('label', { 'class': 'pon-scan__opt' }, [
+			return E('label', { 'class': 'onu-scan__opt' }, [
 				E('input', {
 					'type': kind,
 					'name': (kind === 'radio') ? 'pon-vlan-scan-mode' : null,
@@ -706,7 +706,7 @@ return view.extend({
 		};
 
 		var rangeInputs = E('span', {
-			'class': 'pon-scan__range',
+			'class': 'onu-scan__range',
 			'role': 'group',
 			'aria-label': _('VLAN detection')
 		}, [
@@ -724,16 +724,16 @@ return view.extend({
 		]);
 
 		var row = function(label, field, note) {
-			return E('div', { 'class': 'pon-scan__row' }, [
-				E('span', { 'class': 'pon-scan__label' }, label),
-				E('div', { 'class': 'pon-scan__field' }, field),
-				note ? E('p', { 'class': 'pon-scan__note' }, note) : ''
+			return E('div', { 'class': 'onu-scan__row' }, [
+				E('span', { 'class': 'onu-scan__label' }, label),
+				E('div', { 'class': 'onu-scan__field' }, field),
+				note ? E('p', { 'class': 'onu-scan__note' }, note) : ''
 			]);
 		};
 
-		this.scanBar = E('div', { 'class': 'pon-scan__bar' });
+		this.scanBar = E('div', { 'class': 'onu-scan__bar' });
 		this.scanProgress = E('div', {
-			'class': 'pon-scan__progress',
+			'class': 'onu-scan__progress',
 			'role': 'progressbar',
 			'aria-label': _('VLAN detection'),
 			'aria-valuemin': '0',
@@ -741,29 +741,29 @@ return view.extend({
 			'aria-valuenow': '0'
 		}, [ this.scanBar ]);
 		this.scanPercent = E('span', {
-			'class': 'pon-scan__percent', 'aria-hidden': 'true'
+			'class': 'onu-scan__percent', 'aria-hidden': 'true'
 		}, '0%');
-		this.scanUpstreamValue = E('span', { 'class': 'pon-scan__upstream-value' }, '');
-		this.scanUpstream = E('p', { 'class': 'pon-scan__upstream', 'style': 'display:none' }, [
-			E('span', { 'class': 'pon-scan__upstream-label' }, _('Upstream device')),
+		this.scanUpstreamValue = E('span', { 'class': 'onu-scan__upstream-value' }, '');
+		this.scanUpstream = E('p', { 'class': 'onu-scan__upstream', 'style': 'display:none' }, [
+			E('span', { 'class': 'onu-scan__upstream-label' }, _('Upstream device')),
 			this.scanUpstreamValue
 		]);
-		this.scanStat = E('span', { 'class': 'pon-scan__stat' }, '');
-		this.scanBadge = E('span', { 'class': 'pon-count' }, '-');
+		this.scanStat = E('span', { 'class': 'onu-scan__stat' }, '');
+		this.scanBadge = E('span', { 'class': 'onu-count' }, '-');
 		this.scanSummary = E('p', {
-			'class': 'pon-scan__summary', 'role': 'status', 'aria-live': 'polite'
+			'class': 'onu-scan__summary', 'role': 'status', 'aria-live': 'polite'
 		}, _('Reading the scan state...'));
-		this.scanLine = E('p', { 'class': 'pon-scan__meta' }, '');
-		this.scanInuse = E('p', { 'class': 'pon-scan__meta' }, '');
-		this.scanUntaggedNote = E('p', { 'class': 'pon-scan__meta', 'style': 'display:none' },
+		this.scanLine = E('p', { 'class': 'onu-scan__meta' }, '');
+		this.scanInuse = E('p', { 'class': 'onu-scan__meta' }, '');
+		this.scanUntaggedNote = E('p', { 'class': 'onu-scan__meta', 'style': 'display:none' },
 			_('An untagged answer means the line carries the service without a VLAN: use transparent mode UNTAG on the Internet page.'));
-		this.scanHits = E('div', { 'class': 'pon-scan__hit-rows', 'role': 'rowgroup' });
+		this.scanHits = E('div', { 'class': 'onu-scan__hit-rows', 'role': 'rowgroup' });
 		this.scanHitsWrap = E('div', {
-			'class': 'pon-scan__hits', 'role': 'table',
+			'class': 'onu-scan__hits', 'role': 'table',
 			'aria-label': _('Answer from the line'), 'aria-rowcount': '1',
 			'style': 'display:none'
 		}, [
-			E('div', { 'class': 'pon-scan__hit pon-scan__hit--head', 'role': 'row' }, [
+			E('div', { 'class': 'onu-scan__hit onu-scan__hit--head', 'role': 'row' }, [
 				E('span', { 'role': 'columnheader' }, _('VLAN')),
 				E('span', { 'role': 'columnheader' }, _('Probe')),
 				E('span', { 'role': 'columnheader' }, _('Answer from the line')),
@@ -771,23 +771,23 @@ return view.extend({
 			]),
 			this.scanHits
 		]);
-		this.scanEmpty = E('p', { 'class': 'pon-scan__empty' }, '');
+		this.scanEmpty = E('p', { 'class': 'onu-scan__empty' }, '');
 
-		this.scanObserved = E('ul', { 'class': 'pon-scan__observed' });
-		this.scanObservedRow = E('div', { 'class': 'pon-scan__row', 'style': 'display:none' }, [
-			E('span', { 'class': 'pon-scan__label' }, _('Observed')),
-			E('div', { 'class': 'pon-scan__field pon-scan__field--block' }, [ this.scanObserved ]),
-			E('p', { 'class': 'pon-scan__note' },
+		this.scanObserved = E('ul', { 'class': 'onu-scan__observed' });
+		this.scanObservedRow = E('div', { 'class': 'onu-scan__row', 'style': 'display:none' }, [
+			E('span', { 'class': 'onu-scan__label' }, _('Observed')),
+			E('div', { 'class': 'onu-scan__field onu-scan__field--block' }, [ this.scanObserved ]),
+			E('p', { 'class': 'onu-scan__note' },
 				_('Tags are shown outer / inner. Traffic seen here says nothing about whether the VLAN can carry your service - a multicast VLAN for instance never answers a probe and only shows up while it streams.'))
 		]);
 
-		this.scanObservedEmpty = E('p', { 'class': 'pon-scan__meta', 'style': 'display:none' },
+		this.scanObservedEmpty = E('p', { 'class': 'onu-scan__meta', 'style': 'display:none' },
 			_('Nothing arrived on the uplink while listening. A multicast VLAN is only visible while that VLAN is streaming: switch the set-top box on or change channel, then listen again.'));
 
 		var makeChip = function(label) {
-			return E('span', { 'class': 'pon-scan__chip' }, [
-				E('span', { 'class': 'pon-scan__chip-label' }, label),
-				E('span', { 'class': 'pon-scan__chip-value' }, '—')
+			return E('span', { 'class': 'onu-scan__chip' }, [
+				E('span', { 'class': 'onu-scan__chip-label' }, label),
+				E('span', { 'class': 'onu-scan__chip-value' }, '—')
 			]);
 		};
 
@@ -810,7 +810,7 @@ return view.extend({
 			'click': ui.createHandlerFn(this, 'handleScanStop')
 		}, _('Stop'));
 
-		this.scanCard = E('div', { 'class': 'cbi-section pon-scan', 'id': 'pon-vlan-scan' }, [
+		this.scanCard = E('div', { 'class': 'cbi-section onu-scan', 'id': 'pon-vlan-scan' }, [
 			E('h3', {}, [
 				E('span', {}, _('VLAN detection')),
 				E('span', { 'class': 'pull-right' }, this.scanBadge)
@@ -818,7 +818,7 @@ return view.extend({
 			E('p', { 'class': 'cbi-section-descr' },
 				_('When the operator did not hand a VLAN down, this probes the uplink for one that answers. Discovery only: no session is dialled and no credential is submitted, so the result is a hint that pre-fills the Internet page.')),
 
-			E('div', { 'class': 'pon-scan__ctx' }, [
+			E('div', { 'class': 'onu-scan__ctx' }, [
 				this.ctxService, this.ctxTraffic, this.ctxRoute, this.ctxDial
 			]),
 
@@ -839,13 +839,13 @@ return view.extend({
 				option('checkbox', 'pon-vlan-scan-inuse', null, _('Include the VLAN in use'))
 			], _('The untagged probe only runs PPPoE discovery. The VLAN the internet service already uses is skipped unless it is ticked here.')),
 
-			E('div', { 'class': 'pon-scan__actions' }, [
+			E('div', { 'class': 'onu-scan__actions' }, [
 				this.scanStart,
 				this.scanStop,
 				this.scanStat
 			]),
 
-			E('div', { 'class': 'pon-scan__progress-row' }, [
+			E('div', { 'class': 'onu-scan__progress-row' }, [
 				this.scanProgress,
 				this.scanPercent
 			]),
@@ -860,7 +860,7 @@ return view.extend({
 			this.scanObservedRow,
 			this.scanObservedEmpty,
 
-			E('p', { 'class': 'pon-scan__note pon-scan__note--foot' },
+			E('p', { 'class': 'onu-scan__note onu-scan__note--foot' },
 				_('Each probe runs on its own temporary sub-interface with its own MAC address, so it is never mistaken for the running session.'))
 		]);
 
