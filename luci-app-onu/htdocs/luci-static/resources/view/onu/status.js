@@ -1225,23 +1225,27 @@ function renderOmci(item, registration) {
 			metricTile(_('Data path state'), displayBackendState(values.backend_state),
 				backendSeverity(values.backend_state)),
 			/*
-			 * What the line is configured against (authentication mode, OLT
-			 * vendor) stays on the headline row; the Alloc-ID / GEM-ID the OLT
-			 * hands out only exist while the line is up, so they sit in the
-			 * fold with the other line-derived values.
+			 * What the line is configured against (authentication mode) and
+			 * what the OLT reports about itself (vendor ID, version) stay on
+			 * the headline row: an unanswered identity is worth seeing without
+			 * opening the fold. The Alloc-ID / GEM-ID the OLT hands out only
+			 * exist while the line is up, so they sit in the fold with the
+			 * other line-derived values.
 			 */
 			metricTile(_('Authentication mode'),
 				authModeName(values.auth_mode) || _('Not reported'),
 				authModeSeverity(values.auth_mode)),
 			metricTile(_('OLT vendor ID'), values.olt_vendor_id,
-				reportedSeverity(values.olt_vendor_id))
+				reportedSeverity(values.olt_vendor_id)),
+			metricTile(_('OLT version'), values.olt_version,
+				reportedSeverity(values.olt_version))
 		]),
 		detailFold(_('Protocol details'), [ { title: null, rows: [
 			listRow(_('Active Alloc-ID'), values.active_alloc_id),
 			listRow(_('Active GEM-ID'), values.active_gem_id),
 			credentialRow(values, registration),
 			listRow(_('OLT equipment ID'), values.olt_equipment_id),
-			listRow(_('OLT version'), values.olt_version),
+			/* The OLT version is a headline tile now, not a folded row. */
 			listRow(_('OMCI VLAN IDs'), displayOmciVlanIds(values)),
 			/*
 			 * The multicast rows stay OMCI-only: the OLT's own tag action, and
