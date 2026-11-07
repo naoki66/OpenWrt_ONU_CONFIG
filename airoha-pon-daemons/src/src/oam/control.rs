@@ -119,6 +119,13 @@ impl StatusHub {
         self.shared.lock().expect("status mutex poisoned").ctc = snapshot;
     }
 
+    pub fn reset_sessions(&self, snapshot: Snapshot) {
+        let mut inner = self.shared.lock().expect("status mutex poisoned");
+        inner.ieee_operational = false;
+        inner.ctc = snapshot;
+        inner.last_code = None;
+    }
+
     pub fn record_event(&self, kind: &'static str, message: String) {
         let mut inner = self.shared.lock().expect("status mutex poisoned");
         inner.event_sequence += 1;

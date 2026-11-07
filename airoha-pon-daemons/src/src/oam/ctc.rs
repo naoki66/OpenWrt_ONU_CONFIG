@@ -128,6 +128,7 @@ impl CtcSession {
 
         let has_version_list = length > 7;
         if has_version_list {
+            self.reset_negotiation();
             self.state = DiscoveryState::Offered;
             self.selected_version = None;
             let mut response = Writer::with_capacity(7 + config.ctc_versions.len() * 4);
@@ -172,8 +173,7 @@ impl CtcSession {
             ]));
         }
 
-        self.state = DiscoveryState::PassiveWait;
-        self.selected_version = None;
+        self.reset_negotiation();
         Ok(Some(vec![
             INFO_TYPE_ORGANIZATION_SPECIFIC,
             7,
@@ -183,6 +183,14 @@ impl CtcSession {
             0,
             tlv[6],
         ]))
+    }
+
+    fn reset_negotiation(&mut self) {
+        self.state = DiscoveryState::PassiveWait;
+        self.selected_version = None;
+        self.authentication = "not-requested";
+        self.authentication_failure = None;
+        self.vlan = None;
     }
 
     pub fn handle_organization_pdu(
@@ -669,6 +677,60 @@ fn vlan_ids(configuration: &VlanConfiguration) -> Vec<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn authenticated_session(config: &OamConfig) -> CtcSession {
+        let mut session = CtcSession::new();
+        session
+            .handle_information_tlv(
+                &[0xfe, 11, 0x11, 0x11, 0x11, 1, 0, 0x11, 0x11, 0x11, 0x21],
+                config,
+            )
+            .unwrap();
+        session
+            .handle_information_tlv(&[0xfe, 7, 0x11, 0x11, 0x11, 1, 0x21], config)
+            .unwrap();
+        session
+            .handle_organization_pdu(&[0x11, 0x11, 0x11, 5, 3, 0, 0], config, [0; 6])
+            .unwrap();
+        assert_eq!(session.snapshot().authentication, "accepted");
+        session
+    }
+
+    #[test]
+    fn renewed_discovery_drops_authentication_and_old_vlan_state() {
+        let config = OamConfig::default();
+        let mut session = authenticated_session(&config);
+        session.vlan = Some(VlanConfiguration {
+            object_index: 1,
+            mode: 1,
+            raw: vec![1, 0, 0, 0, 100],
+        });
+        session
+            .handle_information_tlv(
+                &[0xfe, 11, 0x11, 0x11, 0x11, 1, 0, 0x11, 0x11, 0x11, 0x21],
+                &config,
+            )
+            .unwrap();
+        let snapshot = session.snapshot();
+        assert_eq!(snapshot.discovery_state, "version-offered");
+        assert_eq!(snapshot.authentication, "not-requested");
+        assert!(snapshot.vlan_mode.is_none());
+        assert!(snapshot.vlan_ids.is_empty());
+        assert!(session
+            .handle_organization_pdu(&[0x11, 0x11, 0x11, 5, 3, 0, 0], &config, [0; 6])
+            .is_err());
+    }
+
+    #[test]
+    fn losing_the_negotiated_version_drops_authentication() {
+        let config = OamConfig::default();
+        let mut session = authenticated_session(&config);
+        session
+            .handle_information_tlv(&[0xfe, 7, 0x11, 0x11, 0x11, 0, 0x99], &config)
+            .unwrap();
+        assert_eq!(session.snapshot().discovery_state, "passive-wait");
+        assert_eq!(session.snapshot().authentication, "not-requested");
+    }
 
     #[test]
     fn vlan_set_records_object_leaf_result_and_value() {

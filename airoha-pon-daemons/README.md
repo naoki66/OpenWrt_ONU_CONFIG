@@ -65,6 +65,29 @@ config oam 'line0_oam'
 
 `alloc_id_timeout` 是 OMCI 数据通道等待 PLOAM 分配 Alloc-ID 的秒数，超时后数据通道状态变为 `alloc-id-timeout`。内核仍保留该请求，之后分配到时照常生效。`0` 表示不超时。
 
+The OMCI agent checks kernel GEM mappings every second, including after provisioning
+has completed. If a MAC recovery clears them, the retained MIB is reapplied without
+waiting for another OLT request, and responses cached before the lost mappings are
+discarded. The deadline also runs during continuous OMCI traffic. If the control
+interface is removed or replaced, the agent exits so procd can reattach it.
+
+OMCI agent 每秒核对一次内核 GEM 映射，开局成功后也继续检查。MAC 恢复清空
+映射时，使用保留的 MIB 重建业务，无需等待 OLT 再次下发请求，同时清除旧映射
+时期的应答缓存。持续 OMCI 流量不会推迟检查；控制接口被删除或替换时，agent
+退出并由 procd 重新启动。此恢复流程适用于本机拨号和桥接业务。
+
+EPON OAM also checks carrier state and its change counter while no PDUs arrive.
+A deregistration/reregistration cycle resets the IEEE/CTC sessions, including
+cached authentication and VLAN status; the counter detects even a brief flap
+between polls. Renewed CTC version negotiation also drops the old authentication.
+Service readiness is read back from the kernel and retried after failures instead
+of being remembered as published. EPON LLID/data-path setup remains in the driver.
+
+EPON OAM 在无报文时也检查 carrier 及其变化计数，注销/重新注册后重置 IEEE/CTC
+会话，清除旧认证和 VLAN 状态；计数器可以发现两次检查之间已经完成的短暂掉线。
+CTC 重新协商版本时同样清除旧认证。业务就绪标志按内核实际值核对，发布失败后
+继续重试。EPON 的 LLID 和数据通道仍由驱动配置，不使用 OMCI 的 GEM 恢复流程。
+
 The identity options (`vendor_id`, `equipment_id`, `model`, `hardware_version`, `software_version`) describe the unit itself, so an empty value is read from the running system instead of being reported as a placeholder: the vendor ID follows the vendor bytes of the serial number the line registers with, the equipment ID, model and hardware version follow the board model name, and the software version follows the release of the running image (`/etc/openwrt_release`, for example `23.05.4`, or its revision on a development build). A value set here always wins; the placeholders only appear on a unit that cannot answer for itself. On the EPON side the same rule fills `vendor_id`, `software_version` and `firmware_version`; `model`, `hardware_version` and `chipset_id` are CTC's own fixed-width codes and keep their defaults.
 
 身份字段（`vendor_id`、`equipment_id`、`model`、`hardware_version`、`software_version`）描述的是这台设备本身，因此留空时按运行中的系统取值，而不是上报占位常量：厂商 ID 取这条线注册所用序列号的厂商字节，设备标识、设备型号与硬件版本取板型名称，软件版本取当前镜像的发布版本（`/etc/openwrt_release`，如 `23.05.4`；开发版取修订号）。此处显式填写的值始终优先，占位值只在设备自己也答不上来时才出现。EPON 侧同样处理 `vendor_id`、`software_version`、`firmware_version`；`model`、`hardware_version`、`chipset_id` 是 CTC 自己的定长编码，保持原有默认值。

@@ -19,6 +19,7 @@ mod security;
 use std::collections::{BTreeSet, VecDeque};
 use std::io;
 use std::path::Path;
+use std::time::Instant;
 
 use self::backend::DataPathBackend;
 use self::control::{start_server, StatusHub};
@@ -66,6 +67,20 @@ fn cache_insert(cache: &mut VecDeque<CachedResponse>, frame: &[u8], response: &R
         request: frame.to_vec(),
         response: response.clone(),
     });
+}
+
+fn reconcile_provisioning(
+    backend: &mut DataPathBackend,
+    mib: &Mib,
+    status: &StatusHub,
+    cache: &mut VecDeque<CachedResponse>,
+) {
+    let provisioning = mib.provisioning_snapshot();
+    if backend.reconcile(&provisioning) {
+        // A new MAC epoch must not reuse responses from an older transaction.
+        cache.clear();
+    }
+    status.record_provisioning(provisioning, mib.data_path_graph(), backend.status());
 }
 
 pub fn run_agent(
@@ -136,24 +151,24 @@ pub fn run_agent(
         disable_enhanced_security
     );
 
+    let mut next_recheck = Instant::now() + backend.recheck_interval();
     loop {
-        if let Some(interval) = backend.recheck_interval() {
-            match socket.wait_readable(interval) {
-                Ok(true) => {}
-                Ok(false) => {
-                    // The kernel may have applied deferred paths since the last OMCI request.
-                    let provisioning = mib.provisioning_snapshot();
-                    backend.reconcile(&provisioning);
-                    status.record_provisioning(
-                        provisioning,
-                        mib.data_path_graph(),
-                        backend.status(),
-                    );
-                    continue;
-                }
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) => return Err(error),
+        // An absolute deadline cannot be postponed by requests or retransmissions.
+        if Instant::now() >= next_recheck {
+            if !socket.interface_present() {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotConnected,
+                    "OMCI interface was removed or replaced; agent must reattach",
+                ));
             }
+            reconcile_provisioning(&mut backend, &mib, &status, &mut cache);
+            next_recheck = Instant::now() + backend.recheck_interval();
+        }
+        match socket.wait_readable(next_recheck.saturating_duration_since(Instant::now())) {
+            Ok(true) => {}
+            Ok(false) => continue,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
         }
         let received = match socket.receive(&mut receive_buffer) {
             Ok(frame) => frame,
@@ -242,9 +257,7 @@ pub fn run_agent(
                     }
                 }
                 let attribute_value_changes = mib.take_attribute_value_changes();
-                let provisioning = mib.provisioning_snapshot();
-                backend.reconcile(&provisioning);
-                status.record_provisioning(provisioning, mib.data_path_graph(), backend.status());
+                reconcile_provisioning(&mut backend, &mib, &status, &mut cache);
                 cache_insert(&mut cache, received.bytes, &response);
                 (response, false, attribute_value_changes)
             }

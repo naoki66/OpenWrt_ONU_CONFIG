@@ -8,8 +8,8 @@ use crate::runtime::{parent_xpon_attribute, serial_from_attribute};
 
 use super::provisioning::{DataPathCandidate, ProvisioningSnapshot, DATA_PATH_VLAN_ANY};
 
-/* The kernel applies deferred paths on its own; pond polls to report the outcome. */
-const ALLOC_ID_RECHECK_INTERVAL: Duration = Duration::from_secs(1);
+/* Also detect a MAC reset when the OLT sends no new provisioning requests. */
+const DATA_PATH_RECHECK_INTERVAL: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Debug)]
 pub struct BackendStatus {
@@ -86,25 +86,28 @@ impl DataPathBackend {
     }
 
     /// Interval at which the caller should reconcile again without new OMCI requests.
-    pub fn recheck_interval(&self) -> Option<Duration> {
-        self.waiting_since.map(|_| ALLOC_ID_RECHECK_INTERVAL)
+    pub fn recheck_interval(&self) -> Duration {
+        DATA_PATH_RECHECK_INTERVAL
     }
 
-    pub fn reconcile(&mut self, snapshot: &ProvisioningSnapshot) {
+    /// Returns true when previously applied mappings disappeared from the kernel.
+    pub fn reconcile(&mut self, snapshot: &ProvisioningSnapshot) -> bool {
         self.status.error = None;
         /* Only a repeated EAGAIN keeps the wait running. */
         let waiting_since = self.waiting_since.take();
 
         /* A new PON epoch clears hardware GEM mappings while the OMCI MIB retains provisioned state. */
-        self.applied = match read_current_mapping(&self.data_path) {
+        let current = match read_current_mapping(&self.data_path) {
             Ok(mapping) => mapping,
             Err(error) => {
                 self.publish_service_ready(false);
                 self.status.state = "apply-failed";
                 self.status.error = Some(error.to_string());
-                return;
+                return false;
             }
         };
+        let mapping_lost = !self.applied.is_empty() && current.is_empty();
+        self.applied = current;
         self.status.active_alloc_id = self
             .applied
             .iter()
@@ -116,6 +119,11 @@ impl DataPathBackend {
             .find(|path| !path.multicast)
             .map(|path| path.gem_id);
 
+        self.apply_snapshot(snapshot, waiting_since);
+        mapping_lost
+    }
+
+    fn apply_snapshot(&mut self, snapshot: &ProvisioningSnapshot, waiting_since: Option<Instant>) {
         let mut desired = snapshot.data_paths.clone();
         let distinct_gems = desired
             .iter()
@@ -363,4 +371,119 @@ fn read_current_mapping(path: &Path) -> io::Result<Vec<DataPathCandidate>> {
         ));
     }
     Ok(paths)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static NEXT_FIXTURE: AtomicUsize = AtomicUsize::new(0);
+    const MAPPING: &str = "configured=1 count=1 pending=0 path=10:100:65535:ff:0\n";
+
+    struct Fixture {
+        root: PathBuf,
+        backend: DataPathBackend,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let root = std::env::temp_dir().join(format!(
+                "pond-backend-test-{}-{}",
+                std::process::id(),
+                NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir(&root).unwrap();
+            let data_path = root.join("data_path");
+            let service_ready = root.join("service_ready");
+            fs::write(&data_path, MAPPING).unwrap();
+            fs::write(&service_ready, "1\n").unwrap();
+            let backend = DataPathBackend {
+                applied: read_current_mapping(&data_path).unwrap(),
+                data_path,
+                service_ready: Some(service_ready),
+                omci_msk: root.join("omci_msk"),
+                active_serial_number: root.join("active_serial_number"),
+                status: BackendStatus::default(),
+                alloc_id_timeout: Some(Duration::from_secs(30)),
+                waiting_since: None,
+            };
+            Self { root, backend }
+        }
+
+        fn snapshot(&self) -> ProvisioningSnapshot {
+            ProvisioningSnapshot {
+                data_paths: vec![DataPathCandidate {
+                    alloc_id: 10,
+                    gem_id: 100,
+                    vlan_id: DATA_PATH_VLAN_ANY,
+                    pbit_mask: u8::MAX,
+                    multicast: false,
+                }],
+                ..ProvisioningSnapshot::default()
+            }
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.root).unwrap();
+        }
+    }
+
+    #[test]
+    fn restored_mapping_is_rebuilt_without_another_omci_request() {
+        let mut fixture = Fixture::new();
+        let snapshot = fixture.snapshot();
+        assert!(!fixture.backend.reconcile(&snapshot));
+        // A successfully provisioned line must continue being polled.
+        assert_eq!(fixture.backend.recheck_interval(), Duration::from_secs(1));
+
+        // Simulate the MAC epoch reset: the MIB survives, the kernel table does not.
+        fs::write(&fixture.backend.data_path, "configured=0 count=0 pending=0\n").unwrap();
+        fs::write(fixture.backend.service_ready.as_ref().unwrap(), "0\n").unwrap();
+        assert!(fixture.backend.reconcile(&snapshot));
+        assert_eq!(
+            fs::read_to_string(&fixture.backend.data_path).unwrap(),
+            "replace 10:100:65535:ff:0\n"
+        );
+        assert_eq!(fixture.backend.status().state, "applied");
+        assert_eq!(fixture.backend.status().active_gem_id, Some(100));
+        assert_eq!(
+            fs::read_to_string(fixture.backend.service_ready.as_ref().unwrap()).unwrap(),
+            "1\n"
+        );
+
+        // Emulate the kernel's readback after accepting the replace command.
+        fs::write(&fixture.backend.data_path, MAPPING).unwrap();
+        assert!(!fixture.backend.reconcile(&snapshot));
+    }
+
+    #[test]
+    fn healthy_mapping_is_not_replaced_by_periodic_checks() {
+        let mut fixture = Fixture::new();
+        let snapshot = fixture.snapshot();
+        for _ in 0..3 {
+            assert!(!fixture.backend.reconcile(&snapshot));
+            assert_eq!(
+                fs::read_to_string(&fixture.backend.data_path).unwrap(),
+                MAPPING
+            );
+        }
+    }
+
+    #[test]
+    fn read_failure_keeps_rechecking_and_remembers_the_lost_mapping() {
+        let mut fixture = Fixture::new();
+        let snapshot = fixture.snapshot();
+        fs::remove_file(&fixture.backend.data_path).unwrap();
+        assert!(!fixture.backend.reconcile(&snapshot));
+        assert_eq!(fixture.backend.status().state, "apply-failed");
+        assert_eq!(fixture.backend.recheck_interval(), Duration::from_secs(1));
+
+        // Recovery still detects the reset after a transient attribute read failure.
+        fs::write(&fixture.backend.data_path, "configured=0 count=0 pending=0\n").unwrap();
+        assert!(fixture.backend.reconcile(&snapshot));
+        assert_eq!(fixture.backend.status().state, "applied");
+    }
 }
