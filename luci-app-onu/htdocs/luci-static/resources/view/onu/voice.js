@@ -7,6 +7,7 @@
 'require view';
 
 var STYLESHEET = 'view/onu/onu.css';
+var STYLESHEET_REV = '20261107a';
 
 /* Fully qualified name of the protocol list: <config>.<section>.<option>. */
 var PROTOCOL_OPTION = 'onu-voice.config.protocol';
@@ -33,9 +34,10 @@ function ensureStylesheet() {
 	if (!href)
 		href = ((L.env && L.env.base_url) || '/luci-static/resources') + '/' + STYLESHEET;
 
+	/* Same cache key in every PON view: bump it whenever onu.css changes. */
 	document.head.appendChild(E('link', {
 		'rel': 'stylesheet',
-		'href': href,
+		'href': href + '?v=' + STYLESHEET_REV,
 		'data-pon-stylesheet': ''
 	}));
 }

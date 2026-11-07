@@ -8,6 +8,7 @@
 'require view';
 
 var STYLESHEET = 'view/onu/onu.css';
+var STYLESHEET_REV = '20261107a';
 
 /*
  * The PON views follow luci-theme-argon: cards, tables, buttons and the type
@@ -26,9 +27,10 @@ function ensureStylesheet() {
 	if (!href)
 		href = ((L.env && L.env.base_url) || '/luci-static/resources') + '/' + STYLESHEET;
 
+	/* Same cache key in every PON view: bump it whenever onu.css changes. */
 	document.head.appendChild(E('link', {
 		'rel': 'stylesheet',
-		'href': href,
+		'href': href + '?v=' + STYLESHEET_REV,
 		'data-pon-stylesheet': ''
 	}));
 }
@@ -968,7 +970,11 @@ function moduleSupplyRow(frontend) {
 			readings.push(Number(frontend[reading[0]]).toFixed(2) + ' ' + reading[1]);
 	});
 
-	return listRow(label, readings.length ? readings.join(' / ') : _('Not supported'));
+	/* One LTR atom for the whole pair: under RTL the bidi algorithm otherwise
+	   turns "3.30 V / 12.40 mA" into "V / 12.40 mA 3.30". */
+	return listRow(label, readings.length
+		? [ E('span', { 'class': 'pon-reading' }, readings.join(' / ')) ]
+		: _('Not supported'));
 }
 
 /*

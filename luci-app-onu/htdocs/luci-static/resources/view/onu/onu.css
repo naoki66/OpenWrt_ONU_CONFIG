@@ -1,111 +1,53 @@
 /*
  * SPDX-License-Identifier: Apache-2.0
  *
- * PON view helpers for luci-theme-argon.
+ * PON view helpers for luci-theme-argon 3.1+.
  *
- * luci-theme-argon already owns the palette, the type scale and the card
- * styling, so this file deliberately does not introduce a second design
- * system. It only adds the three pieces the theme does not ship:
+ * Argon 3.1+ owns the palette, the radii and the card shadow, and publishes
+ * them as tokens: --surface-color / --surface-inset / --surface-active,
+ * --text-strong / --text-color / --muted-text, --border-color / --border-muted,
+ * --radius-control / --radius-pill, --section-shadow, --progress-bg /
+ * --progress-fill, --focus-ring, --section-inset / --section-gap / --field-gap
+ * / --control-gap. The theme switches their values itself for
+ * :root[data-argon-mode="dark"] and for the prefers-color-scheme query, so
+ * this file declares no palette and never tests the theme mode. A literal
+ * fallback in var() exists only for themes older than 3.1.
  *
- *   .pon-grid    a responsive metric grid (Argon bundles the Pure grid, but
- *                its units are fixed widths and never wrap on small screens)
- *   .pon-tile    a metric tile built from the theme card tokens, used for the
- *                handful of values that are read at a glance
- *   .pon-list    a dense label/value list, used for line details and counters
+ * What the theme does not ship, and what this file adds:
+ *
+ *   .pon-grid    a fixed 3 / 2 / 1 column metric grid
+ *   .pon-tile    a metric tile built from the theme card tokens
+ *   .pon-list    a dense label/value list for line details and counters
  *   .pon-dot     a status dot that reinforces, never replaces, its label
  *
- * Colour follows the active palette, and the theme has to be met halfway:
- * Argon exposes no surface, border or text token. Anything the theme does not
- * name keeps .main-right's light text colour (#32325d) even in dark mode -
- * that is what left the status boxes with white surfaces and unreadable
- * values. So the four colours these components own are declared once per mode,
- * taken from the theme's own two palettes, and every rule reads them by name.
- * Everything else still resolves through Argon's variables (--gray, --success,
- * --primary, ...).
+ * Spacing uses logical properties so one rule serves LTR and RTL; a reading is
+ * wrapped in .pon-reading, an LTR atom, so its minus sign and unit stay
+ * attached to the digits under bidi.
  */
 
 /*
- * One place per mode. Light values are cascade.css's, dark values are the ones
- * the theme paints its own components with in dark mode (#252526 raised
- * surface, #3c3c3c hairline, #ccc text, #a1a1aa muted) - the same palette, not
- * a new one.
- *
- * The mode itself comes from the theme, not from the browser: Argon's header
- * template stamps argon.@global[0].mode onto <html data-argon-mode="...">, and
- * that value is one of three, not two - "light", "dark", or "normal" (= follow
- * the operating system). Only "normal" is expressed as a prefers-color-scheme
- * media query; "dark" and "light" are explicit and win over the system
- * preference. Keying these variables on the media query alone therefore
- * painted white tiles inside a dark card whenever the theme was switched to
- * dark on a machine whose system preference is light. Match both: the
- * attribute first, the media query only for "normal" - and for a non-Argon
- * theme, which stamps no attribute at all, so that it still follows the system.
+ * No plugin-side palette. The only custom property below is --pon-tile-accent,
+ * a per-tile state set from the theme's semantic colours, not a colour of our
+ * own. Six unused IP-source hues and all three mode-specific palette blocks
+ * were removed once the theme started publishing its tokens.
  */
-
-:root {
-	--pon-surface: #fff;
-	--pon-chip: #f4f5f7;
-	--pon-track: #e9ebef;
-	--pon-rule: #dee2e6;
-	--pon-text: #32325d;
-	--pon-muted: #8898aa;
-	/* IPv6 assignment source: DHCPv6 vs SLAAC. Blue against orange is the pair
-	 * that stays distinguishable for the common colour-vision deficiencies (and
-	 * on a projector), which a blue/violet pair is not. */
-	--pon-ip6-dhcpv6: #1d4ed8;
-	--pon-ip6-slaac: #c2410c;
-	/* IPv4 assignment source: a DHCP lease, a reservation, an address set on the
-	 * device. Green / violet / rose, three hues far enough apart to stay apart
-	 * on a projector, and none of them the blue or the orange that already
-	 * carries the two IPv6 mechanisms. */
-	--pon-ip4-dhcp: #15803d;
-	--pon-ip4-static: #6d28d9;
-	--pon-ip4-manual: #be123c;
-}
-
-/* The theme's explicit dark mode. */
-html[data-argon-mode="dark"] {
-	--pon-surface: #252526;
-	--pon-chip: #252526;
-	--pon-track: #34343a;
-	--pon-rule: #3c3c3c;
-	--pon-text: #ccc;
-	--pon-muted: #a1a1aa;
-	--pon-ip6-dhcpv6: #8ab4ff;
-	--pon-ip6-slaac: #ffb27a;
-	--pon-ip4-dhcp: #6ee7a0;
-	--pon-ip4-static: #c4b5fd;
-	--pon-ip4-manual: #fda4af;
-}
-
-/* "normal" follows the system; a theme that stamps no mode follows it too.
- * The surfaces are the same as the explicit dark mode above, so the two source
- * palettes are the same as well - they had drifted into a dull violet pair,
- * which now collides with the violet that marks an IPv4 static lease. */
-@media (prefers-color-scheme: dark) {
-	html[data-argon-mode="normal"],
-	html:not([data-argon-mode]) {
-		--pon-surface: #252526;
-		--pon-chip: #252526;
-		--pon-track: #34343a;
-		--pon-rule: #3c3c3c;
-		--pon-text: #ccc;
-		--pon-muted: #a1a1aa;
-		--pon-ip6-dhcpv6: #8ab4ff;
-		--pon-ip6-slaac: #ffb27a;
-		--pon-ip4-dhcp: #6ee7a0;
-		--pon-ip4-static: #c4b5fd;
-		--pon-ip4-manual: #fda4af;
-	}
-}
 
 .pon-grid {
 	display: grid;
-	grid-gap: 0.75rem;
-	grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+	grid-gap: var(--control-gap, 0.5rem);
+	/* A fixed 3 / 2 / 1 rhythm: auto-fit minmax() leaves a 5+1 orphan row in a
+	 * wide card, which reads as a missing tile. */
+	grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-/* Single column below the phone breakpoint so tiles never get squeezed. */
+/* Wide -> narrow: both rules match a narrow viewport, so the single-column
+ * one has to come last. */
+@media (max-width: 48rem) {
+	.pon-grid {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+
 @media (max-width: 30rem) {
 	.pon-grid {
 		grid-template-columns: 1fr;
@@ -117,21 +59,19 @@ html[data-argon-mode="dark"] {
 	flex-direction: column;
 	justify-content: center;
 	margin: 0;
-	padding: 0.875rem 1rem;
-	border: 1px solid var(--pon-rule);
+	padding: calc(var(--control-gap, 0.5rem) * 1.75) var(--field-gap, 1rem);
+	border: 1px solid var(--border-color, #dee2e6);
 	/*
 	 * A thin coloured edge gives every tile a little definition without
 	 * turning a row of six into six coloured boxes: the surface stays neutral.
 	 * border-inline-start mirrors under RTL, so the accent always sits on the
 	 * reading edge of the card.
 	 */
-	border-inline-start: 3px solid var(--pon-tile-accent, var(--border-strong, #dee2e6));
-	border-radius: 0.375rem;
-	background: var(--pon-surface);
-	/* The tile is a colour scope of its own: Argon leaves .main-right at the
-	 * light text colour in both modes, so nothing inside may inherit it. */
-	color: var(--pon-text);
-	box-shadow: 0 0 0.5rem 0 rgba(136, 152, 170, 0.1);
+	border-inline-start: 3px solid var(--pon-tile-accent, var(--border-color, #dee2e6));
+	border-radius: var(--radius-control, 0.375rem);
+	background: var(--surface-color, #fff);
+	color: var(--text-strong, #32325d);
+	box-shadow: var(--section-shadow, 0 0 0.5rem rgba(136, 152, 170, 0.1));
 }
 
 /*
@@ -148,15 +88,15 @@ html[data-argon-mode="dark"] {
 .pon-tile > dt {
 	font-size: 0.75rem;
 	line-height: 1.25;
-	color: var(--pon-muted);
+	color: var(--muted-text, #626f80);
 }
 
 .pon-tile > dd {
-	margin: 0.25rem 0 0;
+	margin-block-start: 0.25rem;
 	font-size: 1.125rem;
 	font-weight: 600;
 	line-height: 1.3;
-	color: var(--pon-text);
+	color: var(--text-strong, #32325d);
 	word-break: break-word;
 }
 
@@ -186,10 +126,10 @@ html[data-argon-mode="dark"] {
 }
 
 .pon-unit {
-	margin-left: 0.25rem;
+	margin-inline-start: 0.25rem;
 	font-size: 0.8125rem;
 	font-weight: 500;
-	color: var(--pon-muted);
+	color: var(--muted-text, #626f80);
 }
 
 /*
@@ -207,30 +147,30 @@ html[data-argon-mode="dark"] {
 }
 
 .pon-list > dt {
-	padding: 0.4375rem 0;
+	padding-block: 0.4375rem;
 	font-size: 0.8125rem;
 	line-height: 1.4;
-	color: var(--pon-muted);
+	color: var(--muted-text, #626f80);
 }
 
 .pon-list > dd {
 	margin: 0;
-	padding: 0.4375rem 0;
+	padding-block: 0.4375rem;
 	font-size: 0.875rem;
 	font-weight: 600;
 	line-height: 1.4;
-	color: var(--pon-text);
+	color: var(--text-strong, #32325d);
 	word-break: break-word;
 }
 
 .pon-list > dt,
 .pon-list > dd {
-	border-top: 1px solid var(--pon-rule);
+	border-block-start: 1px solid var(--border-muted, #e9ecef);
 }
 
 .pon-list > dt:first-child,
 .pon-list > dt:first-child + dd {
-	border-top: 0;
+	border-block-start: 0;
 }
 
 /* Counters: figures share a column start, so tabular digits line up. */
@@ -247,21 +187,21 @@ html[data-argon-mode="dark"] {
 
 	/* First visual row holds two pairs, so four children stay unlined. */
 	.pon-list--split > :nth-child(-n+4) {
-		border-top: 0;
+		border-block-start: 0;
 	}
 
 	/* Widen the gutter between the pairs, not inside a pair. */
 	.pon-list--split > dd:nth-of-type(odd) {
-		padding-right: 1.5rem;
+		padding-inline-end: 1.5rem;
 	}
 }
 
 .pon-fold .pon-subhead {
-	padding: 0.875rem 0 0.3125rem;
+	padding-block: 0.875rem 0.3125rem;
 }
 
 .pon-fold-body {
-	padding: 0.25rem 0 0.75rem;
+	padding-block: 0.25rem 0.75rem;
 }
 
 /*
@@ -280,7 +220,7 @@ html[data-argon-mode="dark"] {
 	width: 0.5rem;
 	height: 0.5rem;
 	border-radius: 50%;
-	background: var(--gray, #8898aa);
+	background: var(--muted-text, #626f80);
 }
 
 .pon-dot[data-state="ok"] {
@@ -305,9 +245,9 @@ html[data-argon-mode="dark"] {
  * value competing for the same column.
  */
 .pon-note {
-	margin-left: 0.375rem;
+	margin-inline-start: 0.375rem;
 	font-size: 0.8125rem;
-	color: var(--pon-muted);
+	color: var(--muted-text, #626f80);
 }
 
 .pon-note::before {
@@ -320,15 +260,16 @@ html[data-argon-mode="dark"] {
  * the same row lists the metric grid sits above.
  */
 .pon-fold {
-	margin: 0 1rem 1rem;
+	margin-inline: var(--section-inset, 1.25rem);
+	margin-block-end: var(--section-gap, 1rem);
 }
 
 .pon-fold > summary {
-	padding: 0.5rem 0;
+	padding-block: 0.5rem;
 	cursor: pointer;
 	font-size: 0.875rem;
 	font-weight: 600;
-	color: var(--pon-muted);
+	color: var(--muted-text, #626f80);
 }
 
 .pon-fold > summary:hover {
@@ -336,8 +277,8 @@ html[data-argon-mode="dark"] {
 }
 
 .pon-fold[open] > summary {
-	margin-bottom: 0.75rem;
-	border-bottom: 1px solid var(--pon-rule);
+	margin-block-end: 0.75rem;
+	border-block-end: 1px solid var(--border-muted, #e9ecef);
 }
 
 /*
@@ -345,10 +286,11 @@ html[data-argon-mode="dark"] {
  * child of a section, so nested group headings need their own rhythm.
  */
 .pon-subhead {
-	padding: 0.75rem 1rem 0.25rem;
+	padding-block: 0.75rem 0.25rem;
+	padding-inline: var(--field-gap, 1rem);
 	font-size: 0.875rem;
 	font-weight: 600;
-	color: var(--pon-muted);
+	color: var(--muted-text, #626f80);
 }
 
 .pon-tags {
@@ -360,13 +302,14 @@ html[data-argon-mode="dark"] {
 
 /* Row count on a fold summary: tells whether it is worth expanding. */
 .pon-count {
-	margin-left: 0.5rem;
-	padding: 0.0625rem 0.4375rem;
-	border-radius: 0.625rem;
-	background: var(--pon-chip);
+	margin-inline-start: 0.5rem;
+	padding-block: 0.0625rem;
+	padding-inline: 0.4375rem;
+	border-radius: var(--radius-pill, 999px);
+	background: var(--surface-inset, #f4f5f7);
 	font-size: 0.75rem;
 	font-weight: 500;
-	color: var(--pon-muted);
+	color: var(--muted-text, #626f80);
 }
 
 /*
@@ -385,16 +328,14 @@ html[data-argon-mode="dark"] {
 }
 
 /*
- * "PON line": extend the card's bottom frame by 4rem (per request). The theme gives
- * the card no vertical padding of its own, so the Line mode control (id
- * cbi-pon-line0-mode) sat flush on the bottom border. Pushing the card's own
- * padding-bottom to 4rem lifts the whole frame down below the control, giving a
- * clear gap. This targets the card directly (id cbi-pon-xpon) instead of the last
- * row, so it does not depend on which row happens to be last.
+ * "PON line": the theme leaves .cbi-section without vertical padding, so the
+ * last control would sit flush on the card frame. Use the theme's own section
+ * gap instead of a hard-coded 4rem, so a theme that changes its spacing stays
+ * in sync; padding-block-end is the logical form for bidi.
  * Scoped to this section only; the OMCI / EPON OAM cards keep their own framing.
  */
 #cbi-pon-xpon {
-	padding-bottom: 4rem;
+	padding-block-end: var(--section-gap, 1rem);
 }
 
 /*
@@ -440,19 +381,16 @@ html[data-argon-mode="dark"] {
  * further down.
  */
 .pon-scan > *:not(h3):not(.cbi-section-descr):not(.pon-scan__upstream) {
-	padding-left: var(--section-inset, 1.25rem);
-	padding-right: var(--section-inset, 1.25rem);
+	padding-inline: var(--section-inset, 1.25rem);
 }
 
 #pon-vlan-scan > .pon-scan__upstream {
-	margin-left: var(--section-inset, 1.25rem);
-	margin-right: var(--section-inset, 1.25rem);
-	padding-left: 0.75rem;
-	padding-right: 0.75rem;
+	margin-inline: var(--section-inset, 1.25rem);
+	padding-inline: 0.75rem;
 }
 
 .pon-scan > :last-child {
-	padding-bottom: var(--field-gap, 1rem);
+	padding-block-end: var(--field-gap, 1rem);
 }
 
 /*
@@ -464,8 +402,7 @@ html[data-argon-mode="dark"] {
  * section description, which should keep matching the other cards.
  */
 #pon-vlan-scan p:not(.cbi-section-descr):not(.pon-scan__upstream) {
-	padding-top: 0;
-	padding-bottom: 0;
+	padding-block: 0;
 }
 
 .pon-scan__row {
@@ -474,16 +411,16 @@ html[data-argon-mode="dark"] {
 	column-gap: 0.9rem;
 	row-gap: 0.25rem;
 	align-items: baseline;
-	padding: 0.55rem 0;
-	border-top: 1px solid var(--pon-rule);
+	padding-block: 0.55rem;
+	border-block-start: 1px solid var(--border-muted, #e9ecef);
 }
 
 .pon-scan > .cbi-section-descr + .pon-scan__row {
-	border-top: 0;
+	border-block-start: 0;
 }
 
 .pon-scan__label {
-	color: var(--pon-muted);
+	color: var(--muted-text, #626f80);
 	font-size: 0.875rem;
 	line-height: 1.5;
 }
@@ -525,14 +462,14 @@ html[data-argon-mode="dark"] {
 #pon-vlan-scan .pon-scan__opt input,
 #pon-vlan-scan .pon-scan__range input {
 	position: static;
-	left: auto;
+	inset-inline-start: auto;
 }
 
 .pon-scan__range {
 	display: inline-flex;
 	align-items: center;
 	gap: 0.35rem;
-	color: var(--pon-muted);
+	color: var(--muted-text, #626f80);
 }
 
 .pon-scan__range input {
@@ -540,7 +477,8 @@ html[data-argon-mode="dark"] {
 	 * widths, which would push the two numbers onto separate lines */
 	flex: 0 0 4.25rem;
 	width: 4.25rem;
-	padding: 0.25rem 0.35rem;
+	padding-block: 0.25rem;
+	padding-inline: 0.35rem;
 	text-align: center;
 	font-variant-numeric: tabular-nums;
 }
@@ -552,15 +490,15 @@ html[data-argon-mode="dark"] {
 .pon-scan__note {
 	grid-column: 2;
 	margin: 0;
-	color: var(--pon-muted);
+	color: var(--muted-text, #626f80);
 	font-size: 0.8rem;
 	line-height: 1.55;
 }
 
 .pon-scan__note--foot {
-	margin-top: 0.9rem;
-	padding-top: 0.7rem;
-	border-top: 1px solid var(--pon-rule);
+	margin-block-start: 0.9rem;
+	padding-block-start: 0.7rem;
+	border-block-start: 1px solid var(--border-muted, #e9ecef);
 }
 
 .pon-scan__actions {
@@ -568,7 +506,7 @@ html[data-argon-mode="dark"] {
 	align-items: center;
 	gap: 0.6rem;
 	flex-wrap: wrap;
-	margin: 1rem 0 0;
+	margin-block-start: 1rem;
 }
 
 .pon-scan__actions .cbi-button {
@@ -578,8 +516,8 @@ html[data-argon-mode="dark"] {
 }
 
 .pon-scan__stat {
-	margin-left: auto;
-	color: var(--pon-muted);
+	margin-inline-start: auto;
+	color: var(--muted-text, #626f80);
 	font-size: 0.85rem;
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
@@ -590,27 +528,27 @@ html[data-argon-mode="dark"] {
 	display: flex;
 	align-items: center;
 	gap: 0.7rem;
-	margin: 0.7rem 0 0;
-	padding: 0 0.15rem;
+	margin-block-start: 0.7rem;
+	padding-inline: 0.15rem;
 }
 
 .pon-scan__progress {
 	flex: 1 1 auto;
 	min-width: 0;
 	height: 0.75rem;
-	border-radius: 999px;
-	background: var(--pon-track);
+	border-radius: var(--radius-pill, 999px);
+	background: var(--progress-bg, #e9ecef);
 	overflow: hidden;
 }
 
 .pon-scan__percent {
 	flex: none;
 	width: 3.25rem;
-	text-align: right;
+	text-align: end;
 	font-size: 0.8rem;
 	font-weight: 500;
 	font-variant-numeric: tabular-nums;
-	color: var(--pon-muted);
+	color: var(--muted-text, #626f80);
 }
 
 .pon-scan__upstream {
@@ -618,21 +556,22 @@ html[data-argon-mode="dark"] {
 	flex-wrap: wrap;
 	align-items: baseline;
 	gap: 0.35rem 0.7rem;
-	margin: 0.7rem 0 0;
-	padding: 0.45rem 0.75rem;
-	border-radius: var(--border-radius-md, 8px);
-	background: var(--pon-track);
+	margin-block-start: 0.7rem;
+	padding-block: 0.45rem;
+	padding-inline: 0.75rem;
+	border-radius: var(--radius-control, 0.375rem);
+	background: var(--surface-inset, #f4f5f7);
 	font-size: 0.85rem;
 	line-height: 1.5;
 }
 
 .pon-scan__upstream-label {
-	color: var(--pon-muted);
+	color: var(--muted-text, #626f80);
 }
 
 .pon-scan__upstream-value {
 	font-weight: 500;
-	color: var(--pon-text);
+	color: var(--text-strong, #32325d);
 	word-break: break-word;
 }
 
@@ -640,8 +579,8 @@ html[data-argon-mode="dark"] {
 	position: relative;
 	width: 0;
 	height: 100%;
-	border-radius: 999px;
-	background: var(--primary);
+	border-radius: var(--radius-pill, 999px);
+	background: var(--progress-fill, var(--primary, #5e72e4));
 	overflow: hidden;
 	transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1);
 }
@@ -677,10 +616,10 @@ html[data-argon-mode="dark"] {
 }
 
 .pon-scan__summary {
-	margin: 0.75rem 0 0;
+	margin-block-start: 0.75rem;
 	font-size: 0.9rem;
 	line-height: 1.5;
-	color: var(--pon-text);
+	color: var(--text-strong, #32325d);
 }
 
 .pon-scan__summary--error {
@@ -688,14 +627,14 @@ html[data-argon-mode="dark"] {
 }
 
 .pon-scan__meta {
-	margin: 0.45rem 0 0;
+	margin-block-start: 0.45rem;
 	font-size: 0.8rem;
 	line-height: 1.5;
-	color: var(--pon-muted);
+	color: var(--muted-text, #626f80);
 }
 
 .pon-scan__hits {
-	margin-top: 1rem;
+	margin-block-start: 1rem;
 	overflow-x: auto;
 }
 
@@ -705,15 +644,15 @@ html[data-argon-mode="dark"] {
 
 .pon-scan__hits .table-titles .th {
 	font-size: 0.8rem;
-	color: var(--pon-muted);
+	color: var(--muted-text, #626f80);
 	font-weight: 500;
 }
 
 .pon-scan__empty {
-	margin: 1rem 0 0;
+	margin-block-start: 1rem;
 	font-size: 0.82rem;
 	line-height: 1.55;
-	color: var(--pon-muted);
+	color: var(--muted-text, #626f80);
 }
 
 .pon-scan__vid {
@@ -722,7 +661,7 @@ html[data-argon-mode="dark"] {
 }
 
 .pon-scan__sub {
-	color: var(--pon-muted);
+	color: var(--muted-text, #626f80);
 	font-size: 0.8rem;
 	line-height: 1.4;
 }
@@ -740,13 +679,13 @@ html[data-argon-mode="dark"] {
 }
 
 .pon-scan__action {
-	text-align: right;
+	text-align: end;
 	white-space: nowrap;
 }
 
 .pon-scan__observed {
 	list-style: none;
-	margin: 0.1rem 0 0;
+	margin-block-start: 0.1rem;
 	padding: 0;
 	width: 100%;
 }
@@ -755,14 +694,14 @@ html[data-argon-mode="dark"] {
 	display: grid;
 	grid-template-columns: 5.5rem 5.75rem minmax(0, 1fr);
 	column-gap: 0.9rem;
-	padding: 0.15rem 0;
+	padding-block: 0.15rem;
 	font-size: 0.82rem;
 	align-items: baseline;
 }
 
 .pon-scan__observed .pon-scan__frames,
 .pon-scan__observed .pon-scan__what {
-	color: var(--pon-muted);
+	color: var(--muted-text, #626f80);
 	font-variant-numeric: tabular-nums;
 }
 
@@ -770,7 +709,9 @@ html[data-argon-mode="dark"] {
 	white-space: nowrap;
 }
 
-@media (max-width: 600px) {
+/* One narrower layout at 48rem, another at 30rem. No data column is hidden:
+ * the frame count gets a shorter line instead of disappearing. */
+@media (max-width: 48rem) {
 	.pon-scan__row {
 		grid-template-columns: 1fr;
 	}
@@ -778,7 +719,7 @@ html[data-argon-mode="dark"] {
 	/* buttons and the counter no longer fit on one line: give the counter its
 	 * own row instead of letting it push past the card edge */
 	.pon-scan__stat {
-		margin-left: 0;
+		margin-inline-start: 0;
 		flex-basis: 100%;
 	}
 
@@ -787,11 +728,12 @@ html[data-argon-mode="dark"] {
 	}
 
 	.pon-scan__observed li {
-		grid-template-columns: 4.5rem minmax(0, 1fr);
+		grid-template-columns: 3.75rem 4.5rem minmax(0, 1fr);
+		column-gap: 0.5rem;
 	}
 
 	.pon-scan__observed .pon-scan__frames {
-		display: none;
+		white-space: normal;
 	}
 }
 
@@ -801,7 +743,7 @@ html[data-argon-mode="dark"] {
  * four column answer list. A grid keeps one line per hit at every width.
  */
 .pon-scan__hits {
-	margin-top: 1.25rem;
+	margin-block-start: 1.25rem;
 }
 
 .pon-scan__hit {
@@ -809,45 +751,55 @@ html[data-argon-mode="dark"] {
 	grid-template-columns: 5.5rem 5rem minmax(0, 1fr) auto;
 	column-gap: 0.9rem;
 	align-items: center;
-	padding: 0.55rem 0;
-	border-top: 1px solid var(--pon-rule);
+	padding-block: 0.55rem;
+	border-block-start: 1px solid var(--border-muted, #e9ecef);
 }
 
 .pon-scan__hit--head {
-	border-top: 0;
-	padding: 0 0 0.35rem;
-	color: var(--pon-muted);
+	border-block-start: 0;
+	padding-block-end: 0.35rem;
+	color: var(--muted-text, #626f80);
 	font-size: 0.78rem;
 }
 
 .pon-scan__hit-rows .pon-scan__hit:last-child {
-	border-bottom: 1px solid var(--pon-rule);
+	border-block-end: 1px solid var(--border-muted, #e9ecef);
 }
 
 .pon-scan__hit-proto {
 	font-size: 0.85rem;
-	color: var(--pon-muted);
+	color: var(--muted-text, #626f80);
 }
 
 .pon-scan__hit-action {
-	text-align: right;
+	text-align: end;
 	white-space: nowrap;
 }
 
 .pon-scan__hit-action .cbi-button {
-	padding: 0.3rem 0.7rem;
+	padding-block: 0.3rem;
+	padding-inline: 0.7rem;
 	font-size: 0.8rem;
 	line-height: 1.4;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 48rem) {
 	.pon-scan__hit,
 	.pon-scan__hit--head {
-		grid-template-columns: 4.5rem minmax(0, 1fr) auto;
+		grid-template-columns: 5.5rem minmax(0, 1fr) auto;
+		row-gap: 0.25rem;
 	}
 
-	.pon-scan__hit-proto,
-	.pon-scan__hit--head span:nth-child(2) {
+	/* The probe column is kept: it drops below the answer instead of being
+	 * hidden, so a narrow screen never loses the protocol that answered. */
+	.pon-scan__hit-vlan { grid-column: 1; grid-row: 1 / span 2; }
+	.pon-scan__hit-answer { grid-column: 2; grid-row: 1; }
+	.pon-scan__hit-proto { grid-column: 2; grid-row: 2; }
+	.pon-scan__hit-action { grid-column: 3; grid-row: 1 / span 2; }
+
+	/* Column headers are labels, not data: two of them can go. */
+	.pon-scan__hit--head span:nth-child(2),
+	.pon-scan__hit--head span:nth-child(4) {
 		display: none;
 	}
 }
@@ -859,19 +811,20 @@ html[data-argon-mode="dark"] {
  * right-aligned line instead. 32rem covers 430px phones as well, where the
  * three-column version still squeezed the name onto three lines.
  */
-@media (max-width: 32rem) {
+@media (max-width: 30rem) {
 	.pon-scan__hit,
 	.pon-scan__hit--head {
 		grid-template-columns: 4.5rem minmax(0, 1fr);
 		row-gap: 0.35rem;
 	}
 
+	.pon-scan__hit-vlan { grid-column: 1; grid-row: 1 / span 3; }
+	.pon-scan__hit-answer { grid-column: 2; grid-row: 1; }
+	.pon-scan__hit-proto { grid-column: 2; grid-row: 2; }
 	.pon-scan__hit-action {
 		grid-column: 2;
-	}
-
-	.pon-scan__hit--head span:nth-child(4) {
-		display: none;
+		grid-row: 3;
+		justify-self: end;
 	}
 }
 
@@ -891,7 +844,7 @@ html[data-argon-mode="dark"] {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 0.45rem 0.55rem;
-	margin: 0.15rem 0 0.35rem;
+	margin-block: 0.15rem 0.35rem;
 }
 
 .pon-scan__chip {
@@ -900,15 +853,16 @@ html[data-argon-mode="dark"] {
 	gap: 0.4rem;
 	max-width: 100%;
 	min-width: 0;
-	padding: 0.2rem 0.6rem;
-	border-radius: 999px;
-	background: var(--pon-track);
+	padding-block: 0.2rem;
+	padding-inline: 0.6rem;
+	border-radius: var(--radius-pill, 999px);
+	background: var(--surface-inset, #f4f5f7);
 	font-size: 0.8rem;
 	line-height: 1.55;
 }
 
 .pon-scan__chip-label {
-	color: var(--pon-muted);
+	color: var(--muted-text, #626f80);
 	white-space: nowrap;
 }
 
@@ -923,4 +877,43 @@ html[data-argon-mode="dark"] {
 
 .pon-scan__chip.is-error .pon-scan__chip-value {
 	color: var(--danger);
+}
+
+/*
+ * Keyboard focus. These are hand-built controls, so the theme's form-control
+ * focus rule does not reach them. The ring colour is the theme's own token and
+ * flips with light/dark; :focus-visible keeps it off mouse clicks.
+ */
+.pon-fold > summary:focus-visible,
+.pon-scan__opt input:focus-visible,
+.pon-scan__range input:focus-visible,
+.pon-scan__hit-action .cbi-button:focus-visible,
+.pon-scan__actions .cbi-button:focus-visible {
+	outline: 2px solid var(--focus-ring, #3446ab);
+	outline-offset: 2px;
+}
+
+/* Bare numeric tokens are LTR atoms too, like .pon-reading. */
+.pon-scan__vid,
+.pon-scan__percent,
+.pon-scan__frames,
+.pon-scan__stat,
+.pon-num {
+	direction: ltr;
+	unicode-bidi: isolate;
+}
+
+/* Counter columns are figures only; keep their direction under RTL as well. */
+.pon-list--numeric > dd {
+	direction: ltr;
+	unicode-bidi: isolate;
+}
+
+[dir="rtl"] .pon-scan.is-running .pon-scan__bar::after {
+	animation-name: pon-scan-sheen-rtl;
+}
+
+@keyframes pon-scan-sheen-rtl {
+	from { transform: translateX(100%); }
+	to   { transform: translateX(-100%); }
 }

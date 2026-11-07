@@ -21,7 +21,7 @@ var STYLESHEET = 'view/onu/onu.css';
  * onu.css changes (the built package gets a new URL with every release anyway,
  * this is what makes the incremental work visible before that).
  */
-var STYLESHEET_REV = '20261025h';
+var STYLESHEET_REV = '20261107a';
 
 /*
  * The pace lives in the helper, not here, and it is deliberately slow: a BRAS
@@ -41,15 +41,20 @@ var SCAN_POLL_INTERVAL = 2;
 var INTERNET_VIEW = 'admin/onu/internet';
 
 function ensureStylesheet() {
-	var base = (L.env && L.env.resource) ||
-		(((L.env && L.env.base_url) || '/luci-static/resources') + '/resources');
+	var href;
 
 	if (document.querySelector('link[data-pon-stylesheet]'))
 		return;
 
+	href = (typeof L.resource == 'function') ? L.resource(STYLESHEET) : null;
+
+	if (!href)
+		href = ((L.env && L.env.base_url) || '/luci-static/resources') + '/' + STYLESHEET;
+
+	/* Same cache key in every PON view: bump it whenever onu.css changes. */
 	document.head.appendChild(E('link', {
 		'rel': 'stylesheet',
-		'href': base + '/' + STYLESHEET + '?v=' + STYLESHEET_REV,
+		'href': href + '?v=' + STYLESHEET_REV,
 		'data-pon-stylesheet': ''
 	}));
 }
@@ -570,6 +575,7 @@ return view.extend({
 		/* No '%%' here: LuCI's format() only consumes one placeholder per
 		 * argument, so an escaped percent would survive as a literal '%%'. */
 		this.scanPercent.textContent = percent + '%';
+		this.scanProgress.setAttribute('aria-valuenow', String(percent));
 		this.scanBadge.textContent = hits.length ? String(hits.length) : '';
 		this.scanBadge.style.display = hits.length ? '' : 'none';
 
@@ -642,6 +648,7 @@ return view.extend({
 		});
 
 		this.scanHits.replaceChildren.apply(this.scanHits, this.renderHitRows(hits));
+		this.scanHitsWrap.setAttribute('aria-rowcount', String(hits.length + 1));
 		this.scanHitsWrap.style.display = hits.length ? '' : 'none';
 		this.scanEmpty.style.display = hits.length ? 'none' : '';
 
@@ -694,15 +701,21 @@ return view.extend({
 			]);
 		};
 
-		var rangeInputs = E('span', { 'class': 'pon-scan__range' }, [
+		var rangeInputs = E('span', {
+			'class': 'pon-scan__range',
+			'role': 'group',
+			'aria-label': _('VLAN detection')
+		}, [
 			E('input', {
 				'type': 'text', 'id': 'pon-vlan-scan-from', 'value': '1',
-				'disabled': true, 'inputmode': 'numeric'
+				'disabled': true, 'inputmode': 'numeric',
+				'aria-label': _('First VLAN')
 			}),
 			'–',
 			E('input', {
 				'type': 'text', 'id': 'pon-vlan-scan-to', 'value': '4094',
-				'disabled': true, 'inputmode': 'numeric'
+				'disabled': true, 'inputmode': 'numeric',
+				'aria-label': _('Last VLAN')
 			})
 		]);
 
@@ -715,7 +728,17 @@ return view.extend({
 		};
 
 		this.scanBar = E('div', { 'class': 'pon-scan__bar' });
-		this.scanPercent = E('span', { 'class': 'pon-scan__percent' }, '0%');
+		this.scanProgress = E('div', {
+			'class': 'pon-scan__progress',
+			'role': 'progressbar',
+			'aria-label': _('VLAN detection'),
+			'aria-valuemin': '0',
+			'aria-valuemax': '100',
+			'aria-valuenow': '0'
+		}, [ this.scanBar ]);
+		this.scanPercent = E('span', {
+			'class': 'pon-scan__percent', 'aria-hidden': 'true'
+		}, '0%');
 		this.scanUpstreamValue = E('span', { 'class': 'pon-scan__upstream-value' }, '');
 		this.scanUpstream = E('p', { 'class': 'pon-scan__upstream', 'style': 'display:none' }, [
 			E('span', { 'class': 'pon-scan__upstream-label' }, _('Upstream device')),
@@ -723,13 +746,19 @@ return view.extend({
 		]);
 		this.scanStat = E('span', { 'class': 'pon-scan__stat' }, '');
 		this.scanBadge = E('span', { 'class': 'pon-count' }, '-');
-		this.scanSummary = E('p', { 'class': 'pon-scan__summary' }, _('Reading the scan state...'));
+		this.scanSummary = E('p', {
+			'class': 'pon-scan__summary', 'role': 'status', 'aria-live': 'polite'
+		}, _('Reading the scan state...'));
 		this.scanLine = E('p', { 'class': 'pon-scan__meta' }, '');
 		this.scanInuse = E('p', { 'class': 'pon-scan__meta' }, '');
 		this.scanUntaggedNote = E('p', { 'class': 'pon-scan__meta', 'style': 'display:none' },
 			_('An untagged answer means the line carries the service without a VLAN: use transparent mode UNTAG on the Internet page.'));
 		this.scanHits = E('div', { 'class': 'pon-scan__hit-rows', 'role': 'rowgroup' });
-		this.scanHitsWrap = E('div', { 'class': 'pon-scan__hits', 'role': 'table', 'style': 'display:none' }, [
+		this.scanHitsWrap = E('div', {
+			'class': 'pon-scan__hits', 'role': 'table',
+			'aria-label': _('Answer from the line'), 'aria-rowcount': '1',
+			'style': 'display:none'
+		}, [
 			E('div', { 'class': 'pon-scan__hit pon-scan__hit--head', 'role': 'row' }, [
 				E('span', { 'role': 'columnheader' }, _('VLAN')),
 				E('span', { 'role': 'columnheader' }, _('Probe')),
@@ -813,7 +842,7 @@ return view.extend({
 			]),
 
 			E('div', { 'class': 'pon-scan__progress-row' }, [
-				E('div', { 'class': 'pon-scan__progress' }, [ this.scanBar ]),
+				this.scanProgress,
 				this.scanPercent
 			]),
 			this.scanSummary,
