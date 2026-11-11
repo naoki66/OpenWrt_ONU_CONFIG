@@ -430,31 +430,27 @@ OMCI 区块里 `model` 紧挨在 `equipment_id` 之下、`hardware_version` 之�
 
 #### 身份字段留空 = 按设备自报，不是占位常量
 
-硬件身份页的身份字段（`vendor_id` / `equipment_id` / `model` / `hardware_version` /
-`software_version`）留空时**不是**写死成占位值，而是由守护进程按这台设备本身补齐，因此页面上的
-空框读作「按设备真实身份上报」：
+硬件身份页的铭牌字段（`equipment_id` / `model` / `hardware_version` / `software_version`）
+留空时**不是**写死成占位值，而是由守护进程按这台设备本身补齐，因此页面上的空框读作「按设备
+真实身份上报」；厂商 ID 则完全不提供配置，始终由守护进程从注册序列号取值：
 
-| 字段 | 留空时的取值 | 为什么 |
+| 字段 | 取值 | 为什么 |
 | --- | --- | --- |
-| `vendor_id`（厂商 ID） | 注册所用序列号的前四个字节（`xpon/active_serial_number`） | G.988 就把 ONU-G 属性 1 定义为序列号的厂商字节；上报别的值会和 OLT 刚注册的 SN 自相矛盾 |
+| `vendor_id`（厂商 ID，不可配置） | 始终为注册所用序列号的前四个字节（`xpon/active_serial_number`） | G.988 就把 ONU-G 属性 1 定义为序列号的厂商字节；上报别的值会和 OLT 刚注册的 SN 自相矛盾，旧配置里的残留值同样忽略 |
 | `equipment_id` / `model`（设备标识 / 设备型号） | 板型名称（`/tmp/sysinfo/model`，如 `Gemtek XG2010G`） | 铭牌型号是 OLT 台账要的名字，`AN7581-XG-PON-ONU` 这类占位串不是 |
 | `hardware_version`（硬件版本） | 板型名称 | 上报 SoC 名（`AN7581`）对 OLT 台账没有意义 |
 | `software_version`（软件版本，即主/备软件版本） | 当前镜像的发布版本（`/etc/openwrt_release`，如 `23.05.4`；开发版取 `DISTRIB_REVISION`） | ME 7 的两个 image 报同一个版本，占位写 `OpenWrt` 等于没有版本信息 |
 
-显式填写的值始终优先；只有连系统也答不上来时，才回落到 `OWRT` / `AN7581-XG-PON-ONU` /
-`AN7581` / `OpenWrt`。OAM 侧同理只补 `vendor_id`、`software_version`、`firmware_version`，
-CTC 的 `model`、`hardware_version`、`chipset_id` 是定长编码，保持各自默认值。
+显式填写的铭牌字段始终优先；`vendor_id` 不再提供配置（前端不显示，后端也不读取该选项），
+只有连系统也答不上来时，才回落到 `ZTEG` / `AN7581-XG-PON-ONU` / `AN7581` / `OpenWrt`。
+OAM 侧同理只补 `software_version`、`firmware_version`，CTC 的 `model`、`hardware_version`、
+`chipset_id` 是定长编码，保持各自默认值。
 
-> ⚠️ **厂商 ID 输入框里的默认值必须是 `placeholder`，不能是 `cfgvalue` 派生出来的值。**
-> LuCI 只写控件被改过的字段（`isChanged()` 拿控件值与 `cfgvalue()` 比），把派生值填进框里
-> 会显得"已经设置"，实际 UCI 里仍然是空的——现场表现就是"框里明明写着 `ZTEG`，OLT 读到的
-> 还是 `OWRT`"。占位提示既说清了留空是什么意思，也不会冻结这个值。
->
-> 另外，驱动只在线路 opened 时才把 pending 身份锁存成 active（`airoha-xpon-main.c`
+> 驱动只在线路 opened 时才把 pending 身份锁存成 active（`airoha-xpon-main.c`
 > 的 `identity.active_identity = identity.pending_identity`），守护进程启动时读到的
 > `active_serial_number` 常常还是 `none`。因此厂商 ID 必须与 ONU-G 属性 3 一起刷新：
-> `Mib::set_onu_serial()` 在 `vendor_id` 不是配置里写死的时候，同时把属性 1 更新成该
-> 序列号的前四个字节，晚到的 SN 也能跟上；OAM 侧则在拿到 SN 后重新 adopt 一次。
+> `Mib::set_onu_serial()` 总是把属性 1 更新成该序列号的前四个字节，晚到的 SN 也能跟上；
+> OAM 侧则在拿到 SN 后重新 adopt 一次。
 
 ### ONU 类型与运营商制式：走「ONU 能力」ME，不走 ONU2-G 属性 3
 

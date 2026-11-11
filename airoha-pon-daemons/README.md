@@ -26,7 +26,6 @@ config omci 'line0_omci'
 	option omcc_version '0xb0'
 	option disable_enhanced_security '0'
 	option alloc_id_timeout '30'
-	option vendor_id 'ABCD'
 	option equipment_id ''
 	option model ''
 	option hardware_version ''
@@ -88,9 +87,9 @@ EPON OAM 在无报文时也检查 carrier 及其变化计数，注销/重新注�
 CTC 重新协商版本时同样清除旧认证。业务就绪标志按内核实际值核对，发布失败后
 继续重试。EPON 的 LLID 和数据通道仍由驱动配置，不使用 OMCI 的 GEM 恢复流程。
 
-The identity options (`vendor_id`, `equipment_id`, `model`, `hardware_version`, `software_version`) describe the unit itself, so an empty value is read from the running system instead of being reported as a placeholder: the vendor ID follows the vendor bytes of the serial number the line registers with, the equipment ID, model and hardware version follow the board model name, and the software version follows the release of the running image (`/etc/openwrt_release`, for example `23.05.4`, or its revision on a development build). A value set here always wins; the placeholders only appear on a unit that cannot answer for itself. On the EPON side the same rule fills `vendor_id`, `software_version` and `firmware_version`; `model`, `hardware_version` and `chipset_id` are CTC's own fixed-width codes and keep their defaults.
+The identity options (`equipment_id`, `model`, `hardware_version`, `software_version`) describe the unit itself, so an empty value is read from the running system instead of being reported as a placeholder: the equipment ID, model and hardware version follow the board model name, and the software version follows the release of the running image (`/etc/openwrt_release`, for example `23.05.4`, or its revision on a development build). The vendor ID is not configurable: it is always the first four bytes of the serial number the line registers with, so a value left in UCI by an older build is ignored. The placeholders only appear on a unit that cannot answer for itself. On the EPON side the same rule fills `software_version` and `firmware_version`; `model`, `hardware_version` and `chipset_id` are CTC's own fixed-width codes and keep their defaults.
 
-身份字段（`vendor_id`、`equipment_id`、`model`、`hardware_version`、`software_version`）描述的是这台设备本身，因此留空时按运行中的系统取值，而不是上报占位常量：厂商 ID 取这条线注册所用序列号的厂商字节，设备标识、设备型号与硬件版本取板型名称，软件版本取当前镜像的发布版本（`/etc/openwrt_release`，如 `23.05.4`；开发版取修订号）。此处显式填写的值始终优先，占位值只在设备自己也答不上来时才出现。EPON 侧同样处理 `vendor_id`、`software_version`、`firmware_version`；`model`、`hardware_version`、`chipset_id` 是 CTC 自己的定长编码，保持原有默认值。
+身份字段（`equipment_id`、`model`、`hardware_version`、`software_version`）描述的是这台设备本身，因此留空时按运行中的系统取值，而不是上报占位常量：设备标识、设备型号与硬件版本取板型名称，软件版本取当前镜像的发布版本（`/etc/openwrt_release`，如 `23.05.4`；开发版取修订号）。厂商 ID 不提供配置：始终取这条线注册所用序列号的前四个字节，旧配置里残留的值会被忽略。占位值只在设备自己也答不上来时才出现。EPON 侧同样处理 `software_version` 和 `firmware_version`；`model`、`hardware_version`、`chipset_id` 是 CTC 自己的定长编码，保持原有默认值。
 
 ## CLI
 

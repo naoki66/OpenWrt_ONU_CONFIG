@@ -490,6 +490,29 @@ return view.extend({
 		m.readonly = readonly;
 
 		/*
+		 * The ONU identity vendor IDs (OMCI and OAM) are always derived from the
+		 * serial number, so the form no longer offers them. A value an older
+		 * build left in UCI is ignored by the daemons; drop it on save so the
+		 * stored configuration reflects that.
+		 */
+		var saveMap = m.save.bind(m);
+
+		m.save = function() {
+			[ 'omci', 'oam' ].forEach(function(type) {
+				var sections = uci.sections('pon', type) || [];
+
+				for (var i = 0; i < sections.length; i++) {
+					var sid = sections[i].name || sections[i]['.name'] || sections[i].sid;
+
+					if (sid)
+						uci.unset('pon', sid, 'vendor_id');
+				}
+			});
+
+			return saveMap.apply(this, arguments);
+		};
+
+		/*
 		 * The line mode lives on the xpon section and decides which ONU identity
 		 * block (OMCI for GPON/XG-PON/XGS-PON, OAM for EPON) applies. Show it
 		 * once here at the hardware-identity level instead of duplicating it in
@@ -532,39 +555,6 @@ return view.extend({
 		 */
 		var boardSerial = state.boardSerial || '';
 
-		function effectiveSerial(sectionId, override) {
-			if (override != null && override !== '')
-				return String(override);
-
-			var line = uci.get('pon', sectionId, 'line');
-			var saved = line ? uci.get('pon', line, 'serial_number') : null;
-
-			return String(saved || boardSerial || '');
-		}
-
-		function vendorPrefixFrom(serial) {
-			return serial ? serial.substring(0, 4) : '';
-		}
-
-		/*
-		 * The SN override set on the line, when there is one: it wins over the
-		 * burned value for the serial number and for the vendor prefix derived
-		 * from it.
-		 */
-		function serialOverride() {
-			var lines = uci.sections('pon', 'xpon') || [];
-
-			for (var i = 0; i < lines.length; i++) {
-				var sid = lines[i].name || lines[i]['.name'] || lines[i].sid;
-				var saved = sid ? uci.get('pon', sid, 'serial_number') : null;
-
-				if (saved)
-					return saved;
-			}
-
-			return null;
-		}
-
 		var serialOption = s.option(form.Value, '_serial_number', _('Serial number (SN)'));
 		serialOption.placeholder = boardSerial;
 		serialOption.rmempty = true;
@@ -587,33 +577,11 @@ return view.extend({
 		serialOption.description = _('Overrides the serial number burned into the board identity. Leave empty to register under the burned value.');
 
 		/*
-		 * Vendor ID is the four-character vendor code of the serial number, so an
-		 * unset value reports the first four characters of the serial number the
-		 * line registers with. The default is shown as a placeholder rather than
-		 * as a value: LuCI only writes a field the operator changed, so a value
-		 * placed in the box would look set while UCI stayed empty - and an
-		 * operator who then changed the SN would keep reporting the old prefix.
+		 * The OMCI vendor ID is the four-character vendor code of the serial
+		 * number (G.988 ONU-G attribute 1), so it is not configurable: the
+		 * daemon reports the first four bytes of the serial number the line
+		 * registers with.
 		 */
-		var vendorOption = s.option(form.Value, 'vendor_id', _('Vendor ID'));
-		vendorOption.rmempty = true;
-		vendorOption.validate = asciiLength(4, 4);
-		vendorOption.placeholder = vendorPrefixFrom(serialOverride() || boardSerial);
-		vendorOption.description = _('Usually the same as the first four characters of the serial number.');
-
-		/*
-		 * Keep the shown default in sync while the SN is being typed, and leave
-		 * the stored value alone: typing into the vendor box is what names a
-		 * vendor explicitly.
-		 */
-		serialOption.onchange = function(ev, sectionId, value) {
-			var node = vendorOption.getUIElement(sectionId);
-			var input = node
-				? (node.tagName === 'INPUT' ? node : node.querySelector('input'))
-				: null;
-
-			if (input)
-				input.placeholder = vendorPrefixFrom(effectiveSerial(sectionId, value));
-		};
 
 	o = s.option(form.Value, 'equipment_id', _('Equipment ID'));
 	o.rmempty = true;
@@ -653,10 +621,12 @@ return view.extend({
 			return sectionUsesEpon(sectionId);
 		};
 
-		o = s.option(form.Value, 'vendor_id', _('Vendor ID'));
-	o.rmempty = true;
-	o.validate = asciiLength(4, 4);
-	o.placeholder = vendorPrefixFrom(serialOverride() || boardSerial);
+		/*
+		 * The OAM vendor ID is the first four bytes of the CTC serial number
+		 * this ONU registers with, so it is not configurable either: the agent
+		 * re-adopts it once the driver latches the serial number, which can
+		 * happen after the agent starts.
+		 */
 
 	o = s.option(form.Value, 'model', _('ONU short model'));
 	o.rmempty = true;

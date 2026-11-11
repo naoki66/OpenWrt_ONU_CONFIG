@@ -5,13 +5,12 @@ use std::io;
 use crate::config::Section;
 use crate::runtime::HostIdentity;
 
-/// Vendor code reported when neither the configuration nor the serial number
-/// names one.
+/// Vendor code reported while the serial number is not known yet.
 ///
 /// The CTC ONU serial number is reported as vendor bytes followed by the model
 /// code, so an unset vendor ID follows the serial number this ONU registers
 /// with instead of contradicting it.
-const VENDOR_ID_FALLBACK: &[u8] = b"OWRT";
+const VENDOR_ID_FALLBACK: &[u8] = b"ZTEG";
 
 /// Software version reported when the running image does not name itself.
 const SOFTWARE_VERSION_FALLBACK: &[u8] = b"OpenWrt";
@@ -21,14 +20,8 @@ pub struct OamConfig {
     pub operator: String,
     pub ctc_oui: [u8; 3],
     pub ctc_versions: Vec<u8>,
+    /// The vendor bytes of the registered serial number.
     pub vendor_id: Vec<u8>,
-    /// Whether `vendor_id` came from the configuration.
-    ///
-    /// A vendor ID that follows the serial number has to keep following it: the
-    /// driver latches the registration identity when the line opens, which can
-    /// be after this agent starts, so the serial number may still be missing
-    /// when the identity is first adopted.
-    pub vendor_id_configured: bool,
     pub model: Vec<u8>,
     pub equipment_id: Vec<u8>,
     pub hardware_version: Vec<u8>,
@@ -47,7 +40,6 @@ impl Default for OamConfig {
             ctc_oui: [0x11, 0x11, 0x11],
             ctc_versions: vec![0x21, 0x30],
             vendor_id: Vec::new(),
-            vendor_id_configured: false,
             model: b"AN75".to_vec(),
             equipment_id: b"AN75".to_vec(),
             hardware_version: b"AN7581".to_vec(),
@@ -70,11 +62,14 @@ impl OamConfig {
     /// than pinned as constants. The CTC model and hardware fields are narrow
     /// fixed-width codes, so they keep their own defaults.
     pub fn adopt_system_identity(&mut self, host: &HostIdentity, serial: Option<&[u8; 8]>) {
-        if !self.vendor_id_configured {
-            self.vendor_id = serial
-                .map(|serial| serial[..4].to_vec())
-                .unwrap_or_else(|| VENDOR_ID_FALLBACK.to_vec());
-        }
+        /*
+         * The vendor code is always the first four bytes of the serial number
+         * the line registers with; a value left in UCI by an older build must
+         * not take precedence over it.
+         */
+        self.vendor_id = serial
+            .map(|serial| serial[..4].to_vec())
+            .unwrap_or_else(|| VENDOR_ID_FALLBACK.to_vec());
 
         let firmware = host
             .firmware
@@ -106,7 +101,6 @@ impl OamConfig {
             }
         }
         for (name, destination) in [
-            ("vendor_id", &mut config.vendor_id),
             ("model", &mut config.model),
             ("equipment_id", &mut config.equipment_id),
             ("hardware_version", &mut config.hardware_version),
@@ -119,10 +113,6 @@ impl OamConfig {
                 *destination = value.as_bytes().to_vec();
             }
         }
-        /* A vendor ID written into the configuration is a decision, an empty
-         * one is not: the serial number decides what the vendor code is. */
-        config.vendor_id_configured = !config.vendor_id.is_empty();
-
         if let Some(value) = section
             .option("chipset_id")
             .filter(|value| !value.is_empty())
@@ -280,7 +270,9 @@ mod tests {
     }
 
     #[test]
-    fn a_configured_identity_is_never_overwritten() {
+    fn version_fields_stay_configured_while_the_vendor_follows_the_serial() {
+        // A vendor ID left in UCI by an older build is ignored: the serial
+        // number the line registers with decides the vendor code.
         let config = PonConfig::parse(
             "config oam 'line0_oam'\n\
              \toption line 'line0'\n\
@@ -300,7 +292,7 @@ mod tests {
             Some(b"GTKM\x12\x34\x56\x78"),
         );
 
-        assert_eq!(oam.vendor_id, b"ABCD");
+        assert_eq!(oam.vendor_id, b"GTKM");
         assert_eq!(oam.software_version, b"V1.0.0");
         assert_eq!(oam.firmware_version, b"V1.0.0");
     }

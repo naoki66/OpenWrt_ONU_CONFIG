@@ -3,13 +3,12 @@
 use crate::config::Section;
 use crate::runtime::HostIdentity;
 
-/// Vendor code reported when neither the configuration nor the serial number
-/// names one.
+/// Vendor code reported while the serial number is not known yet.
 ///
 /// This is a last resort and not an answer: G.988 defines ONU-G attribute 1 as
 /// the vendor bytes of the serial number, so the serial number is what names
 /// the vendor on every line that has one.
-const VENDOR_ID_FALLBACK: &[u8] = b"OWRT";
+const VENDOR_ID_FALLBACK: &[u8] = b"ZTEG";
 
 /// Software version reported when the running image does not name itself.
 const SOFTWARE_VERSION_FALLBACK: &[u8] = b"OpenWrt";
@@ -168,15 +167,8 @@ pub struct IdentityConfig {
     pub disable_enhanced_security: bool,
     /// Seconds a data path may wait for PLOAM Alloc-IDs before it is reported as failed; 0 never fails.
     pub alloc_id_timeout: u32,
-    /// Empty follows the vendor bytes of the serial number.
+    /// The vendor bytes of the registered serial number.
     pub vendor_id: Vec<u8>,
-    /// Whether `vendor_id` came from the configuration.
-    ///
-    /// A vendor ID that follows the serial number has to keep following it: the
-    /// driver latches the registration identity when the line opens, which can
-    /// be after this agent starts, so the serial number may still be missing
-    /// when the identity is first adopted.
-    pub vendor_id_configured: bool,
     pub equipment_id: Vec<u8>,
     /// Equipment model name from the nameplate, reported with the equipment ID.
     pub model: Vec<u8>,
@@ -201,7 +193,6 @@ impl Default for IdentityConfig {
             disable_enhanced_security: false,
             alloc_id_timeout: 30,
             vendor_id: Vec::new(),
-            vendor_id_configured: false,
             equipment_id: Vec::new(),
             model: Vec::new(),
             hardware_version: Vec::new(),
@@ -254,7 +245,6 @@ impl IdentityConfig {
         }
 
         for (name, destination) in [
-            ("vendor_id", &mut config.vendor_id),
             ("equipment_id", &mut config.equipment_id),
             ("model", &mut config.model),
             ("hardware_version", &mut config.hardware_version),
@@ -293,10 +283,6 @@ impl IdentityConfig {
             );
             config.loid_password.clear();
         }
-
-        /* A vendor ID written into the configuration is a decision, an empty
-         * one is not: the serial number decides what the vendor code is. */
-        config.vendor_id_configured = !config.vendor_id.is_empty();
 
         /*
          * Read after the identity fields, because an unset option is not "no
@@ -413,19 +399,23 @@ impl IdentityConfig {
     /// Fill the fields this configuration left empty from the unit that runs it.
     ///
     /// The identity an OLT reads describes the unit rather than the userspace
-    /// reporting it. The vendor ID is defined as the vendor bytes of the serial
-    /// number the ONU registers with, so a placeholder there would contradict
-    /// the serial number the OLT has just registered; the software version
-    /// belongs to the running image and the hardware version to the board, and
-    /// both are read from the system instead of being pinned as constants. A
-    /// field the configuration names explicitly is never overwritten, and the
-    /// placeholders below only cover a unit that cannot answer for itself.
+    /// reporting it. The vendor ID is always derived from the serial number the
+    /// ONU registers with, because a value that contradicts that serial number
+    /// would be reported by the OLT's own registration record; the software
+    /// version belongs to the running image and the hardware version to the
+    /// board, and both are read from the system instead of being pinned as
+    /// constants. A nameplate field the configuration names explicitly is never
+    /// overwritten, and the placeholders below only cover a unit that cannot
+    /// answer for itself.
     pub fn adopt_system_identity(&mut self, host: &HostIdentity) {
-        if !self.vendor_id_configured {
-            self.vendor_id = self
-                .serial_vendor_id()
-                .unwrap_or_else(|| VENDOR_ID_FALLBACK.to_vec());
-        }
+        /*
+         * The vendor code is always the vendor bytes of the serial number the
+         * line registers with; a value left in UCI by an older build must not
+         * take precedence over it.
+         */
+        self.vendor_id = self
+            .serial_vendor_id()
+            .unwrap_or_else(|| VENDOR_ID_FALLBACK.to_vec());
         if self.equipment_id.is_empty() {
             self.equipment_id = host
                 .model
@@ -560,7 +550,9 @@ mod tests {
     }
 
     #[test]
-    fn a_configured_identity_is_never_overwritten() {
+    fn nameplate_fields_stay_configured_while_the_vendor_follows_the_serial() {
+        // A vendor ID left in UCI by an older build is ignored: the serial
+        // number the line registers with decides the vendor code.
         let config = PonConfig::parse(
             "config omci 'line0_omci'\n\
              \toption line 'line0'\n\
@@ -579,7 +571,7 @@ mod tests {
             firmware: Some(b"23.05.4".to_vec()),
         });
 
-        assert_eq!(identity.vendor_id, b"ABCD");
+        assert_eq!(identity.vendor_id, b"GTKM");
         assert_eq!(identity.model, b"NAME-PLATE");
         assert_eq!(identity.hardware_version, b"V1.0");
         assert_eq!(identity.software_version, b"V1.0.0");
@@ -597,7 +589,7 @@ mod tests {
         assert_eq!(identity.equipment_id, EQUIPMENT_ID_FALLBACK);
         assert_eq!(identity.hardware_version, HARDWARE_VERSION_FALLBACK);
         assert_eq!(identity.software_version, SOFTWARE_VERSION_FALLBACK);
-        assert_eq!(identity.onu_g_serial(), b"OWRT\0\0\0\0");
+        assert_eq!(identity.onu_g_serial(), b"ZTEG\0\0\0\0");
     }
 
     #[test]

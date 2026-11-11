@@ -133,6 +133,31 @@ migrate_registration_ids() {
 	fi
 }
 
+# The ONU identity vendor ID is derived from the registered serial number, so a
+# value left on the OMCI or OAM section by an older package is dead config: drop
+# it once so the stored file no longer implies an override.
+migrate_vendor_pair() {
+	local current
+
+	config_get current "$1" vendor_id
+	[ -n "$current" ] || return 0
+
+	uci delete "pon.$1.vendor_id"
+	MIGRATED=1
+}
+
+migrate_vendor_ids() {
+	MIGRATED=0
+	config_load pon
+	config_foreach migrate_vendor_pair omci
+	config_foreach migrate_vendor_pair oam
+
+	if [ "$MIGRATED" = 1 ]; then
+		uci commit pon
+		logger -t pon "dropped the legacy ONU vendor_id option"
+	fi
+}
+
 apply_line() {
 	local section="$1"
 	local device mode serial registration auth_mode loid effective_auth
@@ -242,11 +267,13 @@ apply_all_lines() {
 
 start_service() {
 	migrate_registration_ids
+	migrate_vendor_ids
 	apply_all_lines
 }
 
 reload_service() {
 	migrate_registration_ids
+	migrate_vendor_ids
 	apply_all_lines
 }
 
