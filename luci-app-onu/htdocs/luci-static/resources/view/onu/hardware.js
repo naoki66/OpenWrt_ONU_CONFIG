@@ -586,16 +586,19 @@ return view.extend({
 	o = s.option(form.Value, 'equipment_id', _('Equipment ID'));
 	o.rmempty = true;
 	o.validate = asciiLength(1, 20);
+	o.description = _('Reported as the ONU2-G equipment ID; takes precedence over the device model.');
 
 	/*
 	 * The device model is the human-readable equipment name, distinct from the
 	 * EPON OAM short model further down: that one is the four-byte CTC code,
 	 * while this is the full nameplate designation the operator provisions.
+	 * ONU2-G has a single equipment ID attribute, so this name is reported only
+	 * when the equipment ID above is empty.
 	 */
 	o = s.option(form.Value, 'model', _('Device model'));
 	o.rmempty = true;
 	o.validate = asciiLength(1, 20);
-	o.description = _('Equipment model name from the nameplate, reported to the OLT as the equipment ID.');
+	o.description = _('Equipment model name from the nameplate, used as the equipment ID when that field is empty.');
 
 	o = s.option(form.Value, 'hardware_version', _('Hardware version'));
 	o.rmempty = true;
@@ -605,11 +608,7 @@ return view.extend({
 	o.rmempty = true;
 	o.validate = asciiLength(1, 14);
 
-	o = s.option(form.Value, 'operator_id', _('Operator ID'));
-	o.rmempty = true;
-	o.validate = asciiLength(1, 4);
-
-	o = s.option(form.DummyValue, '_operator_id_tip', _('Note'));
+	o = s.option(form.DummyValue, '_nameplate_tip', _('Note'));
 	o.rawhtml = true;
 	o.default = _('The above information should match the equipment nameplate.');
 
@@ -657,7 +656,7 @@ return view.extend({
 	o.default = '4';
 	o.datatype = 'range(1,64)';
 
-	o = s.option(form.DummyValue, '_operator_id_tip', _('Note'));
+	o = s.option(form.DummyValue, '_nameplate_tip', _('Note'));
 	o.rawhtml = true;
 	o.default = _('The above information should match the equipment nameplate.');
 		/*

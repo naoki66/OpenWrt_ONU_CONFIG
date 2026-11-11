@@ -331,13 +331,13 @@ impl Mib {
         mib.insert(CLASS_ONU_G, 0, onu_g);
 
         // ONU2-G capabilities mirror the autonomous T-CONT, queue, and GEM capacity below.
-        // The equipment ID attribute carries the model name when one is configured,
-        // falling back to the equipment ID so an unset model keeps the previous wire
-        // value instead of advertising an empty name.
-        let model_name = if identity.model.is_empty() {
-            identity.equipment_id.clone()
-        } else {
+        // Attribute 1 is the equipment ID: a configured equipment ID wins, and an
+        // empty one falls back to the device model, so both nameplate fields have a
+        // path to the wire and neither leaves the attribute blank.
+        let equipment_id = if identity.equipment_id.is_empty() {
             identity.model.clone()
+        } else {
+            identity.equipment_id.clone()
         };
         /*
          * Attribute 3 is the vendor product code, a vendor-specific product
@@ -348,7 +348,7 @@ impl Mib {
          */
         let vendor_product_code = 0u16.to_be_bytes();
         let onu2_g = ManagedEntity::default()
-            .read_only(1, fixed_width(&model_name, 20))
+            .read_only(1, fixed_width(&equipment_id, 20))
             .read_only(2, vec![identity.omcc_version])
             .read_only(3, vendor_product_code.to_vec())
             .read_only(4, vec![1])
@@ -417,7 +417,7 @@ impl Mib {
         for capability in identity.carrier.capabilities() {
             let capability_me = ManagedEntity::default()
                 .read_only(1, fixed_width(capability.operator_id, 4))
-                .read_only(2, vec![identity.spec_version_for(capability)])
+                .read_only(2, vec![capability.spec_version])
                 .read_only(3, vec![identity.onu_type])
                 .read_only(4, vec![ONU_TX_POWER_CONTROL_NONE]);
             mib.insert(capability.class_id, 0, capability_me);
@@ -431,7 +431,7 @@ impl Mib {
          */
         if identity.advertise_ctc_loid_auth() {
             let ctc_auth = ManagedEntity::default()
-                .read_only(1, fixed_width(&identity.operator_id, 4))
+                .read_only(1, fixed_width(identity.loid_auth_operator_id(), 4))
                 .read_only(2, fixed_width(&identity.loid, 24))
                 .read_only(3, fixed_width(&identity.loid_password, 12))
                 .read_write(4, vec![0]);
@@ -1981,13 +1981,13 @@ mod tests {
     }
 
     /*
-     * The equipment ID attribute of ONU2-G carries the model name when one is
-     * configured. It must never end up empty: an ONU that advertises a blank
-     * model name is reported as broken by OLT inventory collection, so an
-     * unset model falls back to the equipment ID.
+     * The equipment ID attribute of ONU2-G carries the configured equipment ID
+     * and falls back to the device model when that field is empty. It must never
+     * end up empty: an ONU that advertises a blank name is reported as broken by
+     * OLT inventory collection.
      */
     #[test]
-    fn the_model_name_is_reported_as_the_equipment_id() {
+    fn the_equipment_id_prefers_the_configured_value() {
         let mut identity = IdentityConfig {
             equipment_id: b"EQID".to_vec(),
             model: b"MY-MODEL".to_vec(),
@@ -1997,16 +1997,16 @@ mod tests {
 
         assert_eq!(
             mib.entities[&(CLASS_ONU2_G, 0)].attributes[&1].value,
-            fixed_width(b"MY-MODEL", 20)
+            fixed_width(b"EQID", 20)
         );
 
-        // An unset model keeps the equipment ID instead of advertising blanks.
-        identity.model = Vec::new();
+        // An unset equipment ID falls back to the model instead of advertising blanks.
+        identity.equipment_id = Vec::new();
         let mut mib = Mib::from_identity(&identity);
 
         assert_eq!(
             mib.entities[&(CLASS_ONU2_G, 0)].attributes[&1].value,
-            fixed_width(b"EQID", 20)
+            fixed_width(b"MY-MODEL", 20)
         );
     }
 

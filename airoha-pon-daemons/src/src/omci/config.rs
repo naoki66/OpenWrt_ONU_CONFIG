@@ -69,7 +69,7 @@ pub const ONU_TX_POWER_CONTROL_NONE: u8 = 0;
 pub struct CapabilityMe {
     pub class_id: u16,
     pub operator_id: &'static [u8],
-    /// Spec version reported when the line does not name one.
+    /// Spec version this carrier's capability ME reports.
     pub spec_version: u8,
 }
 
@@ -92,6 +92,13 @@ pub const CUC_ONU_CAPABILITY: CapabilityMe = CapabilityMe {
     operator_id: b"CUC",
     spec_version: 3,
 };
+
+/// Operator ID a Mobile line reports in the CTC LOID authentication ME.
+///
+/// Mobile has no capability ME, but its lines can still register with a LOID,
+/// and that ME names the operator it belongs to. The value is exactly four
+/// bytes, so the fixed-width encoding needs no padding.
+pub const CMCC_OPERATOR_ID: &[u8] = b"CMCC";
 
 /// Which carrier capability ME, if any, a line offers.
 ///
@@ -162,15 +169,13 @@ pub struct IdentityConfig {
     pub onu_type: u8,
     /// Which carrier capability ME the line offers.
     pub carrier: CarrierProfile,
-    /// Spec version byte for that ME; unset follows the carrier's default.
-    pub carrier_spec: Option<u8>,
     pub disable_enhanced_security: bool,
     /// Seconds a data path may wait for PLOAM Alloc-IDs before it is reported as failed; 0 never fails.
     pub alloc_id_timeout: u32,
     /// The vendor bytes of the registered serial number.
     pub vendor_id: Vec<u8>,
     pub equipment_id: Vec<u8>,
-    /// Equipment model name from the nameplate, reported with the equipment ID.
+    /// Equipment model name from the nameplate, reported when the equipment ID is empty.
     pub model: Vec<u8>,
     /// Empty follows the board model.
     pub hardware_version: Vec<u8>,
@@ -178,7 +183,6 @@ pub struct IdentityConfig {
     pub software_version: Vec<u8>,
     pub loid: Vec<u8>,
     pub loid_password: Vec<u8>,
-    pub operator_id: Vec<u8>,
     pub serial_number: Vec<u8>,
     pub auth_mode: AuthMode,
 }
@@ -189,7 +193,6 @@ impl Default for IdentityConfig {
             omcc_version: 0xb0,
             onu_type: ONU_TYPE_HGU,
             carrier: CarrierProfile::Auto,
-            carrier_spec: None,
             disable_enhanced_security: false,
             alloc_id_timeout: 30,
             vendor_id: Vec::new(),
@@ -199,7 +202,6 @@ impl Default for IdentityConfig {
             software_version: Vec::new(),
             loid: Vec::new(),
             loid_password: Vec::new(),
-            operator_id: b"CTC".to_vec(),
             serial_number: Vec::new(),
             auth_mode: AuthMode::Loid,
         }
@@ -251,7 +253,6 @@ impl IdentityConfig {
             ("software_version", &mut config.software_version),
             ("loid", &mut config.loid),
             ("loid_password", &mut config.loid_password),
-            ("operator_id", &mut config.operator_id),
             ("serial_number", &mut config.serial_number),
         ] {
             if let Some(value) = section.option(name).filter(|value| !value.is_empty()) {
@@ -333,30 +334,18 @@ impl IdentityConfig {
         self.carrier = CarrierProfile::from_option(value);
     }
 
-    /// Read the operator spec version byte, when the line names one.
+    /// The operator ID the CTC LOID authentication ME reports.
     ///
-    /// Operators revise their capability ME between spec versions, so the value
-    /// is a byte rather than a boolean; an unset option keeps the default each
-    /// carrier ships, and an unparsable one is reported and ignored.
-    pub fn set_carrier_spec(&mut self, value: Option<&str>) {
-        let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
-            return;
-        };
-        let parsed = value
-            .strip_prefix("0x")
-            .or_else(|| value.strip_prefix("0X"))
-            .map(|hex| u8::from_str_radix(hex, 16))
-            .unwrap_or_else(|| value.parse());
-
-        match parsed {
-            Ok(spec) => self.carrier_spec = Some(spec),
-            Err(_) => println!("Invalid OMCI carrier_spec {value:?}; using the carrier default"),
+    /// Class 0xFFFA is defined by the Telecom spec, while attribute 1 names the
+    /// operator the line registers with: Telecom and Unicom reuse the IDs their
+    /// capability ME reports and Mobile uses its own. The value never comes from
+    /// a second configuration option.
+    pub fn loid_auth_operator_id(&self) -> &'static [u8] {
+        match self.carrier {
+            CarrierProfile::Cuc => CUC_ONU_CAPABILITY.operator_id,
+            CarrierProfile::Cmcc => CMCC_OPERATOR_ID,
+            _ => CTC_ONU_CAPABILITY.operator_id,
         }
-    }
-
-    /// The spec version byte to report for one capability ME.
-    pub fn spec_version_for(&self, capability: &CapabilityMe) -> u8 {
-        self.carrier_spec.unwrap_or(capability.spec_version)
     }
 
     /// Whether to expose the vendor CTC LOID Authentication ME to the OLT.
@@ -416,14 +405,14 @@ impl IdentityConfig {
         self.vendor_id = self
             .serial_vendor_id()
             .unwrap_or_else(|| VENDOR_ID_FALLBACK.to_vec());
-        if self.equipment_id.is_empty() {
+        /*
+         * ONU2-G has a single equipment ID attribute, which the MIB fills from
+         * the equipment ID and falls back to the device model. Only fill the
+         * equipment ID here, and only when neither nameplate field is
+         * configured, so an explicitly configured model still reaches the OLT.
+         */
+        if self.equipment_id.is_empty() && self.model.is_empty() {
             self.equipment_id = host
-                .model
-                .clone()
-                .unwrap_or_else(|| EQUIPMENT_ID_FALLBACK.to_vec());
-        }
-        if self.model.is_empty() {
-            self.model = host
                 .model
                 .clone()
                 .unwrap_or_else(|| EQUIPMENT_ID_FALLBACK.to_vec());
@@ -573,6 +562,8 @@ mod tests {
 
         assert_eq!(identity.vendor_id, b"GTKM");
         assert_eq!(identity.model, b"NAME-PLATE");
+        // The equipment ID stays empty so the MIB reports the configured model.
+        assert!(identity.equipment_id.is_empty());
         assert_eq!(identity.hardware_version, b"V1.0");
         assert_eq!(identity.software_version, b"V1.0.0");
     }
@@ -753,31 +744,18 @@ mod tests {
     }
 
     #[test]
-    fn the_spec_version_follows_the_line_then_the_carrier() {
+    fn the_loid_auth_me_names_the_carrier() {
+        // The CTC LOID authentication ME carries one operator ID, taken from
+        // the carrier profile rather than a second configuration option.
         let mut identity = IdentityConfig::default();
 
-        assert_eq!(identity.spec_version_for(&CTC_ONU_CAPABILITY), 0);
-        assert_eq!(identity.spec_version_for(&CUC_ONU_CAPABILITY), 3);
+        assert_eq!(identity.loid_auth_operator_id(), b"CTC");
 
-        identity.set_carrier_spec(Some("2"));
+        identity.set_carrier(Some("cuc"));
+        assert_eq!(identity.loid_auth_operator_id(), b"CUC");
 
-        assert_eq!(identity.spec_version_for(&CTC_ONU_CAPABILITY), 2);
-        assert_eq!(identity.spec_version_for(&CUC_ONU_CAPABILITY), 2);
-    }
-
-    #[test]
-    fn an_unknown_spec_version_keeps_the_carrier_default() {
-        let mut identity = IdentityConfig::default();
-
-        identity.set_carrier_spec(Some(""));
-        assert_eq!(identity.spec_version_for(&CUC_ONU_CAPABILITY), 3);
-
-        identity.set_carrier_spec(Some("0x21"));
-        assert_eq!(identity.spec_version_for(&CUC_ONU_CAPABILITY), 0x21);
-
-        identity.set_carrier_spec(Some("v6"));
-        assert_eq!(identity.spec_version_for(&CUC_ONU_CAPABILITY), 0x21);
-        assert_eq!(identity.carrier_spec, Some(0x21));
+        identity.set_carrier(Some("cmcc"));
+        assert_eq!(identity.loid_auth_operator_id(), b"CMCC");
     }
 
     #[test]

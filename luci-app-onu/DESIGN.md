@@ -397,14 +397,16 @@ OMCI 区块里 `model` 紧挨在 `equipment_id` 之下、`hardware_version` 之�
 >
 > | 区块 | UI 标签 | 长度 | 备注（`description`） | 上报位置 |
 > | --- | --- | --- | --- | --- |
-> | OMCI | 设备型号 `Device model` | 1–20 | 铭牌上的设备型号名称，作为 Equipment ID 上报给 OLT | ONU2-G equipment ID 属性（属性 1，20 字节） |
+> | OMCI | 设备型号 `Device model` | 1–20 | 铭牌上的设备型号名称，在设备标识留空时作为 Equipment ID 上报 | ONU2-G equipment ID 属性（属性 1，20 字节） |
+> | OMCI | 设备标识 `Equipment ID` | 1–20 | 作为 ONU2-G 的 Equipment ID 上报，优先于设备型号 | ONU2-G equipment ID 属性（属性 1，20 字节） |
 > | EPON OAM | ONU 短型号 `ONU short model` | 严格 4 | CTC 定义的 4 字符短型号代码，并非铭牌上的设备型号 | CTC OAM 短型号（`oam/ctc.rs` 固定 4 字节） |
 >
 > 早期两个 option 共用 `ONU model` / 「ONU 型号」一个标签，用户与维护者都会以为它们
 > 是同一字段的两处展示。**改文案时不要把它们再合并**：长度上限（20 与 4）是二者的硬判据，
 > 备注也必须各自说明「上报到哪」与「不是什么」。
 >
-> OMCI 的 `model` 为空时回落到 `equipment_id`，因此不填不会把 equipment ID 属性打成全零。
+> ONU2-G 只有一个 equipment ID 属性：先填 `equipment_id`，为空才回落到 `model`；两者都为空时
+> 由守护进程用板型名称补齐。因此两个字段都有上线路径，也不会把属性打成全零。
 
 #### 序列号（SN）从「PON 线路」移到这里
 
@@ -437,7 +439,7 @@ OMCI 区块里 `model` 紧挨在 `equipment_id` 之下、`hardware_version` 之�
 | 字段 | 取值 | 为什么 |
 | --- | --- | --- |
 | `vendor_id`（厂商 ID，不可配置） | 始终为注册所用序列号的前四个字节（`xpon/active_serial_number`） | G.988 就把 ONU-G 属性 1 定义为序列号的厂商字节；上报别的值会和 OLT 刚注册的 SN 自相矛盾，旧配置里的残留值同样忽略 |
-| `equipment_id` / `model`（设备标识 / 设备型号） | 板型名称（`/tmp/sysinfo/model`，如 `Gemtek XG2010G`） | 铭牌型号是 OLT 台账要的名字，`AN7581-XG-PON-ONU` 这类占位串不是 |
+| `equipment_id` / `model`（设备标识 / 设备型号） | `equipment_id` 优先；两者都为空时用板型名称（`/tmp/sysinfo/model`，如 `Gemtek XG2010G`） | 铭牌型号是 OLT 台账要的名字，`AN7581-XG-PON-ONU` 这类占位串不是；`model` 仅在 `equipment_id` 留空时作为回落 |
 | `hardware_version`（硬件版本） | 板型名称 | 上报 SoC 名（`AN7581`）对 OLT 台账没有意义 |
 | `software_version`（软件版本，即主/备软件版本） | 当前镜像的发布版本（`/etc/openwrt_release`，如 `23.05.4`；开发版取 `DISTRIB_REVISION`） | ME 7 的两个 image 报同一个版本，占位写 `OpenWrt` 等于没有版本信息 |
 
@@ -471,14 +473,13 @@ OLT 判断 ONU 大类型读的是运营商规范的 **「ONU 能力」（ONU cap
 
 ONU 类型取值三家一致：`0` SFU / `1` HGU / `2` SBU（电信另有 CBU/MDU/MTU/RSD 的扩展取值）。
 
-#### 落点：`carrier` + `onu_type` 放在「PON 模式」，`carrier_spec` 只走配置文件
+#### 落点：`carrier` + `onu_type` 放在「PON 模式」
 
 它们与线路模式同为**线路注册属性**（描述这条线以什么身份注册），因此 UI 放在「PON 模式」
 板块、线路模式之上，UCI 落在 `xpon` 段，而不是 `omci` 段。后端读取走 `agent.rs` 显式跨段：
 
 ```rust
 identity.set_carrier(line.option("carrier"));
-identity.set_carrier_spec(line.option("carrier_spec"));
 identity.set_onu_type(line.option("onu_type").or_else(|| line.option("onu_capa")));
 ```
 
@@ -488,7 +489,10 @@ identity.set_onu_type(line.option("onu_type").or_else(|| line.option("onu_capa")
 | --- | --- | --- |
 | `carrier` | `auto` / `ctc` / `cuc` / `cmcc`：提供哪家的能力 ME | `auto`（两家都提供） |
 | `onu_type` | 能力 ME 中上报的类别：0 SFU / 1 HGU / 2 SBU | `1`（HGU） |
-| `carrier_spec` | 规范版本字节覆盖（配置文件选项，未进 UI） | 空 = 电信 `0`、联通 `3` |
+
+能力 ME 的 operator ID 与规范版本随制式固定（电信 `CTC` / `0`，联通 `CUC` / `3`），不提供单独配置；
+CTC LOID 认证 ME `0xFFFA` 的 operator ID 同样取自制式（`ctc`/`auto` → `CTC`，`cuc` → `CUC`，
+`cmcc` → `CMCC`），避免同一概念出现第二个配置源。
 
 `auto` 同时上报电信与联通的能力 ME：各 OLT 只读自己那一类，读不到就当未知 ME，所以一份固件
 可以同时兼容两家。`cmcc` 不额外上报任何能力 ME，保持标准 MIB，类型由移动 OLT 自己的模板
