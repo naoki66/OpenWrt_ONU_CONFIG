@@ -2,30 +2,12 @@
 
 'use strict';
 'require form';
-'require fs';
 'require network';
 'require uci';
 'require view';
 
 var STYLESHEET = 'view/onu/onu.css';
 var STYLESHEET_REV = '20261107c';
-
-/* CLI output is untrusted text. Escape it before it reaches rawhtml, and give
- * the three states (helper failed / nothing reported / reading) their own
- * markup so an empty answer never looks like a broken page. */
-function escapeCli(text) {
-	return String(text).replace(/[&<>"']/g, function(c) {
-		return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-	});
-}
-
-function cliState(value) {
-	if (value == null)
-		return '<p class="onu-cli-state">' + escapeCli(_('Unable to read the live state.')) + '</p>';
-	if (!String(value).trim())
-		return '<p class="onu-cli-state">' + escapeCli(_('No live state is reported.')) + '</p>';
-	return '<pre class="onu-cli-output">' + escapeCli(value) + '</pre>';
-}
 
 /*
  * The PON views follow luci-theme-argon: cards, form rows and buttons all come
@@ -158,47 +140,20 @@ function validateIptvTrunkPort(sectionId, value) {
  * multicast VLAN themselves and deliver the groups to the LAN untagged, which
  * is what makes VID 0 the meaningful whitelist entry in that topology.
  */
-function proxyMode() {
-	return uci.get('onu-iptv', 'config', 'igmp_proxy') === '1' ||
-		uci.get('onu-iptv', 'config', 'mld_proxy') === '1';
-}
-
 return view.extend({
 	load: function() {
-		/* null = the helper failed, '' = it ran but reported nothing. Both are
-		 * distinct from a real reading and neither may be injected as HTML. */
-		var readLive = function(args) {
-			return fs.exec('/usr/sbin/airoha-ponctl', args).then(function(res) {
-				if (!res || (res.code != null && res.code !== 0))
-					return null;
-				return res.stdout || '';
-			}).catch(function() { return null; });
-		};
-
 		return Promise.all([
 			network.getDevices(),
 			uci.load('pon'),
 			uci.load('onu-iptv'),
 			uci.load('onu-internet'),
-			uci.load('onu-voice'),
-			readLive(['igmp', 'show']),
-			readLive(['igmp', 'fwd']),
-			readLive(['igmp', 'mvlan'])
+			uci.load('onu-voice')
 		]).then(function(results) {
-			return {
-				devices: results[0],
-				igmpStatus: results[5],
-				igmpFwd: results[6],
-				igmpMvlan: results[7]
-			};
+			return results[0];
 		});
 	},
 
-	render: function(data) {
-		var devices = data.devices;
-		var igmpStatus = data.igmpStatus;
-		var igmpFwd = data.igmpFwd;
-		var igmpMvlan = data.igmpMvlan;
+	render: function(devices) {
 		var m, s, o, currentPort, currentTrunkPort, lanPorts, trunkPorts;
 		var dedicatedTaken, trunkTaken, enabledOption;
 
@@ -244,8 +199,8 @@ return view.extend({
 		o.default = 'bridge';
 		o.rmempty = false;
 		o.value('bridge', _('Set-top box on a dedicated port'));
-		o.value('trunk', _('Single cable: VLANs tagged to one port'));
-		o.description = _('Set-top box mode bridges the VLANs to one port. Single cable mode keeps the port in br-lan and hands every VLAN over tagged, so a downstream router can carry internet and IPTV on one cable.');
+		o.value('trunk', _('Single cable: tagged IPTV service VLAN'));
+		o.description = _('Set-top box mode uses a dedicated LAN port. Single cable mode sends IPTV on the tagged service VLAN while keeping the port in br-lan.');
 		o.depends('enabled', '1');
 
 		currentPort = uci.get('onu-iptv', 'config', 'lan_port');
@@ -287,7 +242,7 @@ return view.extend({
 		currentTrunkPort = uci.get('onu-iptv', 'config', 'trunk_port');
 
 		o = s.option(form.ListValue, 'trunk_port', _('Trunk port'),
-			_('The port stays a member of br-lan; the VLANs below leave it tagged.'));
+			_('The port stays in br-lan. Tag the IPTV service VLAN on the switch uplink; on the set-top box port, use it untagged and set it as the PVID.'));
 		o.rmempty = false;
 		trunkPorts.filter(function(name) {
 			return trunkTaken.indexOf(name) < 0;
@@ -299,17 +254,8 @@ return view.extend({
 		o.validate = validateIptvTrunkPort;
 		o.depends({ enabled: '1', mode: 'trunk' });
 
-		o = s.option(form.DynamicList, 'trunk_vlans', _('VLANs to hand over'),
-			_('One 8021q subinterface pair and one bridge per VLAN. Leave empty to use the service VLAN plus the multicast and IGMP VLANs configured below.'));
-		o.datatype = 'range(1,4094)';
-		o.rmempty = true;
-		o.depends({ enabled: '1', mode: 'trunk' });
-
-	
-
-		o = s.option(form.Value, 'service_vlan', _('Service VLAN'),
-			_('Carries DHCP, authentication and video on demand and, when no separate multicast VLAN is set, multicast traffic.'));
-		o.placeholder = '43';
+		o = s.option(form.Value, 'service_vlan', _('IPTV service VLAN'),
+			_('Enter the service VLAN for this line. In single cable mode, IPTV traffic and upstream IGMP use this VLAN on the switch uplink.'));
 		o.datatype = 'range(1,4094)';
 		o.rmempty = false;
 		o.depends('enabled', '1');
@@ -319,16 +265,15 @@ return view.extend({
 		 * empty is what makes the service VLAN carry multicast too, and the
 		 * validator below rejects setting both to the same value.
 		 */
-		o = s.option(form.Value, 'multicast_vlan', _('Multicast VLAN'),
-			_('Optional. In separate multicast VLAN mode, IPv4 multicast flows downstream and IGMP is allowed upstream.'));
-		o.placeholder = '40';
+		o = s.option(form.Value, 'multicast_vlan', _('ONU multicast VLAN'),
+			_('Optional. Enter the separate PON multicast VLAN for this line. In single cable mode it only receives IPv4 UDP multicast, and the ONU sends subscribed streams on the IPTV service VLAN. Leave empty if there is no separate VLAN.'));
 		o.datatype = 'range(1,4094)';
 		o.rmempty = true;
 		o.depends('enabled', '1');
 		o.validate = function(sectionId, value) {
 			var serviceVlan = this.section.formvalue(sectionId, 'service_vlan');
 
-			if (value && value === serviceVlan)
+			if (value && serviceVlan && Number(value) === Number(serviceVlan))
 				return _('Leave the multicast VLAN empty when both services use the same VLAN.');
 
 			return true;
@@ -352,49 +297,8 @@ return view.extend({
 		s.anonymous = true;
 		s.addremove = false;
 
-		/* IPv4 side of the multicast card */
-		o = s.option(form.Flag, 'xpon_snooping', _('Enable PON hardware IGMP snooping'),
-			_('The PON MAC learns IGMP joins/leaves through a netfilter hook and programs the PPE multicast flow table, so downstream multicast only crosses the PON when a group has members. This runs in parallel with bridge-level snooping and does not interfere with the IGMP proxy.'));
-		o.default = '0';
-		o.rmempty = false;
-		o.depends('enabled', '1');
-
-		o = s.option(form.Flag, 'xpon_fast_leave', _('Fast leave'),
-			_('Drop the forwarding entry immediately on IGMP Leave, without sending a last-member query. Speeds up channel change but may interrupt a stream if the Leave was for the wrong port.'));
-		o.default = '0';
-		o.rmempty = false;
-		o.depends('xpon_snooping', '1');
-
-		o = s.option(form.Flag, 'xpon_mvlan', _('Multicast VLAN isolation'),
-			_('Restrict multicast forwarding to the configured multicast VLAN, so IGMP joins on other VLANs do not leak into the multicast flow.'));
-		o.default = '0';
-		o.rmempty = false;
-		o.depends('xpon_snooping', '1');
-
-		/*
-		 * The isolation flag alone is a no-op: with the table empty every VLAN
-		 * passes. The entries therefore belong right under it, and the field is
-		 * a plain list so the operator can see exactly what is programmed.
-		 *
-		 * 0 is accepted on purpose. With the IGMP proxy on, the ONU terminates
-		 * the multicast VLAN and hands multicast to the LAN untagged, so the
-		 * driver reports VID 0 for those frames; whitelisting anything else
-		 * would filter out the very traffic the proxy just delivered.
-		 */
-		o = s.option(form.DynamicList, 'xpon_mvlan_list', _('Isolated multicast VLANs'),
-			_('Service VLAN IDs whose multicast traffic may pass the PON. Use 0 for the untagged multicast an enabled IGMP proxy delivers to the LAN. While the list is empty no filtering happens, so at least one entry is needed for isolation to take effect.'));
-		o.datatype = 'or("0",range(1,4094))';
-		o.placeholder = proxyMode() ? '0' : '40';
-		o.rmempty = true;
-		o.depends('xpon_mvlan', '1');
-
-		o = s.option(form.DummyValue, '_xpon_igmp_mvlan', _('PON multicast VLAN table'),
-			_('Live state from airoha-ponctl igmp mvlan.'));
-		o.rawhtml = true;
-		o.cfgvalue = function() { return cliState(igmpMvlan); };
-
 		o = s.option(form.Flag, 'igmp_snooping', _('Enable bridge IGMP snooping'),
-			_('The bridge learns which port joined a group and stops flooding multicast to the remaining ports.'));
+			_('The bridge learns which ports joined a group. This is always enabled when single cable mode uses a separate ONU multicast VLAN.'));
 		o.default = '1';
 		o.rmempty = false;
 		o.depends('enabled', '1');
@@ -410,16 +314,6 @@ return view.extend({
 		o.default = '0';
 		o.rmempty = false;
 		o.depends('enabled', '1');
-
-		o = s.option(form.DummyValue, '_xpon_igmp_status', _('PON IGMP module status'),
-			_('Live state from airoha-ponctl igmp show.'));
-		o.rawhtml = true;
-		o.cfgvalue = function() { return cliState(igmpStatus); };
-
-		o = s.option(form.DummyValue, '_xpon_igmp_fwd', _('PON multicast forwarding table'),
-			_('Live state from airoha-ponctl igmp fwd.'));
-		o.rawhtml = true;
-		o.cfgvalue = function() { return cliState(igmpFwd); };
 
 		/* IPv6 side, same card */
 		o = s.option(form.Flag, 'mld_snooping', _('Enable MLD snooping'),
@@ -446,7 +340,7 @@ return view.extend({
 		 */
 		return m.render().then(function(node) {
 			var nodes = node.querySelectorAll('.cbi-section-node[data-section-id="config"]');
-			var anchor = node.querySelector('#cbi-onu-iptv-config-xpon_snooping');
+			var anchor = node.querySelector('#cbi-onu-iptv-config-igmp_snooping');
 			var card = anchor ? anchor.closest('.cbi-section') : null;
 			var i;
 

@@ -139,7 +139,7 @@ def check_class_refs():
     # animation/custom-property names, and the tails of data-onu-* attributes.
     allowed = set("""
         onu-internet onu-iptv onu-voice onu-vlan-scan onu-voice-
-        onu-iptv-config-xpon_snooping onu-voice-config-protocol
+        onu-iptv-config-igmp_snooping onu-voice-config-protocol
         onu-voice-network-mode onu-details onu-focus onu-stylesheet
         onu-tile-accent onu-scan-sheen onu-scan-sheen-rtl
     """.split())

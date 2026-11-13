@@ -181,18 +181,21 @@ function foreignPorts(dedicated) {
 function validateVoiceVlan(sectionId, value) {
 	var vid = String(value || '');
 	var netVlan = uci.get('onu-internet', 'config', 'vlan');
-	var iptvVlans = L.toArray(uci.get('onu-iptv', 'config', 'service_vlan'))
-		.concat(L.toArray(uci.get('onu-iptv', 'config', 'multicast_vlan')))
-		.concat(L.toArray(uci.get('onu-iptv', 'config', 'igmp_vlan')))
-		.concat(L.toArray(uci.get('onu-iptv', 'config', 'trunk_vlans')));
+	var iptvVlans = [
+		uci.get('onu-iptv', 'config', 'service_vlan'),
+		uci.get('onu-iptv', 'config', 'multicast_vlan')
+	];
 	var i;
+
+	if (uci.get('onu-iptv', 'config', 'mode') !== 'trunk')
+		iptvVlans.push(uci.get('onu-iptv', 'config', 'igmp_vlan'));
 
 	if (uci.get('onu-internet', 'config', 'enabled') === '1' && vid === String(netVlan))
 		return _('This VLAN carries the internet service; pick a different one for voice.');
 
 	if (uci.get('onu-iptv', 'config', 'enabled') === '1')
 		for (i = 0; i < iptvVlans.length; i++)
-			if (vid === String(iptvVlans[i]))
+			if (iptvVlans[i] && Number(vid) === Number(iptvVlans[i]))
 				return _('This VLAN carries the IPTV service; pick a different one for voice.');
 
 	return true;

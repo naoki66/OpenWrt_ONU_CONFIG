@@ -34,8 +34,8 @@ msgstr "上游应答"
 msgid "Applied"
 msgstr "已应用"
 
-msgid "Carries DHCP, authentication and video on demand and, when no separate multicast VLAN is set, multicast traffic."
-msgstr "承载 DHCP、鉴权与点播业务；未单独设置组播 VLAN 时组播流量也走这条。"
+msgid "Enter the service VLAN for this line. In single cable mode, IPTV traffic and upstream IGMP use this VLAN on the switch uplink."
+msgstr "按本线路填写 IPTV 业务 VLAN。单线复用时，交换机上联的 IPTV 流量和上行 IGMP 都走此 VLAN。"
 
 msgid "Choose the mode according to the carrier's requirements."
 msgstr "请按运营商的要求选择线路模式。"
@@ -187,11 +187,11 @@ msgstr "IPTV LAN 口"
 msgid "Leave the multicast VLAN empty when both services use the same VLAN."
 msgstr "两种业务共用同一 VLAN 时，请将组播 VLAN 留空。"
 
-msgid "Multicast VLAN"
-msgstr "组播 VLAN"
+msgid "ONU multicast VLAN"
+msgstr "光猫组播 VLAN"
 
-msgid "Optional. In separate multicast VLAN mode, IPv4 multicast flows downstream and IGMP is allowed upstream."
-msgstr "可选。使用独立组播 VLAN 时，IPv4 组播向机顶盒下行，并允许 IGMP 请求上行。"
+msgid "Optional. Enter the separate PON multicast VLAN for this line. In single cable mode it only receives IPv4 UDP multicast, and the ONU sends subscribed streams on the IPTV service VLAN. Leave empty if there is no separate VLAN."
+msgstr "可选，按本线路填写独立的 PON 组播 VLAN。单线复用时，光猫从该 VLAN 接收下行 IPv4 UDP 组播，再通过 IPTV 业务 VLAN 送出已订阅的节目流。没有独立组播 VLAN 时留空。"
 
 msgid "Optional. Leave empty to use the multicast VLAN, or the service VLAN when no separate multicast VLAN is configured."
 msgstr "可选。留空时使用组播 VLAN；未设置独立组播 VLAN 时使用业务 VLAN。"
@@ -253,8 +253,8 @@ msgstr "重启 PON 线路"
 msgid "Same as multicast traffic"
 msgstr "与组播流量相同"
 
-msgid "Service VLAN"
-msgstr "业务 VLAN"
+msgid "IPTV service VLAN"
+msgstr "IPTV 业务 VLAN"
 
 msgid "The package contains raw packet captures, PON state, system logs and network configuration."
 msgstr "诊断包包含原始抓包、PON 状态、系统日志和网络配置。"
@@ -1085,8 +1085,8 @@ msgstr "IPv4 / IPv6 组播"
 msgid "IGMP handles the IPv4 side, MLD the IPv6 side; both act on the bridge configured above."
 msgstr "IGMP 负责 IPv4 侧、MLD 负责 IPv6 侧；两者都作用于上方配置的网桥。"
 
-msgid "The bridge learns which port joined a group and stops flooding multicast to the remaining ports."
-msgstr "网桥记录哪个端口加入了组播组，不再把组播泛洪到其余端口。"
+msgid "The bridge learns which ports joined a group. This is always enabled when single cable mode uses a separate ONU multicast VLAN."
+msgstr "网桥学习哪些端口订阅了节目组。单线复用配置了独立的光猫组播 VLAN 时，此功能始终开启。"
 
 msgid "Enable IGMP proxy"
 msgstr "启用 IGMP proxy"
@@ -1493,23 +1493,17 @@ msgstr "透传方式"
 msgid "Set-top box on a dedicated port"
 msgstr "机顶盒独占一个端口"
 
-msgid "Single cable: VLANs tagged to one port"
-msgstr "单线复用：VLAN 带标签走同一个口"
+msgid "Single cable: tagged IPTV service VLAN"
+msgstr "单线复用：IPTV 业务 VLAN 带标签"
 
-msgid "Set-top box mode bridges the VLANs to one port. Single cable mode keeps the port in br-lan and hands every VLAN over tagged, so a downstream router can carry internet and IPTV on one cable."
-msgstr "机顶盒模式把 VLAN 桥接到一个端口；单线复用模式让该端口继续留在 br-lan 内，所有 VLAN 带标签透传，下挂路由器用一根网线即可同时承载上网和 IPTV。"
+msgid "Set-top box mode uses a dedicated LAN port. Single cable mode sends IPTV on the tagged service VLAN while keeping the port in br-lan."
+msgstr "机顶盒模式使用专用 LAN 口。单线复用保留端口在 br-lan 中，IPTV 通过带标签的业务 VLAN 交付。"
 
 msgid "Trunk port"
 msgstr "Trunk 端口"
 
-msgid "The port stays a member of br-lan; the VLANs below leave it tagged."
-msgstr "该端口仍留在 br-lan 内，下面的 VLAN 以带标签的方式从这里发出。"
-
-msgid "VLANs to hand over"
-msgstr "要透传的 VLAN"
-
-msgid "One 8021q subinterface pair and one bridge per VLAN. Leave empty to use the service VLAN plus the multicast and IGMP VLANs configured below."
-msgstr "每个 VLAN 生成一对 8021q 子接口和一个独立网桥。留空时使用下面配置的业务 VLAN 以及组播、IGMP VLAN。"
+msgid "The port stays in br-lan. Tag the IPTV service VLAN on the switch uplink; on the set-top box port, use it untagged and set it as the PVID."
+msgstr "该端口仍留在 br-lan。交换机上联口将 IPTV 业务 VLAN 设为 Tagged；机顶盒口设为 Untagged，并将 PVID 设为业务 VLAN。"
 
 msgid "The ONU joins the groups on behalf of the set-top box instead of bridging the reports. Set-top box mode only: a proxy has to terminate the VLAN, which single cable mode does not do."
 msgstr "由 ONU 代替机顶盒加入组播组，而不是直接透传成员报告。仅机顶盒模式可用：代理必须终结 VLAN，而单线复用模式不做终结。"
@@ -1952,50 +1946,8 @@ msgstr "交接与 VLAN"
 msgid "The IPTV VLANs are carried by the PON uplink and handed over to a set-top box or to a downstream router."
 msgstr "IPTV 的 VLAN 由 PON 上联承载，交接给机顶盒或下游路由器。"
 
-msgid "Enable PON hardware IGMP snooping"
-msgstr "启用 PON 硬件 IGMP snooping"
-
-msgid "The PON MAC learns IGMP joins/leaves through a netfilter hook and programs the PPE multicast flow table, so downstream multicast only crosses the PON when a group has members. This runs in parallel with bridge-level snooping and does not interfere with the IGMP proxy."
-msgstr "PON MAC 通过 netfilter 钩子学习 IGMP 的加入/离开，并写入 PPE 组播转发表，因此只有该组存在成员时下行组播才穿过 PON。该功能与网桥级 snooping 并行工作，不会干扰 IGMP proxy。"
-
-msgid "Fast leave"
-msgstr "快速离开"
-
-msgid "Drop the forwarding entry immediately on IGMP Leave, without sending a last-member query. Speeds up channel change but may interrupt a stream if the Leave was for the wrong port."
-msgstr "收到 IGMP Leave 后立即删除转发表项，不发送最后成员查询。换台更快，但若该 Leave 来自错误端口，可能中断正在播放的流。"
-
-msgid "Multicast VLAN isolation"
-msgstr "组播 VLAN 隔离"
-
-msgid "Restrict multicast forwarding to the configured multicast VLAN, so IGMP joins on other VLANs do not leak into the multicast flow."
-msgstr "只允许组播在已配置的组播 VLAN 内转发，避免其它 VLAN 上的 IGMP 加入混入组播流。"
-
-msgid "Isolated multicast VLANs"
-msgstr "隔离的组播 VLAN"
-
-msgid "Service VLAN IDs whose multicast traffic may pass the PON. Use 0 for the untagged multicast an enabled IGMP proxy delivers to the LAN. While the list is empty no filtering happens, so at least one entry is needed for isolation to take effect."
-msgstr "允许其组播穿过 PON 的业务 VLAN。启用 IGMP proxy 后送到 LAN 的是不带标签的组播，这一类请填 0。列表为空时不做任何过滤，因此至少需要一条隔离才会生效。"
-
-msgid "PON multicast VLAN table"
-msgstr "PON 组播 VLAN 表"
-
-msgid "Live state from airoha-ponctl igmp mvlan."
-msgstr "来自 airoha-ponctl igmp mvlan 的实时状态。"
-
 msgid "Enable bridge IGMP snooping"
 msgstr "启用网桥 IGMP snooping"
-
-msgid "PON IGMP module status"
-msgstr "PON IGMP 模块状态"
-
-msgid "Live state from airoha-ponctl igmp show."
-msgstr "来自 airoha-ponctl igmp show 的实时状态。"
-
-msgid "PON multicast forwarding table"
-msgstr "PON 组播转发表"
-
-msgid "Live state from airoha-ponctl igmp fwd."
-msgstr "来自 airoha-ponctl igmp fwd 的实时状态。"
 
 msgid "Scan stopped: %s"
 msgstr "探测已停止：%s"
@@ -2128,12 +2080,6 @@ msgstr "UNTAG 模式下，光猫不设置 PON 上联的上网 VLAN。"
 
 msgid "Not used"
 msgstr "不使用"
-
-msgid "Unable to read the live state."
-msgstr "无法读取实时状态。"
-
-msgid "No live state is reported."
-msgstr "暂无实时状态上报。"
 
 # Protocol names stay identical in Chinese; _() keeps them switchable.
 msgid "UDP"

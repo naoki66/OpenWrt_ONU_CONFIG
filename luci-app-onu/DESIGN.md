@@ -629,7 +629,7 @@ password-only 场景下 O5 反复掉线的根因。
 >
 > - 专用桥接口（上网 bridge 端口、IPTV lan_port、语音 lan_port）两两互斥；
 > - 专用桥接口不能同时是任一页的 trunk 口；语音/IPTV 的两个 trunk 口可以相同；
-> - 语音 VLAN 不得与上网 VLAN、IPTV 业务/组播/IGMP VLAN 及 IPTV `trunk_vlans` 列表重复；
+> - 语音 VLAN 不得与上网 VLAN、IPTV 业务 VLAN、光猫组播 VLAN，以及专用机顶盒口模式的 IGMP VLAN 重复；
 >   反向 IPTV 应用时同样校验语音 VLAN；
 > - 切模式/停用会把旧专用口按「从 `voice_br_dev` 回溯」的方式还回 br-lan，IPTV/上网脚本的
 >   detach 保护名单均已加入 `voice*`/`luci_voice*`；
@@ -925,8 +925,8 @@ bridge fdb show br br-wanup
 
 | 卡片 | 内容 |
 | --- | --- |
-| 「交接与 VLAN」（`Hand-over and VLANs`） | PON interfaces（只读）、启用、透传方式、IPTV LAN 口 / Trunk 端口、要透传的 VLAN、上联设备、**业务 VLAN、组播 VLAN、IGMP 上行 VLAN** |
-| 「IPv4 / IPv6 组播」 | 启用 PON 硬件 IGMP snooping / Fast leave / 组播 VLAN 隔离 + 隔离表 + PON 表只读状态、启用 IGMP snooping / IGMP proxy / 组播查询器、启用 MLD snooping / MLD proxy |
+| 「交接与 VLAN」（`Hand-over and VLANs`） | PON interfaces（只读）、启用、透传方式、IPTV LAN 口 / Trunk 端口、上联设备、**IPTV 业务 VLAN、光猫组播 VLAN、IGMP 上行 VLAN（仅专用口）** |
+| 「IPv4 / IPv6 组播」 | 网桥 IGMP snooping / IGMP proxy / 组播查询器、网桥 MLD snooping / MLD proxy |
 
 > **PKG_RELEASE 29 起拆成两张卡片。** 26 起是一个平铺卡片、中间夹一行 `IPv4 / IPv6 multicast`
 > （`form.DummyValue`，`cfgvalue` 返回空串，只看标签）作分隔。那行只是标签列的一行文字，读起来
@@ -941,9 +941,8 @@ bridge fdb show br br-wanup
 > `cbi-<config>-<section>-<option>` 这一级），留下重复 id 只是脏标记。
 
 > **组播转单播（rtp2httpd）已无页面入口。** 中继的实例开关、HTTP 监听、频道列表与
-> `upstream_interface` 全部在 rtp2httpd 自己的页面上配置；`iptv-apply` 仍然读 `onu-iptv` 里的
-> `unicast` / `unicast_addr` / `unicast_vlan`，手改配置里的既有中继保持原行为。下文「组播转单播」
-> 与「中继 VLAN」两节保留为 `iptv-apply` 的行为文档。
+> `upstream_interface` 可在 rtp2httpd 自己的页面上设置；启用 ONU 托管的中继时，
+> `iptv-apply` 读取 `unicast` 和 `unicast_addr`，并按当前模式设置上游接口。
 
 > **组播 VLAN 仍紧跟业务 VLAN。** 它与业务 VLAN 是一对：留空就表示"组播也走业务
 > VLAN"（校验器还会拒绝两者填成同一个值），所以两者之间不插任何别的东西，
@@ -965,32 +964,30 @@ bridge fdb show br br-wanup
 | 方式 | 拓扑 | 说明 |
 | --- | --- | --- |
 | `bridge` 机顶盒独占一个端口（BR-IPTV） | `pon0.<vid>` + 选定 LAN 口 → `br-iptv` | 端口被移出 `br-lan`；可用 snooping / querier / proxy |
-| `trunk` 单线复用（MUX-IPTV） | 每个 VLAN 一对 8021q 子接口 + 一个独立网桥 `br-mux-<n>` | 端口**留在** `br-lan`，VLAN 带标签发出；只能 snooping / querier |
+| `trunk` 单线复用（MUX-IPTV） | 两侧业务 VLAN 子接口共用 `br-mux-1`；可另接一个 PON 组播入口 | 端口留在 `br-lan`；交换机侧只交接 IPTV 业务 VLAN |
 
-单线复用必须**一个 VLAN 一个网桥**：8021q 子接口收进来时标签已经被剥掉，
-多个 VLAN 共用一个网桥就再也无法区分，只能靠 nft 按 `iifname/oifname` 配对过滤，规则数随 VLAN 数平方增长。
+**以 10.10.30.1 为例：`service_vlan=297` 是 IPTV 业务 VLAN，`multicast_vlan=4035` 是光猫组播 VLAN。**
+两个值按运营商、地区及实际接入线路填写，都不是默认值。IPTV 是业务名称；这两个 VLAN 分别承载该业务的不同流量。
 
-**受管对象命名**（UCI 段名只允许 `[A-Za-z0-9_]`，内核设备名允许连字符；**名字一律不带 VLAN ID**，
-VLAN 只存在于 8021q 段的 `.vid` 选项和 onu-iptv 配置里）：
+- 机顶盒的 IGMP Join/Leave、认证、点播和快速切台单播按业务路径双向交接：
+  `机顶盒 ↔ 交换机 ↔ lan1.297 (mux-dn1) ↔ br-mux-1 ↔ pon0.297 (mux-up1)`。
+- 下行直播组播：`pon0.4035 (mux-mc1) → br-mux-1 → lan1.297 (mux-dn1) → 交换机 → 机顶盒`。
+  独立组播口只接受目的地址在 224.0.0.0/4 的原生 IPv4 UDP，不转发到 PON 业务口，也不允许从组播口发包。
+- 交换机上联将业务 VLAN 设为 Tagged；机顶盒口将同一 VLAN 设为 Untagged，并设为 PVID。
+  交换机不配置光猫组播 VLAN，也不需要 MVR。没有独立组播 VLAN 的线路把该项留空；
+  例如直播封装在 IPTV PPPoE 会话内时，业务 VLAN 继续透传 PPPoE。
 
-| | bridge（BR-IPTV） | trunk 每个透传 VLAN（MUX-IPTV），`<n>` = 在透传列表中的 1-based 序号 |
-| --- | --- | --- |
-| 8021q device 段 | `br_iptv_svc_vlan` / `br_iptv_mc_vlan` / `br_iptv_igmp_vlan` → 内核名 `ct-iptv-svc` / `-mc` / `-igmp` | `mux_up<n>`（上联侧，内核名 `mux-up<n>`）、`mux_dn<n>`（trunk 口侧，`mux-dn<n>`），`.vid` 存真实 VLAN |
-| bridge device 段 | `br_iptv_dev` → 内核名 `br-iptv` | `mux_br<n>` → 内核名 `br-mux-<n>` |
-| interface 段（LuCI 接口页可见） | `br_iptv`（代理时另加 `br_iptv_mc` / `br_iptv_igmp`） | `mux_iptv_<n>` |
-| firewall | include `iptv_filter`；代理 zone 段 `iptv_zone`（zone 名 `iptv`）；中继 zone 段 `iptv_relay_zone`（zone 名 `iptv_relay`） | 同左，zone 成员换成 `mux_iptv_<n>` |
-| omcproxy | 代理段 `omcproxy.iptv`（uplink `br_iptv_mc`/`br_iptv_igmp`，downlink `br_iptv`） | 代理在 trunk 模式不启用 |
+受管 UCI 段固定为 `mux_up1`、`mux_dn1`、`mux_br1`、`mux_iptv_1`。
+配置独立组播 VLAN 时强制启用网桥组播侦听，关闭下联口的未知组播泛洪和组播路由器标记。
+`iptv-trunk-multicast` 在业务网桥及 nft 方向规则就绪后挂接 `mux-mc1`；接口下线或重配时摘除，
+挂接失败时回滚。netifd 不负责这个入口，因为它不提供所需的端口组播泛洪选项。
+`igmp_vlan` 只用于专用机顶盒口模式；单线复用不读取旧 `trunk_vlans`、`unicast_vlan`，
+应用时清理旧 `mux_*` 受管段。
 
-> 用序号而不是 VLAN ID 命名，是为了不在 LuCI 接口页/设备列表里暴露运营商 VLAN 号；`unicast_vlan`
-> 配置仍保存 VLAN ID（语义值），由 `mux_index_of_vid()` 在 apply 时映射为序号，前端 `unicastUpstream()`
-> 用 `trunkVlanList().indexOf()+1` 做同一映射（这两个前端函数已随组播转单播 tab 在 PKG_RELEASE 26 删除）。
-> 全部受管段每次 apply 先整体清扫再重建，所以透传列表
-> 增删/重排只会让序号平移，不产生残留；实测把 `44 3799` 调成 `3799 44`，`.vid` 与中继地址随序号正确换位。
->
-> 历史命名：最早是 `luci_iptv*` / `ct-up<vid>` / `ct-dn<vid>` / `br-iptv-<vid>`，中间版本一度用
-> `mux_*<vid>`（仍带 VLAN 号）。`remove_managed_network()` 对这些旧前缀一律按数字后缀清扫，
-> firewall/omcproxy 段写入前新旧名字都 `delete`，跨版本升级第一次 apply 即完成迁移。
-> bridge 模式的内核名 `br-iptv` / `ct-iptv-*` 故意保留（nft 服务过滤器引用它们，且不含 VLAN 号）。
+从 30.1 的临时方案升级时，先备份并停用本机专用 hotplug 和 nft 规则，摘除旧 `iptv-mc4035`，
+再应用新配置，避免同一个 PON VLAN 被两个子接口争用。包不会清理用户自建的规则。
+真机验收：在 PON 确认 IGMP 上行为业务 VID、直播 UDP 下行为组播 VID；在交换机上联确认 IPTV
+只有业务 VID；连续切换 HD/4K，检查首播、单播到组播的衔接，并在重启和重载后复测。
 
 Trunk 端口不需要移出 `br-lan`：内核 `vlan_do_receive()` 会先把带匹配 VID 的帧交给子接口的 rx handler，
 不会再落到 `br-lan` 的 rx handler 上，所以一根网线上的 untagged 上网流量和 tagged IPTV 流量互不干扰。
@@ -1005,7 +1002,7 @@ IPTV 与语音共用运营商接入网，但**默认路由只属于上网 WAN**�
 
 | 脚本 | 位置 | 写入 |
 | --- | --- | --- |
-| `iptv-apply` | `configure_interface_address()`（`br_iptv` / `br_iptv_mc` / `br_iptv_igmp` / `mux_iptv_<n>`） | `defaultroute='0'`、`metric=2000`（`IPTV_METRIC`） |
+| `iptv-apply` | `configure_interface_address()`（`br_iptv` / `br_iptv_mc` / `br_iptv_igmp` / `mux_iptv_1`） | `defaultroute='0'`、`metric=2000`（`IPTV_METRIC`） |
 | `voice-apply` | `write_route_network()`（`voice`） | `defaultroute='0'`、`metric=2100`（`VOICE_METRIC`） |
 
 - `defaultroute='0'`：接口即使拿到或手填了网关，也不作为默认网关发布；
@@ -1048,43 +1045,11 @@ msd_lite 三个跳转按钮）已随 tab 一起删除——udpxy 与 msd_lite �
 > 找不到就自建一个带默认 listen 的 `iptv` 实例。停用时把 `enabled` 置 0 并删掉 `iptv-apply` 写入的
 > `upstream_interface`（该字段归它托管）。
 
-`upstream_interface` 必须是**能加入组播组的三层接口**，也就是网桥本身（`br-iptv` 或 `br-mux-<n>`），
+`upstream_interface` 必须是**能加入组播组的三层接口**；未启用组播代理时使用网桥本身（`br-iptv` 或 `br-mux-1`），
 **绝不能是网桥的成员端口**：作为 bridge slave 的端口收上来的帧不会交给本机协议栈，绑上去收不到组播。
 所以中继要生效，网桥必须带 IP（`unicast_addr`），否则没有可用于 join 的源地址。
 
-> **「上游设备」是推导出来的，不是让用户选的**——页面上它曾是只读的一行（已删除，推导仍在
-> `iptv-apply` 里）。`iptv-apply` 按 VLAN 配置创建网桥，中继只能绑到已经存在的那个网桥上。
-> ⚠️ 但**推导逻辑必须和 `resolve_unicast()` 逐分支对齐**，否则页面显示的与实际写入的不是同一个接口：
-> 单线复用模式 → `br-mux-<mux_index_of_vid(resolve_relay_vlan())>`；**组播代理激活时** → 代理的上联口
-> （`ct-iptv-igmp` 或 `ct-iptv-mc`，因为该 VLAN 已从 `br-iptv` 里被拿出去终结了）；
-> 其余 → `br-iptv`。早期版本漏了代理分支，代理开启时页面显示 `br-iptv`、脚本却写 `ct-iptv-mc`。
-
-#### 中继 VLAN（`unicast_vlan`，可选）
-
-**仅单线复用模式**：中继监听的**已透传 VLAN**。留空跟随组播 VLAN，组播 VLAN 未配置时跟随业务 VLAN。
-单线复用是唯一存在多个网桥的模式（透传列表中每个 VLAN 一个 `br-mux-<n>`，序号命名不含 VLAN 号），所以只有在这个模式下
-"让中继听在另一个 VLAN 上"才是有意义的需求——例如机顶盒业务走 43、组播走 40，但希望中继听在 41 上
-（41 上有可用的 IPTV 地址、或者专门给中继用）。
-
-| 层 | 行为 |
-| --- | --- |
-| `/etc/config/onu-iptv` | `option unicast_vlan ''`，留空走回落链 |
-| `iptv-apply` `resolve_unicast_vlan()` | 显式值非空时：非 trunk 模式 → 警告并忽略；不是 1–4094 → `fail`；**不在 `TRUNK_VLAN_LIST` 里 → `fail`** |
-| `iptv-apply` `resolve_relay_vlan()` + `mux_index_of_vid()` | 留空时的四级回落：①显式 `unicast_vlan` → ②组播 VLAN（须在透传列表内）→ ③业务 VLAN（须在列表内）→ ④列表第一个 VLAN（warn）。②③被自定义透传列表排除时逐个 warn；确定 VLAN 后再映射为透传列表序号得到 `br-mux-<n>` |
-| UI | **PKG_RELEASE 26 起页面上没有中继字段**（组播转单播 tab 已删除），`unicast_vlan` 只能手改 UCI；被删掉的 `relayFallbackVlan()` / `trunkVlanList()` 曾按同一四级链推导占位符并把 VLAN 映射成 `br-mux-<indexOf+1>` 显示在「上游设备」行 |
-
-> ⚠️ **显式值必须在 `TRUNK_VLAN_LIST` 里，不能只校验取值范围。** 没有透传就没有
-> `br-mux-<n>`，中继绑到一个不存在的网桥上一个包都收不到，而且这种失败是静默的——
-> `rtp2httpd` 照常起来，只是没流。显式值用 `fail`：宁可应用失败，不要留下一个看起来正常的坏配置。
->
-> ⚠️ **回落值（组播/业务）同样可能不在透传列表里。** 只有透传了的 VLAN 才有网桥，所以回落链每一级
-> 都要过一遍 `TRUNK_VLAN_LIST`；都不在时落到列表第一个 VLAN 并 `warn`，而不是盲目跟随一个没透传的 VLAN。
->
-> ⚠️ **非 trunk 模式要 warn 后忽略、不能 fail。** 值本身是合法的，只是当前模式用不上；切回
-> 单线复用时它还要生效。fail 会让用户被迫先清空才能保存别的改动。
->
-> ⚠️ **只在 UI 加下拉而脚本不认，页面就会说谎**——选了 A 实际写 B，比没有这个选项更糟。
-> schema、脚本、UI 三处必须同一次改动落地（前端 `relayFallbackVlan()` 与后端 `resolve_relay_vlan()`）。
+单线复用的中继始终监听 `br-mux-1`。专用口模式启用组播代理时监听代理上联 `ct-iptv-igmp` 或 `ct-iptv-mc`，其余情况监听 `br-iptv`。
 
 中继有**自己的 firewall zone**（`iptv_relay`，只含 `UNICAST_IFACE`）：firewall4 会丢弃没有 zone 的
 接口上的入站流量，不给它 zone 的话 ONU 根本收不到自己 join 的组播。这个 zone 与代理的 `iptv` zone 分开，
@@ -1095,31 +1060,16 @@ msd_lite 三个跳转按钮）已随 tab 一起删除——udpxy 与 msd_lite �
 HTTP 监听端口不需要额外放行：rtp2httpd 监听 `0.0.0.0`，LAN 侧客户端走 `br-lan` 地址访问，
 落在 lan zone 的 input ACCEPT 上。
 
-#### 硬件加速：本平台没有组播卸载通道（已核实，勿再投入）
+#### 网桥侦听与 PPE 组播
 
-结论：**不要移植 `airoha_sdk/private/{gpon,xpon}_igmp`，也不要为组播找硬件卸载。**
+从 PKG_RELEASE 46 起，IPTV 页面只配置网桥侦听和代理。旧 `xpon_*` 配置不再由
+`iptv-apply` 读取或写入 PON 驱动；驱动诊断仍可用 `ponctl igmp`。独立光猫组播 VLAN
+的单线复用依赖网桥的组成员表（MDB），应用脚本会强制开启网桥侦听。
 
-- 那两个模块是 MediaTek/EcoNet 的内核态组播控制模块（IGMPv1/2/3 + MLDv1/2 的 snooping/proxy、
-  静态与动态白名单 ACL、`check_max_group()` 每端口组数上限、CTC 规范行为、跨 VLAN 组播 VLAN 转换）。
-  硬件部分在 `xpon_igmp/xpon_igmp_hw.c`，把组播流写进 **MediaTek HWNAT 的 FOE**
-  （`hwnat_skb_to_foe_hook`）+ **MT7530** 交换口掩码（`macMT7530LanPortMap2Switch`）。
-- 它们依赖 `ecnt_hook_pon_mac.h`、`ecnt_hook_pon_vlan.h`、`ecnt_hook_xpon_mapping.h`、
-  `lan_port/lan_port_info.h`、`xpon_igmp_ioctl.h`——SDK 里连 `xpon_igmp_ioctl.h` 都没带，编译必然失败。
-  我们的树（openwrt main + `target/linux/airoha`，kernel 6.18）里 `ecnt_hook` **零命中**；
-  SDK 是 `arch/arm/mach-econet` 的 vendor BSP，驱动侧是 clean-room 重写的 `_pbs05-pon-drivers`，不提供这些 hook。
-- 硬件也对不上：AN7581 用的是 **Airoha 自己的 PPE/NPU**（`CONFIG_NET_AIROHA_NPU=y`，mainline `airoha_eth`），
-  XG2010G 设备树里没有 MT7530。
-- 本平台唯一的卸载通道是 **netfilter flowtable → airoha PPE**（`airoha_ppe_flow_offload_cmd`）。
-  flowtable **不卸载组播**（无 conntrack、无反向流），主线 airoha 驱动里除 MIB 统计外没有任何 multicast 卸载代码。
-  rtp2httpd 这一侧同样吃不到：它的流量是本机产生的 HTTP，flowtable 只卸载 forward 的流，本机发出的不卸。
-- 唯一相关的硬件开关是 `airoha_fe_init()` 里 `REG_FE_PCE_CFG` 的 `PCE_MC_EN_MASK`（组播复制一份给 CPU），
-  v7.1 补丁已默认关闭。将来真要做 PPE 组播复制时要重新打开，否则 snooping/proxy 看不到报文。
-
-**CPU 预算**：IPTV 组播通常几十 Mbps，Cortex-A53 软转发足够，不需要硬件卸载。
-
-SDK 里真正值得借鉴的是**功能规格**而非代码：每端口最大组数、组播白名单、IGMPv3 的 SSM 源过滤、
-CTC 的 fast-leave / leave retry。其中只有 fast-leave 能直接用（bridge 的 `multicast_fast_leave`），
-其余需要内核态支持，纯 userspace + Linux bridge 做不到。
+AN7581 的 PPE 兼容接口可维护已绑定的组播二层表项，参考厂商 `hw_nat` 的端口掩码、
+更新和退组行为实现。它独立于上网使用的 netfilter flowtable。当前维护路径要求原生
+L2B 表项的入口和出口 VLAN 与报告所用 VLAN 一致；不会为新频道创建表项，也不会把独立
+光猫组播 VLAN 改写成业务 VLAN。跨 VLAN IPTV 继续由上述软件网桥转发，PPE 需单独上板验收。
 
 两边都要能触发对端重算拓扑：`/etc/init.d/iptv` 的 `service_triggers()` 同时挂了 `iptv` 和 `rtp2httpd`
 两个 reload trigger——任一侧改动都会重新推导一遍网桥/子接口结构。

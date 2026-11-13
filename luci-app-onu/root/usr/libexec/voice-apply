@@ -170,15 +170,13 @@ validate_config() {
 # Two services must not share a VLAN: in route mode they would end up in one
 # firewall zone, and in bridge/trunk mode the same VLAN would be handed over by
 # two bridges on the same wire. The same rule is enforced in the UI, this is
-# the backstop for a hand-edited config. The IPTV trunk list is a free-form
-# list that can carry VLANs absent from the service/multicast/IGMP options, so
-# it is checked separately.
+# the backstop for a hand-edited config.
 check_vlan_conflict() {
 	[ "$VN_ENABLED" -eq 1 ] || return 0
 
 	local net_enabled net_vlan
 	local iptv_enabled iptv_vlan
-	local iptv_service_vlan iptv_multicast_vlan iptv_igmp_vlan iptv_trunk_vlans
+	local iptv_service_vlan iptv_multicast_vlan iptv_igmp_vlan iptv_mode
 
 	config_load onu-internet
 	config_get_bool net_enabled config enabled 0
@@ -192,13 +190,13 @@ check_vlan_conflict() {
 	if [ "$iptv_enabled" = '1' ]; then
 		config_get iptv_service_vlan config service_vlan
 		config_get iptv_multicast_vlan config multicast_vlan
-		config_get iptv_igmp_vlan config igmp_vlan
-		config_get iptv_trunk_vlans config trunk_vlans
+		config_get iptv_mode config mode bridge
+		iptv_igmp_vlan=''
+		[ "$iptv_mode" = 'trunk' ] || config_get iptv_igmp_vlan config igmp_vlan
 
-		for iptv_vlan in "$iptv_service_vlan" "$iptv_multicast_vlan" \
-				"$iptv_igmp_vlan" $iptv_trunk_vlans; do
+		for iptv_vlan in "$iptv_service_vlan" "$iptv_multicast_vlan" "$iptv_igmp_vlan"; do
 			[ -n "$iptv_vlan" ] || continue
-			[ "$VN_VLAN" = "$iptv_vlan" ] &&
+			[ "$VN_VLAN" -eq "$iptv_vlan" ] 2>/dev/null &&
 				fail "VLAN $VN_VLAN already carries an IPTV service"
 		done
 	fi

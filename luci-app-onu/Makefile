@@ -42,7 +42,7 @@ LUCI_TITLE:=LuCI ONU configuration
 LUCI_DEPENDS:=+luci-base +airoha-ponctl +airoha-pond \
 	+mtd +ubi-utils +nand-utils +jshn +jsonfilter \
 	+firewall4 +kmod-nft-bridge +kmod-nft-offload +kmod-nf-conntrack-bridge \
-	+omcproxy +ppp-mod-pppoe +pppoe-discovery +tcpdump +ip-full
+	+omcproxy +ppp-mod-pppoe +pppoe-discovery +tcpdump +ip-full +ip-bridge +flock
 PKG_VERSION:=0.1.0
 # 10: the shipped voice configuration drops the two line sections - the board has
 # a single FXS port, so its parameters moved into the voice profile.
@@ -193,7 +193,9 @@ PKG_VERSION:=0.1.0
 # 42: add untagged PPPoE hand-over with management on the same LAN port.
 # 43: restore released internet ports and their LAN VLAN membership.
 # 44: share released LAN port ownership across all three ONU services.
-PKG_RELEASE:=44
+# 45: merge downstream PON multicast into the IPTV service VLAN in single cable mode.
+# 46: keep bridge snooping in LuCI and leave PPE experiments to the driver CLI.
+PKG_RELEASE:=46
 
 PKG_LICENSE:=Apache-2.0 GPL-2.0-only
 
