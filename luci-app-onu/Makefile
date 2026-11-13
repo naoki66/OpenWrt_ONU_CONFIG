@@ -192,7 +192,8 @@ PKG_VERSION:=0.1.0
 # LuCI over the same cable. Dedicated-port bridge remains the default.
 # 42: add untagged PPPoE hand-over with management on the same LAN port.
 # 43: restore released internet ports and their LAN VLAN membership.
-PKG_RELEASE:=43
+# 44: share released LAN port ownership across all three ONU services.
+PKG_RELEASE:=44
 
 PKG_LICENSE:=Apache-2.0 GPL-2.0-only
 

@@ -39,6 +39,7 @@
 # never touches.
 
 . /lib/functions.sh
+. /usr/libexec/onu-lan-ownership.sh
 
 ACTION="${1:-reload}"
 
@@ -258,10 +259,7 @@ find_br_lan() {
 	[ "$name" = "br-lan" ] && BR_LAN_SECTION="$section"
 }
 
-# The internet page owns every port of its bridge in bridged mode; in the
-# dialled modes (PPPoE/DHCP) it owns no LAN port at all. check_port_conflict()
-# needs the ports and find_old_voice_port() needs to recognise them, so a port
-# the internet page took over is not handed back to br-lan behind its back.
+# check_port_conflict() uses the internet bridge's selected ports.
 load_internet_info() {
 	NET_ENABLED=0
 	NET_MODE='bridge'
@@ -273,42 +271,17 @@ load_internet_info() {
 	config_get NET_MODE config mode bridge
 	config_get NET_PORTS config ports
 }
-
-internet_owns_port() {
-	local port
-
-	[ -n "$1" ] || return 1
-	[ "$NET_ENABLED" -eq 1 ] || return 1
-	[ "$NET_MODE" = 'bridge' ] || return 1
-
-	for port in $NET_PORTS; do
-		[ "$1" = "$port" ] && return 0
-	done
-
-	return 1
-}
-
-find_old_voice_port() {
-	local port
-	local ports
-
-	config_get ports "$BR_DEV_SEC" ports
-	for port in $ports; do
-		case "$port" in
-			ct-voice) continue ;;
-		esac
-		internet_owns_port "$port" && continue
-		OLD_LAN_PORT="$port"
-	done
-}
-
 detach_from_device() {
 	local section="$1"
 	local ports port
 
 	config_get ports "$section" ports
 	for port in $ports; do
-		[ "$port" = "$VN_LAN_PORT" ] && uci -q del_list "network.$section.ports=$port"
+		[ "$port" = "$VN_LAN_PORT" ] || continue
+		if [ "$section" = "$BR_LAN_SECTION" ]; then
+			onu_lan_remember "$section" "$port"
+		fi
+		uci -q del_list "network.$section.ports=$port"
 	done
 }
 
@@ -335,12 +308,17 @@ detach_from_interface() {
 
 detach_from_bridge_vlan() {
 	local section="$1"
-	local ports token base
+	local ports token base bridge
 
 	config_get ports "$section" ports
+	config_get bridge "$section" device
 	for token in $ports; do
 		base="${token%%:*}"
-		[ "$base" = "$VN_LAN_PORT" ] && uci -q del_list "network.$section.ports=$token"
+		[ "$base" = "$VN_LAN_PORT" ] || continue
+		if [ "$bridge" = br-lan ]; then
+			onu_lan_remember "$section" "$token"
+		fi
+		uci -q del_list "network.$section.ports=$token"
 	done
 }
 
@@ -349,11 +327,11 @@ detach_from_bridge_vlan() {
 detach_lan_port() {
 	[ "$VN_MODE" = 'bridge' ] || return 0
 	[ -n "$VN_LAN_PORT" ] || return 0
+	onu_lan_track "$VN_LAN_PORT"
 
 	config_foreach detach_from_device device
 	config_foreach detach_from_interface interface
 	config_foreach detach_from_bridge_vlan bridge-vlan
-	remove_selected_port_from_br_lan
 }
 
 #
@@ -401,90 +379,7 @@ detach_from_zones() {
 	done
 }
 
-restore_old_lan_port() {
-	[ -n "$OLD_LAN_PORT" ] || return
-	[ -n "$BR_LAN_SECTION" ] || return
 
-	uci -q del_list "network.$BR_LAN_SECTION.ports=$OLD_LAN_PORT"
-	uci -q add_list "network.$BR_LAN_SECTION.ports=$OLD_LAN_PORT"
-}
-
-remove_selected_port_from_br_lan() {
-	[ -n "$BR_LAN_SECTION" ] || return
-	uci -q del_list "network.$BR_LAN_SECTION.ports=$VN_LAN_PORT"
-}
-
-# Mirror helper for voice-apply; see internet-apply for full rationale.
-ensure_orphan_lan_ports() {
-	local port sec sec_dev proto ports p has_iface has_bridge
-
-	for port in $(ls /sys/class/net/ 2>/dev/null | \
-		grep -E '^lan[0-9]+$' | sort -tlan -k2 -n); do
-
-		has_iface=0
-		has_bridge=0
-
-		while read -r sec; do
-			sec_dev="$(uci -q get "network.$sec.device")"
-			case "$sec_dev" in
-				"$port"|"$port".*|"$port"-*) has_iface=1; break ;;
-			esac
-		done < <(uci -q show network 2>/dev/null | \
-			sed -n 's/^network\.\([^.=]*\)=interface$/\1/p')
-
-		for sec in $(uci -q -X show network 2>/dev/null | \
-			sed -n 's/^network\.\([^.=]*\)=device$/\1/p'); do
-			proto="$(uci -q get "network.$sec.type")"
-			[ "$proto" = 'bridge' ] || continue
-			ports="$(uci -q get "network.$sec.ports" 2>/dev/null)"
-			for p in $ports; do
-				[ "$p" = "$port" ] && has_bridge=1 && break 2
-			done
-		done
-
-		if [ "$has_iface" -eq 0 ] && [ "$has_bridge" -eq 0 ]; then
-			uci -q get "network.$port" >/dev/null && continue
-			uci set "network.$port"='interface'
-			uci set "network.$port.device"="$port"
-			uci set "network.$port.proto"='none'
-			uci set "network.$port.auto"='1'
-			uci set "network.$port.delegate"='0'
-			uci set "network.$port.onu_orphan"='1'
-		fi
-	done
-}
-
-remove_stale_orphan_ifs() {
-	local sec sec2 sec_dev proto ports p has_bridge
-
-	for sec in $(uci -q show network 2>/dev/null | \
-		sed -n 's/^network\.\([^.=]*\)=interface$/\1/p'); do
-		case "$sec" in
-			lan[0-9]*) ;;
-			*) continue ;;
-		esac
-		sec_dev="$(uci -q get "network.$sec.device")"
-		[ "$sec_dev" = "$sec" ] || continue
-		[ "$(uci -q get "network.$sec.onu_orphan")" = '1' ] || continue
-		case "$sec_dev" in
-			lan[0-9]*) ;;
-			*) continue ;;
-		esac
-		[ "$(uci -q get "network.$sec.proto")" = 'none' ] || continue
-
-		has_bridge=0
-		for sec2 in $(uci -q -X show network 2>/dev/null | \
-			sed -n 's/^network\.\([^.=]*\)=device$/\1/p'); do
-			[ "$(uci -q get "network.$sec2.type")" = 'bridge' ] || continue
-			ports="$(uci -q get "network.$sec2.ports" 2>/dev/null)"
-			for p in $ports; do
-				[ "$p" = "$sec_dev" ] && has_bridge=1 && break 2
-			done
-		done
-
-		[ "$has_bridge" -eq 1 ] && uci -q delete "network.$sec"
-	done
-}
 
 #
 # Topology
@@ -592,11 +487,13 @@ write_trunk_network() {
 }
 
 write_network_config() {
-	restore_old_lan_port
-	remove_stale_orphan_ifs
+	onu_lan_track_bridge "$BR_DEV_SEC"
 	remove_managed_network
 
 	if [ "$VN_ENABLED" -eq 1 ]; then
+		if [ "$VN_MODE" = trunk ]; then
+			onu_lan_return_released "$VN_TRUNK_PORT"
+		fi
 		# Only bridge mode needs exclusive netifd ownership of a LAN port.
 		detach_lan_port
 
@@ -607,8 +504,8 @@ write_network_config() {
 		esac
 	fi
 
-	ensure_orphan_lan_ports
-	remove_stale_orphan_ifs
+	onu_lan_return_released
+	onu_lan_cleanup_helpers
 	uci commit network || fail "Cannot save network configuration"
 }
 
@@ -662,9 +559,7 @@ fi
 # that against onu-voice or onu-iptv silently detaches nothing.
 config_load network
 BR_LAN_SECTION=""
-OLD_LAN_PORT=""
 config_foreach find_br_lan device
-find_old_voice_port
 
 write_network_config
 write_firewall_config

@@ -754,16 +754,10 @@ UCI schema（`/etc/config/onu-internet`）：
 - `handoff=dedicated` 时，选中端口要独占 netifd 归属（`detach_ports()`，与 IPTV 的 `detach_lan_port()` 同一套 `device` / `interface` / `bridge-vlan` 遍历）：
   一端留在 `br-lan` 里，两个网桥会互相抢同一个端口；
 - `handoff=trunk` 时不把物理口加入第二个桥：`lanN` 保留在 `br-lan`，只创建 `ct-wanup-dN=lanN.<vid>` 加入 `br-wanup`。下游路由器 WAN 必须发送/接收该 VLAN；PPPoE 路径为 `lanN.<vid> → ct-wanup-dN → br-wanup → ct-wanup=pon0.<vlan> → pon0`，无标签帧仍走 `lanN → br-lan` 到管理面。UNTAG 上联改用 `trunk_vlan` 在 LAN 侧做同样的分流。
-- **摘走得还回去**：三个脚本都有各自的「还口」路径，缺一个就等于让 LAN 口「无桥可归」而彻底失效：
-  - `internet-apply` 的 `reattach_ports()`：换专用口、切到其他交付方式或停用时，在清扫旧桥前归还释放的端口。
-    摘口时记录 `br-lan` 和对应 `bridge-vlan` 的原成员项，归还时恢复原 VLAN 标签与 PVID。
-    老配置没有记录时，只在未启用 VLAN 过滤的管理桥上沿用默认归还行为。
-    仍被专用桥、IPTV 或语音使用的端口不会被归还；
-  - `iptv-apply` 的 `find_old_iptv_port()` + `restore_old_lan_port()`：从 `br_iptv_dev`（旧版 `luci_iptv_bridge`）
-    回溯上一个专用口；
-  - `voice-apply` 的 `find_old_voice_port()` + `restore_old_lan_port()`：从 `voice_br_dev` 回溯；
-  - 三者归还时都会跳过 internet 网桥仍在占用的端口（`internet_owns_port()`），
-    避免把别的服务的专用口塞回 `br-lan` 造成两个网桥抢同一端口；
+- **释放专用口**：上网、IPTV 和语音共用 `onu-lan-ownership.sh`。摘口时记录端口以及
+  `br-lan` 和 `bridge-vlan` 的原成员项；写完新业务拓扑后，仅归还没有其他业务、网桥或手工接口接管的受管端口。
+  优先恢复原成员项（包括 VLAN 标签和 PVID）。无历史记录时，普通 `br-lan` 默认收回，启用 VLAN 过滤时不猜 VLAN。
+  升级时从旧业务桥识别专用口；没有归属记录的独立手工接口不迁移，也不再为闲置端口创建 `proto=none` 接口。
 - 专用交付的端口归入 **wan zone（`input='REJECT'`、`proto='none'` 无 DHCP）**，所以光猫不再给这些口提供地址与管理面；管理共线则只把 VLAN 子接口放进 `br-wanup`，物理 LAN 口仍属于 `br-lan`，可从同一根线上的无标签网络访问管理面；
 - `br-wanup` 永远不合并进 `br-lan`，因此光猫自己的管理面（br-lan、dnsmasq、Web）不受影响；
 - 所有桥接流量按 EtherType 在 **`bridge` 家族**里过滤（见下），只放行会话需要的帧去上行口，其余留在本地；
