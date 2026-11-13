@@ -162,6 +162,9 @@ function derivedDevices() {
 	var uplink = uci.get('onu-internet', 'config', 'uplink') || 'pon0';
 	var vlan = uci.get('onu-internet', 'config', 'vlan');
 	var tmode = uci.get('onu-internet', 'config', 'transparent_mode') || 'tag';
+	var handoff = uci.get('onu-internet', 'config', 'handoff') || 'dedicated';
+	var ports = selectedPorts();
+	var handoffVlan = (tmode === 'tag') ? vlan : uci.get('onu-internet', 'config', 'trunk_vlan');
 
 	if (uci.get('onu-internet', 'config', 'enabled') !== '1')
 		return '-';
@@ -179,6 +182,15 @@ function derivedDevices() {
 			wantsIPv6() ? ' + wan6' : '');
 
 	default:
+		if (handoff === 'shared')
+			return '%s (%s) + %s -> br-lan'.format(iface, VLAN_DEVICE, ports.join(', ') || '?');
+		if (handoff === 'trunk') {
+			var downlinks = ports.map(function(port, index) {
+				return '%s.%s (ct-wanup-d%s)'.format(port, handoffVlan || '?', index + 1);
+			}).join(' + ');
+			return '%s (%s) + %s -> %s; untagged LAN traffic stays on br-lan'.format(
+				iface, VLAN_DEVICE, downlinks || '?', BRIDGE_DEVICE);
+		}
 		/* UNTAG bridge inlines the raw uplink into br-wanup: the Airoha kernel
 		 * rejects a bridge nested in a bridge, so ct-wanup is not created there
 		 * and the uplink itself is the bridge member. Show it directly. */
@@ -413,6 +425,27 @@ return view.extend({
 		o.value('pppoe', _('PPPoE'));
 		o.depends('enabled', '1');
 
+		o = s.option(form.ListValue, 'handoff', _('Port VLAN binding'),
+			_('Dedicated port removes the selected ports from the management LAN. VLAN binding retains management and requires a matching WAN VLAN on the downstream router. Untagged PPPoE retains management without requiring a WAN VLAN; it only carries PPPoE and requires TAG on the PON uplink.'));
+		o.default = 'dedicated';
+		o.rmempty = false;
+		o.value('dedicated', _('Dedicated port (no binding)'));
+		o.value('trunk', _('Bind service VLAN (keep management)'));
+		o.value('shared', _('Untagged PPPoE (keep LuCI)'));
+		o.depends({ enabled: '1', mode: 'bridge' });
+		o.validate = function(sectionId, value) {
+			if (value === 'shared' && this.section.formvalue(sectionId, 'transparent_mode') !== 'tag')
+				return _('Untagged PPPoE with LuCI requires TAG on the PON uplink.');
+			return true;
+		};
+
+		o = s.option(form.Value, 'trunk_vlan', _('Port binding VLAN'),
+			_('Required only when the PON Internet service is untagged. This is a local LAN VLAN used to separate the transparent service from untagged ONU management. In TAG mode, the Internet VLAN is used automatically.'));
+		o.placeholder = '1-4094';
+		o.datatype = 'range(1,4094)';
+		o.rmempty = false;
+		o.depends({ enabled: '1', mode: 'bridge', transparent_mode: 'untag', handoff: 'trunk' });
+
 		allLanPorts = (devices || []).map(function(device) {
 			return device.getName();
 		}).filter(function(name) {
@@ -448,13 +481,12 @@ return view.extend({
 		 */
 		if (lanPorts.length || current.length) {
 			/*
-			 * Bridged ports are not just moved: they end up in the WAN zone,
-			 * which is why picking the port you manage the ONT from cuts you
-			 * off - no DHCP and no management pages are served there any more.
-			 * Say so up front instead of leaving it to the operator to infer.
+			 * Dedicated hand-over moves these ports out of br-lan. Management
+			 * trunk leaves the parent ports in br-lan and uses only their tagged
+			 * VLAN children for br-wanup, so the ONU remains manageable untagged.
 			 */
 			o = s.option(form.MultiValue, 'ports', _('LAN ports'),
-				_('The selected ports leave br-lan and join the internet bridge, where they are treated as operator-facing WAN ports: the ONT no longer serves DHCP or its own management pages (LuCI/SSH) on them. Leave at least one port unselected so the ONT stays manageable.'));
+				_('With Dedicated port (no binding), the selected ports leave br-lan and no longer offer ONU management. With Bind service VLAN (keep management), they remain in br-lan for untagged management and carry the tagged Internet service to a VLAN-aware downstream router.'));
 			lanPorts.forEach(function(name) {
 				o.value(name);
 			});
@@ -478,7 +510,7 @@ return view.extend({
 				: _('No LAN port devices are available to bridge.');
 
 			o = s.option(form.DummyValue, '_ports', _('LAN ports'),
-				_('The selected ports leave br-lan and join the internet bridge, where they are treated as operator-facing WAN ports: the ONT no longer serves DHCP or its own management pages (LuCI/SSH) on them. Leave at least one port unselected so the ONT stays manageable.'));
+				_('With Dedicated port (no binding), the selected ports leave br-lan and no longer offer ONU management. With Bind service VLAN (keep management), they remain in br-lan for untagged management and carry the tagged Internet service to a VLAN-aware downstream router.'));
 			o.cfgvalue = function() {
 				return reason;
 			};
@@ -489,7 +521,16 @@ return view.extend({
 			_('Turn this on when the operator serves IPoE instead of PPPoE, otherwise only the PPPoE EtherTypes 0x8863 and 0x8864 are let through towards the uplink. In UNTAG bridging the same EtherTypes are also accepted inside the downstream router\'s 802.1Q tag.'));
 		o.default = '0';
 		o.rmempty = false;
-		o.depends({ enabled: '1', mode: 'bridge' });
+		o.depends({ enabled: '1', mode: 'bridge', handoff: 'dedicated' });
+		o.depends({ enabled: '1', mode: 'bridge', handoff: 'trunk' });
+		var parseIpoe = o.parse;
+		o.parse = function(sectionId) {
+			if (this.section.formvalue(sectionId, 'mode') === 'bridge' &&
+			    this.section.formvalue(sectionId, 'handoff') === 'shared') {
+				return Promise.resolve(this.write(sectionId, '0'));
+			}
+			return parseIpoe.call(this, sectionId);
+		};
 
 		/*
 		 * One picker for both dialled modes, because both really do offer the

@@ -703,6 +703,8 @@ UCI schema（`/etc/config/onu-internet`）：
 | `uplink` | `pon0` | 承载运营商 VLAN 的设备；页面不展示，UCI 与后端继续默认 `pon0` |
 | `vlan` | 空（必填） | 上网业务 VLAN，例如 466 |
 | `ports` | list | 桥接模式下加入上网网桥的 LAN 口（多选） |
+| `handoff` | `dedicated` | 桥接交付方式：`dedicated` 将 LAN 口移出 `br-lan` 并无标签交付；`trunk` 保留物理 LAN 口在 `br-lan`，仅让其 VLAN 子接口加入上网网桥 |
+| `trunk_vlan` | 空 | 仅 `handoff=trunk` 且上行 `transparent_mode=untag` 时必填的本地交付 VLAN；TAG 上行自动复用 `vlan` |
 | `ipoe` | `0` | 桥接模式下额外放行原生 IPv4/IPv6（ARP/IP/IPv6） |
 | `ip_version` | `ipv4` | `ipv4` IPv4 only / `ipv4_ipv6` 双栈。**`dhcp` 与 `pppoe` 都提供这两档**，取值相同、来源不同；旧配置的 `ipv6` 仍被接受但不再提供 |
 | `username` / `password` | 空 | PPPoE 凭据（`pppoe` 必填用户名） |
@@ -713,7 +715,7 @@ UCI schema（`/etc/config/onu-internet`）：
 
 | 模式 | 拓扑 | IPv6 从哪来 |
 | --- | --- | --- |
-| `bridge` | `ct-wanup` + 选中 LAN 口 → `br-wanup`（TAG 下 `ct-wanup=pon0.<vlan>`；UNTAG 非桥接下 `ct-wanup`=承载裸 `pon0` 的网桥；**UNTAG 桥接例外见下方说明**） | 不涉及：网桥只转帧，地址由下游路由器拿 |
+| `bridge` | 专用交付：`ct-wanup` + 选中 LAN 口 → `br-wanup`；管理共线：`ct-wanup` + 每个 `lanN.<vid>` → `br-wanup`，`lanN` 的无标签流量仍留给 `br-lan`（TAG 下 `ct-wanup=pon0.<vlan>`；**UNTAG 桥接例外见下方说明**） | 不涉及：网桥只转帧，地址由下游路由器拿 |
 | `dhcp` | `pon0.<vlan>`（`ct-wanup`）→ `network.wan`（proto `dhcp`） | 双栈时**另写一个真实的 `wan6`**（**device 直接绑 `ct-wanup`** + `dhcpv6`，`reqprefix auto`）。不能写 `@wan`：别名要等 wan 协议层 up 后才解析得到设备，IPv4 租约 pending 期间（无光/DHCP 慢）wan6 会 `NO_DEVICE`，LuCI 报"网络设备不存在" |
 | `pppoe` | `pon0.<vlan>`（`ct-wanup`）→ `network.wan`（proto `pppoe`） | **会话自己协商**，netifd 在 ppp 设备上起虚拟 `wan_6`；**不写 `network.wan6`** |
 
@@ -747,8 +749,11 @@ UCI schema（`/etc/config/onu-internet`）：
 
 #### 桥接模式的二层隔离
 
-- 选中端口要独占 netifd 归属（`detach_ports()`，与 IPTV 的 `detach_lan_port()` 同一套 `device` / `interface` / `bridge-vlan` 遍历）：
+`handoff=shared` 是「无标签 PPPoE（保留 LuCI）」：要求 TAG 上联、关闭 IPoE，且 `br-lan` 未启用 VLAN 过滤。选中的物理 LAN 口留在 `br-lan`，仅加入运营商 802.1Q 子接口 `ct-wanup`，不把 `br-lan` 关联到 WAN zone。独立的 `bridge wanup_shared` 表只允许选中端口与上联交换 PPPoE（0x8863/0x8864），阻止 PON 与 ONU 本机交换流量及非 PPPoE 入桥。规则安装失败时不接入上联。此模式先用软件桥接，未启用桥接 NPU 卸载。
+
+- `handoff=dedicated` 时，选中端口要独占 netifd 归属（`detach_ports()`，与 IPTV 的 `detach_lan_port()` 同一套 `device` / `interface` / `bridge-vlan` 遍历）：
   一端留在 `br-lan` 里，两个网桥会互相抢同一个端口；
+- `handoff=trunk` 时不把物理口加入第二个桥：`lanN` 保留在 `br-lan`，只创建 `ct-wanup-dN=lanN.<vid>` 加入 `br-wanup`。下游路由器 WAN 必须发送/接收该 VLAN；PPPoE 路径为 `lanN.<vid> → ct-wanup-dN → br-wanup → ct-wanup=pon0.<vlan> → pon0`，无标签帧仍走 `lanN → br-lan` 到管理面。UNTAG 上联改用 `trunk_vlan` 在 LAN 侧做同样的分流。
 - **摘走得还回去**：三个脚本都有各自的「还口」路径，缺一个就等于让 LAN 口「无桥可归」而彻底失效：
   - `internet-apply` 的 `reattach_ports()`：在「停用页面」或「切到非桥接模式」时（`ENABLED != 1` 或 `MODE != bridge`），
     赶在 `remove_managed_network` 清扫之前把 `luci_wanup_bridge.ports` 的端口还回 `br-lan`
@@ -758,7 +763,7 @@ UCI schema（`/etc/config/onu-internet`）：
   - `voice-apply` 的 `find_old_voice_port()` + `restore_old_lan_port()`：从 `voice_br_dev` 回溯；
   - 三者归还时都会跳过 internet 网桥仍在占用的端口（`internet_owns_port()`），
     避免把别的服务的专用口塞回 `br-lan` 造成两个网桥抢同一端口；
-- 被桥接的端口归入 **wan zone（`input='REJECT'`、`proto='none'` 无 DHCP）**，所以光猫不再给这些口提供地址与管理面，管理必须从**未选中**的口进（这点已写进前端 LAN ports 的警示文案）；
+- 专用交付的端口归入 **wan zone（`input='REJECT'`、`proto='none'` 无 DHCP）**，所以光猫不再给这些口提供地址与管理面；管理共线则只把 VLAN 子接口放进 `br-wanup`，物理 LAN 口仍属于 `br-lan`，可从同一根线上的无标签网络访问管理面；
 - `br-wanup` 永远不合并进 `br-lan`，因此光猫自己的管理面（br-lan、dnsmasq、Web）不受影响；
 - 所有桥接流量按 EtherType 在 **`bridge` 家族**里过滤（见下），只放行会话需要的帧去上行口，其余留在本地；
 - 与 IPTV 机顶盒模式争同一端口时 **`fail`**：一个端口不能同属两个网桥，谁后被 netifd 应用谁胜出，属于会导致静默损坏的一类 bug。UI 侧同样先拦；

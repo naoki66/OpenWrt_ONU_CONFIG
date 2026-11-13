@@ -186,7 +186,12 @@ PKG_VERSION:=0.1.0
 # the menu-table row, onu.po loses the 25 entries only that page used (709 ->
 # 684), and the 501 KB OUI icon bundle leaves the package for luci-app-clients -
 # it was the last thing here that another page reached into.
-PKG_RELEASE:=40
+# 41: Internet bridge offers a management-trunk hand-over. It keeps the raw
+# LAN port in br-lan for untagged ONU access and bridges its VLAN child to the
+# PON service, so a VLAN-aware downstream router can dial PPPoE and still reach
+# LuCI over the same cable. Dedicated-port bridge remains the default.
+# 42: add untagged PPPoE hand-over with management on the same LAN port.
+PKG_RELEASE:=42
 
 PKG_LICENSE:=Apache-2.0 GPL-2.0-only
 

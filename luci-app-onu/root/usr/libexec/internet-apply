@@ -33,6 +33,10 @@
 #           EtherType is then 0x8100 and the plain match above would miss it.
 #           Those frames are matched through "vlan type" as well - see
 #           emit_nft_rules().
+#           The default hand-over is dedicated: selected ports leave br-lan.
+#           The optional trunk hand-over creates one 802.1q child per selected
+#           LAN port. Those children join br-wanup while their parent ports
+#           remain in br-lan, keeping untagged management on the same cable.
 #
 #   dhcp    The operator hands the address out on the internet service device,
 #           nothing is dialled. Dual stack keeps the DHCPv6-PD client this page
@@ -89,6 +93,10 @@ OFFLOAD_BACKUP="/etc/internet.offload.orig"
 # Names of the derived devices and of the network sections this page owns.
 VLAN_DEV='ct-wanup'
 BRIDGE_DEV='br-wanup'
+SHARED_BRIDGE='br-lan'
+SHARED_TABLE='wanup_shared'
+SHARED_NFT='/etc/internet-shared.nft'
+DOWNLINK_PREFIX='ct-wanup-d'
 STOCK_WAN='luci_wanup_stock_wan'
 STOCK_WAN6='luci_wanup_stock_wan6'
 STOCK_TYPE='luci_wanup_stock'
@@ -139,12 +147,37 @@ load_internet_config() {
 	config_get VLAN config vlan
 	config_get TRANSMODE config transparent_mode tag
 	config_get PORTS config ports
+	config_get HANDOFF config handoff dedicated
+	config_get TRUNK_VLAN config trunk_vlan
 	config_get_bool IPOE config ipoe 0
 	config_get_bool OFFLOAD config offload 1
 	config_get IP_VERSION config ip_version ipv4
 	config_get USERNAME config username
 	config_get PASSWORD config password
 	config_get MTU config mtu 1492
+}
+
+# A tagged upstream reuses its service VLAN on the LAN trunk. An untagged
+# upstream needs a separate local VLAN so it can share the cable with br-lan.
+handoff_vlan() {
+	if [ "$TRANSMODE" = 'tag' ]; then
+		printf '%s' "$VLAN"
+	else
+		printf '%s' "$TRUNK_VLAN"
+	fi
+}
+
+bridge_lan_ports() {
+	local port index=0
+
+	if [ "$HANDOFF" = 'trunk' ]; then
+		for port in $PORTS; do
+			index=$((index + 1))
+			printf '%s ' "$DOWNLINK_PREFIX$index"
+		done
+	else
+		printf '%s' "$PORTS"
+	fi
 }
 
 # Port ownership across the three PON service pages. A dedicated bridge port
@@ -258,6 +291,7 @@ detach_from_bridge_vlan() {
 # A dedicated WAN port needs exclusive netifd ownership: leaving it in br-lan
 # would make the two bridges race for the same port.
 detach_ports() {
+	[ "$HANDOFF" = 'dedicated' ] || return 0
 	config_foreach detach_from_device device
 	config_foreach detach_from_interface interface
 	config_foreach detach_from_bridge_vlan bridge-vlan
@@ -280,6 +314,7 @@ reattach_ports() {
 	for port in $ports; do
 		[ "$port" = "$UPLINK" ] && continue
 		[ "$port" = "$VLAN_DEV" ] && continue
+		case "$port" in "$DOWNLINK_PREFIX"*) continue ;; esac
 
 		# Never hand a port back that the IPTV or voice page still bridges:
 		# br-lan and that service bridge would race for the same port.
@@ -293,6 +328,28 @@ reattach_ports() {
 	done
 }
 
+shared_bridge() {
+	[ "$ENABLED" -eq 1 ] && [ "$MODE" = 'bridge' ] && [ "$HANDOFF" = 'shared' ]
+}
+
+shared_uplink_attached() {
+	[ -e "/sys/class/net/$SHARED_BRIDGE/brif/$VLAN_DEV" ]
+}
+
+validate_shared_port() {
+	local candidate="$1" old
+
+	printf '%s\n' "$candidate" | grep -Eq '^lan[0-9]+$' ||
+		fail "Shared PPPoE requires a physical LAN port"
+	port_owned_elsewhere "$candidate" &&
+		fail "LAN port $candidate is already assigned to IPTV or voice"
+	for old in $(uci -q get "network.$BR_LAN_SECTION.ports") \
+		$(uci -q get network.luci_wanup_bridge.ports); do
+		[ "$old" != "$candidate" ] || return 0
+	done
+	fail "LAN port $candidate must already belong to br-lan or the dedicated internet bridge"
+}
+
 validate_config() {
 	[ "$ENABLED" -eq 1 ] || return 0
 
@@ -304,17 +361,46 @@ validate_config() {
 	case "$MODE" in
 		bridge)
 			[ -n "$PORTS" ] || fail "Pick at least one LAN port for the internet bridge"
+			case "$HANDOFF" in
+				dedicated|trunk|shared) ;;
+				*) fail "Unknown bridge hand-over mode $HANDOFF" ;;
+			esac
+			[ "$HANDOFF" != 'trunk' ] ||
+				validate_vlan "$(handoff_vlan)" ||
+				fail "The management trunk VLAN must be between 1 and 4094"
+
+			if shared_bridge; then
+				[ "$TRANSMODE" = 'tag' ] || fail "Shared PPPoE needs a tagged PON uplink"
+				[ "$IPOE" -eq 0 ] || fail "Disable IPoE before enabling shared PPPoE"
+				[ -n "$BR_LAN_SECTION" ] || fail "Cannot find the br-lan device"
+				[ "$(uci -q get "network.$BR_LAN_SECTION.type")" = 'bridge' ] ||
+					fail "br-lan is not a bridge"
+				config_get_bool lan_vlan_filtering "$BR_LAN_SECTION" vlan_filtering 0
+				[ "$lan_vlan_filtering" -eq 0 ] || fail "Shared PPPoE requires br-lan without VLAN filtering"
+				[ ! -r "/sys/class/net/$SHARED_BRIDGE/bridge/vlan_filtering" ] ||
+					[ "$(cat "/sys/class/net/$SHARED_BRIDGE/bridge/vlan_filtering")" = '0' ] ||
+					fail "Shared PPPoE requires br-lan without VLAN filtering"
+			fi
 
 			for port in $PORTS; do
 				validate_ifname "$port" || fail "Invalid LAN port name $port"
 				[ -e "/sys/class/net/$port" ] || fail "LAN port $port was not found"
 				[ "$port" != "$UPLINK" ] || fail "The LAN port and uplink must be different devices"
-				[ "$port" != "$IPTV_PORT" ] ||
-					fail "LAN port $port is dedicated to the IPTV set-top box; free it on the IPTV page first"
-				[ "$port" != "$IPTV_TRUNK_PORT" ] ||
-					fail "LAN port $port is the IPTV trunk port; pick a different internet port"
-				[ "$port" != "$VOICE_PORT" ] ||
-					fail "LAN port $port is used by the voice service; free it on the voice page first"
+				if shared_bridge; then
+					validate_shared_port "$port"
+				elif [ "$HANDOFF" = 'dedicated' ]; then
+					[ "$port" != "$IPTV_PORT" ] ||
+						fail "LAN port $port is dedicated to the IPTV set-top box; free it on the IPTV page first"
+					[ "$port" != "$IPTV_TRUNK_PORT" ] ||
+						fail "LAN port $port is the IPTV trunk port; pick a different internet port"
+					[ "$port" != "$VOICE_PORT" ] ||
+						fail "LAN port $port is used by the voice service; free it on the voice page first"
+				else
+					[ "$port" != "$IPTV_PORT" ] ||
+						fail "LAN port $port is dedicated to the IPTV set-top box; pick a different management trunk port"
+					[ "$port" != "$VOICE_PORT" ] ||
+						fail "LAN port $port is used by the voice service; pick a different management trunk port"
+				fi
 			done
 			;;
 		pppoe)
@@ -334,6 +420,7 @@ validate_config() {
 # reachable over the radios attached to it only.
 warn_on_empty_br_lan() {
 	[ "$MODE" = 'bridge' ] || return 0
+	[ "$HANDOFF" = 'dedicated' ] || return 0
 	[ -n "$PORTS" ] || return 0
 
 	local ports port remaining=''
@@ -471,8 +558,9 @@ emit_nft_rules() {
 	local path="$1"
 	local with_flowtable="$2"
 	local uplink_ref="$3"
-	local port
+	local port bridge_ports
 	local tagged=0
+	bridge_ports="$(bridge_lan_ports)"
 
 	# UNTAG bridge hands the VLAN decision to the downstream router, so its
 	# PPPoE/IPoE frames arrive carrying an 802.1Q tag. "ether type" matches the
@@ -480,7 +568,7 @@ emit_nft_rules() {
 	# untagged rules below, it fell through to the drop. Match the inner type
 	# through "vlan type" as well. TAG mode must not get these rules: there the
 	# tag belongs to ct-wanup and a tagged frame would be double tagged.
-	[ "$TRANSMODE" = 'untag' ] && tagged=1
+	[ "$TRANSMODE" = 'untag' ] && [ "$HANDOFF" != 'trunk' ] && tagged=1
 
 	cat >"$path" <<EOF
 # Flush the table so repeated firewall reloads use the current rules.
@@ -497,7 +585,7 @@ EOF
 	# reach the PPE without a local L3 stack participating.
 	flowtable wanup_ft {
 		hook ingress priority 0;
-		devices = { "$uplink_ref"$(for port in $PORTS; do printf ', "%s"' "$port"; done) };
+		devices = { "$uplink_ref"$(for port in $bridge_ports; do printf ', "%s"' "$port"; done) };
 		counter;
 		flags offload;
 	}
@@ -522,7 +610,7 @@ EOF
 EOF
 	fi
 
-	for port in $PORTS; do
+	for port in $bridge_ports; do
 		cat >>"$path" <<EOF
 
 		# Session of the router plugged into $port.
@@ -548,7 +636,7 @@ EOF
 	done
 
 	if [ "$IPOE" -eq 1 ]; then
-		for port in $PORTS; do
+		for port in $bridge_ports; do
 			cat >>"$path" <<EOF
 
 			# IPoE operators carry native IPv4/IPv6 instead of a PPPoE session.
@@ -601,13 +689,58 @@ EOF
 EOF
 }
 
-# Write /etc/internet.nft and never abort the run: this file is the filter on
+# Write /etc/internet.nft for the legacy dedicated bridge: it is the filter on
 # top of the bridge, the topology itself is written by write_network_config()
 # afterwards. Failing here used to leave onu-internet saying "bridge" while
 # network.wan stayed on the PPPoE session of the previous run - the mode switch
 # silently did nothing. So: probe the offload support, emit the matching
 # ruleset, and step down a level at a time (filter+flowtable -> filter only ->
 # no filter with a warning) instead of exiting.
+install_shared_filter() {
+	local tmp port
+
+	tmp="$(mktemp /etc/internet-shared.nft.XXXXXX)" ||
+		fail "Cannot stage shared PPPoE isolation"
+	{
+		printf 'table bridge %s\nflush table bridge %s\ntable bridge %s {\n' \
+			"$SHARED_TABLE" "$SHARED_TABLE" "$SHARED_TABLE"
+		cat <<EOF
+	chain ingress_guard {
+		type filter hook prerouting priority -300; policy accept;
+		meta ibrname "$SHARED_BRIDGE" iifname "$VLAN_DEV" ether type != { 0x8863, 0x8864 } counter drop
+	}
+	chain local_input {
+		type filter hook input priority -200; policy accept;
+		meta ibrname "$SHARED_BRIDGE" iifname "$VLAN_DEV" counter drop
+	}
+	chain local_output {
+		type filter hook output priority -200; policy accept;
+		meta obrname "$SHARED_BRIDGE" oifname "$VLAN_DEV" counter drop
+	}
+	chain forward {
+		type filter hook forward priority -200; policy accept;
+EOF
+		for port in $PORTS; do
+			printf '\t\tmeta ibrname "%s" iifname "%s" oifname "%s" ether type { 0x8863, 0x8864 } counter accept\n' \
+				"$SHARED_BRIDGE" "$port" "$VLAN_DEV"
+			printf '\t\tmeta ibrname "%s" iifname "%s" oifname "%s" ether type { 0x8863, 0x8864 } counter accept\n' \
+				"$SHARED_BRIDGE" "$VLAN_DEV" "$port"
+		done
+		cat <<EOF
+		meta ibrname "$SHARED_BRIDGE" iifname "$VLAN_DEV" counter drop
+		meta ibrname "$SHARED_BRIDGE" oifname "$VLAN_DEV" counter drop
+	}
+}
+EOF
+	} >"$tmp" || { rm -f "$tmp"; fail "Cannot write shared PPPoE isolation"; }
+	if ! nft -c -f "$tmp" || ! nft -f "$tmp"; then
+		rm -f "$tmp"
+		fail "Cannot install shared PPPoE isolation; PON will not be added to br-lan"
+	fi
+	chmod 0644 "$tmp" && mv -f "$tmp" "$SHARED_NFT" ||
+		fail "Cannot save shared PPPoE isolation"
+}
+
 write_nft_rules() {
 	local tmp uplink_ref="$VLAN_DEV"
 
@@ -620,9 +753,9 @@ write_nft_rules() {
 		return 0
 	}
 
-	if [ "$ENABLED" -ne 1 ] || [ "$MODE" != 'bridge' ]; then
+	if [ "$ENABLED" -ne 1 ] || [ "$MODE" != 'bridge' ] || shared_bridge; then
 		cat >"$tmp" <<'EOF'
-# No internet bridge: the page is off or the ONT dials itself.
+# No dedicated internet bridge; shared PPPoE uses a separate isolation table.
 EOF
 		chmod 0644 "$tmp"
 		mv -f "$tmp" "$NFT_FILE"
@@ -947,11 +1080,13 @@ write_common_uplink() {
 }
 
 write_bridge_network() {
+	local uplink_port="$VLAN_DEV"
+	local port index=0 downlink_vlan
+
 	write_common_uplink
 
 	# UNTAG bridge inlines the raw uplink into the bridge (ct-wanup is skipped
 	# for that mode - see write_common_uplink); every other mode bridges ct-wanup.
-	local uplink_port="$VLAN_DEV"
 	[ "$TRANSMODE" = 'untag' ] && [ "$MODE" = 'bridge' ] && uplink_port="$UPLINK"
 
 	uci set network.luci_wanup_bridge='device'
@@ -962,13 +1097,27 @@ write_bridge_network() {
 	uci set network.luci_wanup_bridge.multicast_querier='0'
 	uci add_list network.luci_wanup_bridge.ports="$uplink_port"
 
-	for port in $PORTS; do
-		uci add_list network.luci_wanup_bridge.ports="$port"
-	done
+	if [ "$HANDOFF" = 'trunk' ]; then
+		downlink_vlan="$(handoff_vlan)"
+		for port in $PORTS; do
+			index=$((index + 1))
+			uci set "network.luci_wanup_down$index"='device'
+			uci set "network.luci_wanup_down$index.type"='8021q'
+			uci set "network.luci_wanup_down$index.ifname"="$port"
+			uci set "network.luci_wanup_down$index.vid"="$downlink_vlan"
+			uci set "network.luci_wanup_down$index.name"="$DOWNLINK_PREFIX$index"
+			uci add_list network.luci_wanup_bridge.ports="$DOWNLINK_PREFIX$index"
+		done
+	else
+		for port in $PORTS; do
+			uci add_list network.luci_wanup_bridge.ports="$port"
+		done
+	fi
 
 	# The zone already references "wan", so the bridge takes its place instead
 	# of leaving a dangling reference behind. No address: the bridge only
-	# switches frames, the management plane stays on br-lan.
+	# switches frames. In trunk hand-over the raw parent LAN ports stay in
+	# br-lan, so the management plane is also reachable through them untagged.
 	uci set network.wan='interface'
 	uci set network.wan.device="$BRIDGE_DEV"
 	uci set network.wan.proto='none'
@@ -976,6 +1125,27 @@ write_bridge_network() {
 	uci set network.wan.auto='1'
 	uci set network.wan.force_link='1'
 	uci set network.wan.luci_wanup='1'
+}
+
+write_shared_network() {
+	local port
+
+	for port in $PORTS; do
+		uci -q get "network.$BR_LAN_SECTION.ports" | tr ' ' '\n' | grep -Fxq "$port" ||
+			fail "Cannot restore $port to br-lan"
+	done
+	write_common_uplink
+	uci add_list "network.$BR_LAN_SECTION.ports=$VLAN_DEV" ||
+		fail "Cannot add the PON service device to br-lan"
+	# No WAN interface on this bridge: br-lan stays exclusively in the LAN zone.
+}
+
+detach_shared_uplink_config() {
+	[ -n "$BR_LAN_SECTION" ] || return 0
+	if uci -q get "network.$BR_LAN_SECTION.ports" | tr ' ' '\n' | grep -Fxq "$VLAN_DEV"; then
+		uci del_list "network.$BR_LAN_SECTION.ports=$VLAN_DEV" ||
+			fail "Cannot remove the PON service device from br-lan"
+	fi
 }
 
 # IPv6 is wanted for everything but plain IPv4. "dual" is what the page writes
@@ -1079,13 +1249,15 @@ write_dhcp_network() {
 }
 
 write_network_config() {
+	detach_shared_uplink_config
 	drop_owned_iface wan
 	drop_owned_iface wan6
 
-	# Hand the bridged ports back before the managed bridge section is swept
-	# away: leaving bridge mode (or switching the page off) must not orphan
-	# LAN ports that detach_ports() took out of br-lan.
-	if [ "$ENABLED" -ne 1 ] || [ "$MODE" != 'bridge' ]; then
+	# Hand old dedicated ports back before the managed bridge section is swept
+	# away. This is also needed when switching from dedicated hand-over to a
+	# management trunk: its parent ports must return to br-lan before their VLAN
+	# children are created. reattach_ports() ignores existing trunk children.
+	if [ "$ENABLED" -ne 1 ] || [ "$MODE" != 'bridge' ] || [ "$HANDOFF" != 'dedicated' ]; then
 		reattach_ports
 	fi
 
@@ -1108,8 +1280,12 @@ write_network_config() {
 
 	case "$MODE" in
 		bridge)
-			detach_ports
-			write_bridge_network
+			if shared_bridge; then
+				write_shared_network
+			else
+				detach_ports
+				write_bridge_network
+			fi
 			;;
 		pppoe)
 			# IPv6 comes from the session here, so no wan6 may stay behind.
@@ -1130,7 +1306,7 @@ write_firewall_config() {
 	remove_managed_firewall
 	purge_managed_zone_devices
 
-	if [ "$ENABLED" -eq 1 ]; then
+	if [ "$ENABLED" -eq 1 ] && ! shared_bridge; then
 		resolve_wan_zone
 		ensure_in_zone "$WAN_ZONE" wan
 		uci -q get network.wan6 >/dev/null && ensure_in_zone "$WAN_ZONE" wan6
@@ -1152,6 +1328,9 @@ write_firewall_config() {
 	uci set firewall.luci_wanup.position='ruleset-append'
 	uci set firewall.luci_wanup.path="$NFT_FILE"
 	uci set firewall.luci_wanup.enabled="$ENABLED"
+	if shared_bridge; then
+		uci set firewall.luci_wanup.path="$SHARED_NFT"
+	fi
 
 	uci commit firewall || fail "Cannot save firewall configuration"
 }
@@ -1162,6 +1341,10 @@ reload_runtime() {
 	if [ "$ENABLED" -eq 1 ] && [ "$MODE" = 'bridge' ]; then
 		# The bridge has to be filtered from its first forwarded frame.
 		/etc/init.d/firewall reload || fail "firewall4 reload failed"
+		if shared_bridge; then
+			nft list chain bridge "$SHARED_TABLE" local_input >/dev/null ||
+				fail "Shared PPPoE isolation is not active"
+		fi
 		ubus call network reload >/dev/null || fail "netifd reload failed"
 	else
 		ubus call network reload >/dev/null || fail "netifd reload failed"
@@ -1178,6 +1361,14 @@ reload_runtime() {
 
 		/etc/init.d/firewall reload || fail "firewall4 reload failed"
 	fi
+
+	if shared_bridge; then
+		if nft list table bridge wanup >/dev/null 2>&1; then
+			nft delete table bridge wanup || warn "Cannot clear the old dedicated bridge filter"
+		fi
+	elif ! shared_uplink_attached && nft list table bridge "$SHARED_TABLE" >/dev/null 2>&1; then
+		nft delete table bridge "$SHARED_TABLE" || warn "Cannot clear the old shared bridge filter"
+	fi
 }
 
 load_internet_config
@@ -1187,8 +1378,23 @@ config_load network
 BR_LAN_SECTION=''
 config_foreach find_br_lan device
 
+# At boot netifd has not started yet. Clear a persisted shared member first;
+# if validation or nft installation fails it must stay disconnected.
+if [ "$ACTION" = 'boot' ] && [ -n "$BR_LAN_SECTION" ]; then
+	if uci -q get "network.$BR_LAN_SECTION.ports" | tr ' ' '\n' | grep -Fxq "$VLAN_DEV"; then
+		detach_shared_uplink_config
+		uci commit network || fail "Cannot make the boot bridge configuration safe"
+	fi
+fi
+
 validate_config
 warn_on_empty_br_lan
+if shared_bridge; then
+	install_shared_filter
+elif shared_uplink_attached; then
+	ip link set dev "$VLAN_DEV" nomaster ||
+		fail "Cannot detach the shared PON uplink before switching mode"
+fi
 write_nft_rules
 write_network_config
 write_firewall_config
