@@ -412,6 +412,74 @@ remove_selected_port_from_br_lan() {
 	uci -q del_list "network.$BR_LAN_SECTION.ports=$VN_LAN_PORT"
 }
 
+# Mirror helper for voice-apply; see internet-apply for full rationale.
+ensure_orphan_lan_ports() {
+	local port sec sec_dev proto ports p has_iface has_bridge
+
+	for port in $(ls /sys/class/net/ 2>/dev/null | \
+		grep -E '^lan[0-9]+$' | sort -tlan -k2 -n); do
+
+		has_iface=0
+		has_bridge=0
+
+		while read -r sec; do
+			sec_dev="$(uci -q get "network.$sec.device")"
+			case "$sec_dev" in
+				"$port"|"$port".*|"$port"-*) has_iface=1; break ;;
+			esac
+		done < <(uci -q show network 2>/dev/null | \
+			sed -n 's/^network\.\([^.=]*\)=interface$/\1/p')
+
+		for sec in $(uci -q show network 2>/dev/null | \
+			sed -n 's/^network\.\([^.=]*\)=device$/\1/p'); do
+			proto="$(uci -q get "network.$sec.type")"
+			[ "$proto" = 'bridge' ] || continue
+			ports="$(uci -q get "network.$sec.ports" 2>/dev/null)"
+			for p in $ports; do
+				[ "$p" = "$port" ] && has_bridge=1 && break 2
+			done
+		done
+
+		if [ "$has_iface" -eq 0 ] && [ "$has_bridge" -eq 0 ]; then
+			uci set "network.$port"='interface'
+			uci set "network.$port.device"="$port"
+			uci set "network.$port.proto"='none'
+			uci set "network.$port.auto"='1'
+			uci set "network.$port.delegate"='0'
+		fi
+	done
+}
+
+remove_stale_orphan_ifs() {
+	local sec sec_dev proto ports p has_bridge
+
+	for sec in $(uci -q show network 2>/dev/null | \
+		sed -n 's/^network\.\([^.=]*\)=interface$/\1/p'); do
+		case "$sec" in
+			lan[0-9]*) ;;
+			*) continue ;;
+		esac
+		sec_dev="$(uci -q get "network.$sec.device")"
+		case "$sec_dev" in
+			lan[0-9]*) ;;
+			*) continue ;;
+		esac
+		[ "$(uci -q get "network.$sec.proto")" = 'none' ] || continue
+
+		has_bridge=0
+		for sec2 in $(uci -q show network 2>/dev/null | \
+			sed -n 's/^network\.\([^.=]*\)=device$/\1/p'); do
+			[ "$(uci -q get "network.$sec2.type")" = 'bridge' ] || continue
+			ports="$(uci -q get "network.$sec2.ports" 2>/dev/null)"
+			for p in $ports; do
+				[ "$p" = "$sec_dev" ] && has_bridge=1 && break 2
+			done
+		done
+
+		[ "$has_bridge" -eq 1 ] && uci -q delete "network.$sec"
+	done
+}
+
 #
 # Topology
 #
@@ -519,6 +587,7 @@ write_trunk_network() {
 
 write_network_config() {
 	restore_old_lan_port
+	remove_stale_orphan_ifs
 	remove_managed_network
 
 	if [ "$VN_ENABLED" -eq 1 ]; then
@@ -532,6 +601,8 @@ write_network_config() {
 		esac
 	fi
 
+	ensure_orphan_lan_ports
+	remove_stale_orphan_ifs
 	uci commit network || fail "Cannot save network configuration"
 }
 
@@ -557,8 +628,12 @@ write_firewall_config() {
 reload_runtime() {
 	[ "$ACTION" = 'boot' ] && return 0
 
-	# network first, then firewall: the zone has to see the interface when the
-	# firewall builds its ruleset, and a removed zone has to be flushed too.
+	# voice-apply never writes a bridge-family nftables table — its route mode
+	# only needs fw4 inet-family zones and its bridge mode is plain L2. Either
+	# way, the reload order is irrelevant for safety, but we still do network
+	# first so fw4 reload sees a fully settled UCI (zone refs + device names
+	# are read from /etc/config/firewall and /etc/config/network respectively,
+	# never from the running kernel).
 	ubus call network reload >/dev/null || fail "netifd reload failed"
 	/etc/init.d/firewall reload || fail "firewall4 reload failed"
 }
