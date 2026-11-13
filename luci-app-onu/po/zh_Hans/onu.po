@@ -1694,41 +1694,50 @@ msgstr "关闭时不写任何 VLAN 子接口与拨号接口，网络页原有的
 msgid "Internet mode"
 msgstr "上网方式"
 
-msgid "Port VLAN binding"
-msgstr "端口 VLAN 绑定"
+msgid "LAN bridge mode"
+msgstr "LAN 口桥接方式"
 
-msgid "Untagged PPPoE (keep LuCI)"
-msgstr "无标签 PPPoE（保留 LuCI）"
+msgid "Choose a LAN bridge mode"
+msgstr "请选择 LAN 口桥接方式"
 
-msgid "Untagged PPPoE with LuCI requires TAG on the PON uplink."
-msgstr "无标签 PPPoE 与 LuCI 共存时，PON 上联必须选择 TAG。"
+msgid "Choose a LAN bridge mode supported by the current PON uplink setting."
+msgstr "请选择当前 PON 上联设置支持的 LAN 口桥接方式。"
 
-msgid "Dedicated port removes the selected ports from the management LAN. VLAN binding retains management and requires a matching WAN VLAN on the downstream router. Untagged PPPoE retains management without requiring a WAN VLAN; it only carries PPPoE and requires TAG on the PON uplink."
-msgstr "专用端口会把所选端口移出管理 LAN。绑定业务 VLAN 会保留管理，并要求下游路由器配置相同的 WAN VLAN。无标签 PPPoE 会保留管理，下游无需配置 WAN VLAN；该模式只透传 PPPoE，PON 上联必须选择 TAG。"
+msgid "This controls the LAN ports selected below. Untagged PPPoE with management is available only with TAG on the PON uplink."
+msgstr "此设置适用于下方选择的 LAN 口。PON 上联选择 TAG 时，才支持下游直接拨号并从同一个口访问光猫管理页。"
 
-msgid "Dedicated port (no binding)"
-msgstr "专用端口（不绑定）"
+msgid "Dedicated bridge (no management on this port)"
+msgstr "专用桥接口（此口不能管理光猫）"
 
-msgid "Bind service VLAN (keep management)"
-msgstr "绑定业务 VLAN（保留管理）"
+msgid "Tagged WAN with management"
+msgstr "下游需设 WAN VLAN（同口可管理）"
 
-msgid "Dedicated port (no binding) removes the selected LAN ports from br-lan and hands the service over untagged. Bind service VLAN (keep management) retains each selected LAN port in br-lan for untagged ONU management, while its tagged VLAN child transparently carries the Internet service. Configure the downstream router WAN on the same VLAN."
-msgstr "专用端口（不绑定）会把所选 LAN 口移出 br-lan，并以无标签方式交付业务。绑定业务 VLAN（保留管理）会保留所选 LAN 口在 br-lan 中，以无标签流量访问 ONU 管理页面；该端口的带标签 VLAN 子接口则透明传递上网业务。请将下游路由器的 WAN 配置为相同 VLAN。"
+msgid "Untagged PPPoE with management"
+msgstr "下游直接 PPPoE 拨号（同口可管理）"
 
-msgid "Port binding VLAN"
-msgstr "端口绑定 VLAN"
+msgid "Downstream WAN VLAN"
+msgstr "下游 WAN VLAN"
 
-msgid "Required only when the PON Internet service is untagged. This is a local LAN VLAN used to separate the transparent service from untagged ONU management. In TAG mode, the Internet VLAN is used automatically."
-msgstr "仅在 PON 上网业务无标签时需要。这是 LAN 侧的本地 VLAN，用于将透明上网业务与无标签 ONU 管理流量分开。TAG 模式会自动使用上网 VLAN。"
+msgid "Set the same VLAN ID on the downstream router WAN. When the PON uplink is set to TAG, the Internet VLAN ID is reused automatically."
+msgstr "下游路由器的 WAN 必须设置相同的 VLAN ID。PON 上联选择 TAG 时，自动使用上网 VLAN ID。"
 
-msgid "Bridged hands the operator VLAN to your own router. DHCP takes whatever address the operator hands out. PPPoE lets the ONT terminate the session and route for the LAN."
-msgstr "桥接把运营商 VLAN 直接交给你的路由器；DHCP 直接取用运营商下发的地址；PPPoE 则由光猫终结会话并为 LAN 做路由。"
+msgid "Choose Bridged to connect through a downstream router. Choose DHCP or PPPoE when the ONU itself should connect and route for the LAN."
+msgstr "由下游路由器连接运营商网络时选桥接；由光猫自己获取地址或拨号并为 LAN 提供路由时，选 DHCP 或 PPPoE。"
 
 msgid "Transparent mode"
 msgstr "透传模式"
 
-msgid "TAG mode requires an Internet VLAN ID for the service. UNTAG mode adds no tag of its own and stores no VLAN: in bridged mode the downstream router may tag its own PPPoE/IPoE frames with the carrier VLAN and those 802.1Q frames are passed through, while DHCP and PPPoE on this page expect the service to arrive untagged."
-msgstr "TAG 模式需要为业务指定上网 VLAN ID；UNTAG 模式自身不打标签、也不保存 VLAN：桥接模式下，下游路由器可以自己给 PPPoE/IPoE 帧打上运营商 VLAN，这类 802.1Q 帧会被透传；而本页的 DHCP 与 PPPoE 模式则按业务无标签到达处理。"
+msgid "PON uplink VLAN"
+msgstr "PON 上联 VLAN（透传模式）"
+
+msgid "Choose TAG when the operator specifies an Internet VLAN. UNTAG uses the raw PON uplink: a dedicated bridge can pass VLAN tags set by the downstream router, while DHCP and PPPoE on the ONU use untagged traffic."
+msgstr "光猫需要配置运营商上网 VLAN 时选 TAG。选 UNTAG 时，专用桥接口可透传下游路由器设置的 VLAN；若由光猫自身 DHCP 或 PPPoE 上网，则使用无标签流量。"
+
+msgid "TAG (operator VLAN)"
+msgstr "TAG（在光猫上设置运营商 VLAN）"
+
+msgid "UNTAG (raw uplink)"
+msgstr "UNTAG（光猫不设置上联 VLAN）"
 
 msgid "TAG"
 msgstr "TAG（打 VLAN 标签）"
@@ -1745,8 +1754,8 @@ msgstr "承载上网业务的运营商 VLAN。它成为上联设备的 8021q 子
 msgid "LAN ports"
 msgstr "LAN 口"
 
-msgid "With Dedicated port (no binding), the selected ports leave br-lan and no longer offer ONU management. With Bind service VLAN (keep management), they remain in br-lan for untagged management and carry the tagged Internet service to a VLAN-aware downstream router."
-msgstr "使用专用端口（不绑定）时，所选端口会离开 br-lan，不能再访问 ONU 管理页面。使用绑定业务 VLAN（保留管理）时，端口会保留在 br-lan 中用于无标签管理，同时把带标签的上网业务交给支持 VLAN 的下游路由器。"
+msgid "Select the ONU ports connected to the downstream router. For Tagged WAN, configure its WAN VLAN. For Untagged PPPoE, dial directly on its WAN port without a VLAN."
+msgstr "选择连接下游路由器的光猫 LAN 口。选「下游需设 WAN VLAN」时，要在路由器 WAN 口配置 VLAN；选「下游直接 PPPoE 拨号」时，直接在 WAN 口拨号即可。"
 
 msgid "Pick at least one LAN port for the internet bridge."
 msgstr "上网网桥至少要选择一个 LAN 口。"
@@ -2114,8 +2123,8 @@ msgstr "光模块未响应，光功率与温度读数暂不可用。"
 msgid "A scan probes one VLAN at a time and can briefly disrupt the line. Start the scan now?"
 msgstr "扫描会逐个 VLAN 发送探针，可能短暂影响线路。现在开始扫描吗？"
 
-msgid "In UNTAG mode the service carries no VLAN tag, so this field is not needed and is hidden."
-msgstr "UNTAG 模式下业务不带 VLAN 标签，因此不需要此字段，已隐藏。"
+msgid "In UNTAG mode the ONU does not configure an Internet VLAN on the PON uplink."
+msgstr "UNTAG 模式下，光猫不设置 PON 上联的上网 VLAN。"
 
 msgid "Not used"
 msgstr "不使用"

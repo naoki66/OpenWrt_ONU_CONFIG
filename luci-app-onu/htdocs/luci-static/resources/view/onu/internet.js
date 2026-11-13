@@ -243,6 +243,30 @@ function fireChange(element) {
 		element.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
+function syncBridgeHandoff(select, tmode) {
+	var shared = select.querySelector('option[value="shared"]');
+	var placeholder = select.querySelector('option[value=""]');
+	var current = select.value;
+	var tagged = tmode === 'tag';
+
+	shared.hidden = shared.disabled = !tagged;
+	if (!tagged && current === 'shared') {
+		/* Never silently fall back to a dedicated port and lose LuCI access. */
+		if (!placeholder) {
+			placeholder = E('option', { value: '', disabled: '' }, _('Choose a LAN bridge mode'));
+			select.insertBefore(placeholder, select.firstChild);
+		}
+		select.value = '';
+	}
+	else if (tagged && placeholder) {
+		if (current === '')
+			select.value = 'shared';
+		placeholder.remove();
+	}
+
+	return select.value !== current;
+}
+
 /*
  * depends() removes and rebuilds rows on every change, so a field that was
  * hidden can appear a tick later. Retry instead of guessing a delay.
@@ -271,18 +295,22 @@ function applyDetectedVlan() {
 		return;
 
 	/* The VLAN row only exists while the service is enabled. */
-	whenElement('cbi.onu-internet.config.enabled', function(enabled) {
+	whenElement('cbid.onu-internet.config.enabled', function(frame) {
+		var enabled = frame.querySelector('input[type="checkbox"]');
+		if (!enabled)
+			return;
+
 		if (!enabled.checked) {
 			enabled.checked = true;
 			fireChange(enabled);
 		}
 
-		whenElement('cbi.onu-internet.config.transparent_mode', function(modeField) {
+		whenElement('widget.cbid.onu-internet.config.transparent_mode', function(modeField) {
 			modeField.value = untag ? 'untag' : 'tag';
 			fireChange(modeField);
 
 			if (args.mode === 'pppoe' || args.mode === 'dhcp') {
-				whenElement('cbi.onu-internet.config.mode', function(modeSelect) {
+				whenElement('widget.cbid.onu-internet.config.mode', function(modeSelect) {
 					modeSelect.value = args.mode;
 					fireChange(modeSelect);
 				}, 20);
@@ -294,7 +322,7 @@ function applyDetectedVlan() {
 				return;
 			}
 
-			whenElement('cbi.onu-internet.config.vlan', function(field) {
+			whenElement('widget.cbid.onu-internet.config.vlan', function(field) {
 				field.value = vlan;
 				fireChange(field);
 				field.focus();
@@ -322,7 +350,7 @@ return view.extend({
 	},
 
 	render: function(devices) {
-		var m, s, o, allLanPorts, lanPorts, current, taken;
+		var m, s, o, transparentMode, handoff, allLanPorts, lanPorts, current, taken;
 
 		ensureStylesheet();
 
@@ -355,12 +383,12 @@ return view.extend({
 		 * the router downstream, so its PPPoE/IPoE frames arrive tagged and
 		 * internet-apply lets those 8021Q frames through the uplink.
 		 */
-		o = s.option(form.ListValue, 'transparent_mode', _('Transparent mode'),
-			_('TAG mode requires an Internet VLAN ID for the service. UNTAG mode adds no tag of its own and stores no VLAN: in bridged mode the downstream router may tag its own PPPoE/IPoE frames with the carrier VLAN and those 802.1Q frames are passed through, while DHCP and PPPoE on this page expect the service to arrive untagged.'));
+		o = transparentMode = s.option(form.ListValue, 'transparent_mode', _('PON uplink VLAN'),
+			_('Choose TAG when the operator specifies an Internet VLAN. UNTAG uses the raw PON uplink: a dedicated bridge can pass VLAN tags set by the downstream router, while DHCP and PPPoE on the ONU use untagged traffic.'));
 		o.default = 'tag';
 		o.rmempty = false;
-		o.value('tag', _('TAG'));
-		o.value('untag', _('UNTAG'));
+		o.value('tag', _('TAG (operator VLAN)'));
+		o.value('untag', _('UNTAG (raw uplink)'));
 		o.depends('enabled', '1');
 
 		o = s.option(form.Value, 'vlan', _('Internet VLAN'),
@@ -392,11 +420,7 @@ return view.extend({
 		(function() {
 			var origVlanParse = o.parse;
 			o.parse = function(section_id) {
-				var tmodeEl = document.getElementById('cbi.onu-internet.config.transparent_mode');
-				var tmode = tmodeEl ? (tmodeEl.value || 'tag')
-				                    : (uci.get('onu-internet', 'config', 'transparent_mode') || 'tag');
-
-				if (tmode === 'untag')
+				if (this.section.formvalue(section_id, 'transparent_mode') === 'untag')
 					return this.remove(section_id);
 
 				return origVlanParse.call(this, section_id);
@@ -406,7 +430,7 @@ return view.extend({
 		/* depends() hides the VLAN row in UNTAG. Say why, so the field does
 		 * not look like it went missing. */
 		o = s.option(form.DummyValue, '_untag_vlan_note', _('Internet VLAN'),
-			_('In UNTAG mode the service carries no VLAN tag, so this field is not needed and is hidden.'));
+			_('In UNTAG mode the ONU does not configure an Internet VLAN on the PON uplink.'));
 		o.cfgvalue = function() { return _('Not used'); };
 		o.depends({ enabled: '1', transparent_mode: 'untag' });
 
@@ -417,7 +441,7 @@ return view.extend({
 		 * the declaration order - but it keeps the reading order logical.
 		 */
 		o = s.option(form.ListValue, 'mode', _('Internet mode'),
-			_('Bridged hands the operator VLAN to your own router. DHCP takes whatever address the operator hands out. PPPoE lets the ONT terminate the session and route for the LAN.'));
+			_('Choose Bridged to connect through a downstream router. Choose DHCP or PPPoE when the ONU itself should connect and route for the LAN.'));
 		o.default = 'bridge';
 		o.rmempty = false;
 		o.value('bridge', _('Bridged'));
@@ -425,22 +449,37 @@ return view.extend({
 		o.value('pppoe', _('PPPoE'));
 		o.depends('enabled', '1');
 
-		o = s.option(form.ListValue, 'handoff', _('Port VLAN binding'),
-			_('Dedicated port removes the selected ports from the management LAN. VLAN binding retains management and requires a matching WAN VLAN on the downstream router. Untagged PPPoE retains management without requiring a WAN VLAN; it only carries PPPoE and requires TAG on the PON uplink.'));
+		o = handoff = s.option(form.ListValue, 'handoff', _('LAN bridge mode'),
+			_('This controls the LAN ports selected below. Untagged PPPoE with management is available only with TAG on the PON uplink.'));
 		o.default = 'dedicated';
 		o.rmempty = false;
-		o.value('dedicated', _('Dedicated port (no binding)'));
-		o.value('trunk', _('Bind service VLAN (keep management)'));
-		o.value('shared', _('Untagged PPPoE (keep LuCI)'));
+		o.value('dedicated', _('Dedicated bridge (no management on this port)'));
+		o.value('trunk', _('Tagged WAN with management'));
+		o.value('shared', _('Untagged PPPoE with management'));
 		o.depends({ enabled: '1', mode: 'bridge' });
-		o.validate = function(sectionId, value) {
-			if (value === 'shared' && this.section.formvalue(sectionId, 'transparent_mode') !== 'tag')
-				return _('Untagged PPPoE with LuCI requires TAG on the PON uplink.');
-			return true;
+		var renderHandoff = o.renderWidget;
+		o.renderWidget = function(sectionId, optionIndex, cfgvalue) {
+			var widget = renderHandoff.call(this, sectionId, optionIndex, cfgvalue);
+			syncBridgeHandoff(widget.querySelector('select'), transparentMode.cfgvalue(sectionId) || transparentMode.default);
+			return widget;
+		};
+		var parseHandoff = o.parse;
+		o.parse = function(sectionId) {
+			if (this.isActive(sectionId)) {
+				var value = this.formvalue(sectionId);
+				if (!value || (value === 'shared' && transparentMode.formvalue(sectionId) !== 'tag'))
+					return Promise.reject(new Error(_('Choose a LAN bridge mode supported by the current PON uplink setting.')));
+			}
+			return parseHandoff.call(this, sectionId);
+		};
+		transparentMode.onchange = function(ev, sectionId, value) {
+			var select = this.map.findElement('id', 'widget.' + handoff.cbid(sectionId));
+			if (select && syncBridgeHandoff(select, value))
+				fireChange(select);
 		};
 
-		o = s.option(form.Value, 'trunk_vlan', _('Port binding VLAN'),
-			_('Required only when the PON Internet service is untagged. This is a local LAN VLAN used to separate the transparent service from untagged ONU management. In TAG mode, the Internet VLAN is used automatically.'));
+		o = s.option(form.Value, 'trunk_vlan', _('Downstream WAN VLAN'),
+			_('Set the same VLAN ID on the downstream router WAN. When the PON uplink is set to TAG, the Internet VLAN ID is reused automatically.'));
 		o.placeholder = '1-4094';
 		o.datatype = 'range(1,4094)';
 		o.rmempty = false;
@@ -486,7 +525,7 @@ return view.extend({
 			 * VLAN children for br-wanup, so the ONU remains manageable untagged.
 			 */
 			o = s.option(form.MultiValue, 'ports', _('LAN ports'),
-				_('With Dedicated port (no binding), the selected ports leave br-lan and no longer offer ONU management. With Bind service VLAN (keep management), they remain in br-lan for untagged management and carry the tagged Internet service to a VLAN-aware downstream router.'));
+				_('Select the ONU ports connected to the downstream router. For Tagged WAN, configure its WAN VLAN. For Untagged PPPoE, dial directly on its WAN port without a VLAN.'));
 			lanPorts.forEach(function(name) {
 				o.value(name);
 			});
@@ -509,8 +548,7 @@ return view.extend({
 				? _('Every LAN port is already bound by the IPTV or voice page. Free one there first.')
 				: _('No LAN port devices are available to bridge.');
 
-			o = s.option(form.DummyValue, '_ports', _('LAN ports'),
-				_('With Dedicated port (no binding), the selected ports leave br-lan and no longer offer ONU management. With Bind service VLAN (keep management), they remain in br-lan for untagged management and carry the tagged Internet service to a VLAN-aware downstream router.'));
+			o = s.option(form.DummyValue, '_ports', _('LAN ports'));
 			o.cfgvalue = function() {
 				return reason;
 			};
@@ -525,8 +563,7 @@ return view.extend({
 		o.depends({ enabled: '1', mode: 'bridge', handoff: 'trunk' });
 		var parseIpoe = o.parse;
 		o.parse = function(sectionId) {
-			if (this.section.formvalue(sectionId, 'mode') === 'bridge' &&
-			    this.section.formvalue(sectionId, 'handoff') === 'shared') {
+			if (handoff.isActive(sectionId) && handoff.formvalue(sectionId) === 'shared') {
 				return Promise.resolve(this.write(sectionId, '0'));
 			}
 			return parseIpoe.call(this, sectionId);
