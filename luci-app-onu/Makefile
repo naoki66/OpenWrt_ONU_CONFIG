@@ -191,7 +191,8 @@ PKG_VERSION:=0.1.0
 # PON service, so a VLAN-aware downstream router can dial PPPoE and still reach
 # LuCI over the same cable. Dedicated-port bridge remains the default.
 # 42: add untagged PPPoE hand-over with management on the same LAN port.
-PKG_RELEASE:=42
+# 43: restore released internet ports and their LAN VLAN membership.
+PKG_RELEASE:=43
 
 PKG_LICENSE:=Apache-2.0 GPL-2.0-only
 

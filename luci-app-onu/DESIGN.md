@@ -755,9 +755,10 @@ UCI schema（`/etc/config/onu-internet`）：
   一端留在 `br-lan` 里，两个网桥会互相抢同一个端口；
 - `handoff=trunk` 时不把物理口加入第二个桥：`lanN` 保留在 `br-lan`，只创建 `ct-wanup-dN=lanN.<vid>` 加入 `br-wanup`。下游路由器 WAN 必须发送/接收该 VLAN；PPPoE 路径为 `lanN.<vid> → ct-wanup-dN → br-wanup → ct-wanup=pon0.<vlan> → pon0`，无标签帧仍走 `lanN → br-lan` 到管理面。UNTAG 上联改用 `trunk_vlan` 在 LAN 侧做同样的分流。
 - **摘走得还回去**：三个脚本都有各自的「还口」路径，缺一个就等于让 LAN 口「无桥可归」而彻底失效：
-  - `internet-apply` 的 `reattach_ports()`：在「停用页面」或「切到非桥接模式」时（`ENABLED != 1` 或 `MODE != bridge`），
-    赶在 `remove_managed_network` 清扫之前把 `luci_wanup_bridge.ports` 的端口还回 `br-lan`
-    （跳过上行口与 `ct-wanup`、跳过 IPTV/语音仍占用的端口、并去重）。真机上 `br-lan` 一度只剩一个口即为此证；
+  - `internet-apply` 的 `reattach_ports()`：换专用口、切到其他交付方式或停用时，在清扫旧桥前归还释放的端口。
+    摘口时记录 `br-lan` 和对应 `bridge-vlan` 的原成员项，归还时恢复原 VLAN 标签与 PVID。
+    老配置没有记录时，只在未启用 VLAN 过滤的管理桥上沿用默认归还行为。
+    仍被专用桥、IPTV 或语音使用的端口不会被归还；
   - `iptv-apply` 的 `find_old_iptv_port()` + `restore_old_lan_port()`：从 `br_iptv_dev`（旧版 `luci_iptv_bridge`）
     回溯上一个专用口；
   - `voice-apply` 的 `find_old_voice_port()` + `restore_old_lan_port()`：从 `voice_br_dev` 回溯；

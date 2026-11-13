@@ -252,6 +252,9 @@ detach_from_device() {
 	config_get ports "$section" ports
 	for port in $ports; do
 		port_selected "$port" || continue
+		if [ "$section" = "$BR_LAN_SECTION" ]; then
+			remember_lan_member "$section" "$port"
+		fi
 		uci -q del_list "network.$section.ports=$port"
 	done
 }
@@ -266,6 +269,8 @@ detach_from_interface() {
 	esac
 
 	config_get device "$section" device
+	# Keep the device reference until the new bridge can reclaim this helper.
+	[ "$(uci -q get "network.$section.onu_orphan")" != '1' ] || return 0
 	port_selected "$device" && uci -q delete "network.$section.device"
 
 	config_get ifnames "$section" ifname
@@ -278,12 +283,16 @@ detach_from_interface() {
 
 detach_from_bridge_vlan() {
 	local section="$1"
-	local ports token base
+	local ports token base bridge
 
+	config_get bridge "$section" device
 	config_get ports "$section" ports
 	for token in $ports; do
 		base="${token%%:*}"
 		port_selected "$base" || continue
+		if [ "$bridge" = "$SHARED_BRIDGE" ]; then
+			remember_lan_member "$section" "$token"
+		fi
 		uci -q del_list "network.$section.ports=$token"
 	done
 }
@@ -297,34 +306,80 @@ detach_ports() {
 	config_foreach detach_from_bridge_vlan bridge-vlan
 }
 
-# A bridge run takes the selected LAN ports out of br-lan (detach_ports above)
-# and nothing ever put them back: switching to PPPoE/DHCP or switching the page
-# off left them in no bridge at all, so those LAN ports simply stopped working.
-# Hand them back to br-lan before the managed sections are swept away. Neither
-# the uplink nor the service device is a LAN port, so both are skipped.
+remember_lan_member() {
+	local section="$1" token="$2" saved
+	for saved in $(uci -q get "network.$section.luci_wanup_lan_members"); do
+		[ "$saved" != "$token" ] || return 0
+	done
+	uci add_list "network.$section.luci_wanup_lan_members=$token" ||
+		fail "Cannot save LAN membership for $token"
+}
+
+restore_lan_member() {
+	local section="$1" port="$2" token member present
+	for token in $(uci -q get "network.$section.luci_wanup_lan_members"); do
+		[ "${token%%:*}" = "$port" ] || continue
+		present=0
+		for member in $(uci -q get "network.$section.ports"); do
+			# Preserve any membership (including flags) added by the admin.
+			[ "${member%%:*}" != "$port" ] || { present=1; break; }
+		done
+		[ "$present" -eq 1 ] || uci add_list "network.$section.ports=$token" ||
+			fail "Cannot restore LAN membership for $port"
+		uci del_list "network.$section.luci_wanup_lan_members=$token" ||
+			fail "Cannot clear saved LAN membership for $port"
+	done
+}
+
+restore_lan_vlan_member() {
+	local bridge
+	config_get bridge "$1" device
+	[ "$bridge" != "$SHARED_BRIDGE" ] || restore_lan_member "$1" "$2"
+}
+
+# A bridge-vlan section can enable VLAN filtering implicitly in netifd.
+detect_lan_vlans() {
+	local bridge
+	config_get bridge "$1" device
+	[ "$bridge" != "$SHARED_BRIDGE" ] || lan_vlan_filtering=1
+}
+
+# Restore released downlinks before replacing the old bridge.
 reattach_ports() {
-	local ports port current
+	local ports port old_uplink membership_saved lan_vlan_filtering
 
 	[ -n "$BR_LAN_SECTION" ] || return 0
 	uci -q get network.luci_wanup_bridge >/dev/null || return 0
 
 	ports="$(uci -q get network.luci_wanup_bridge.ports)"
 	[ -n "$ports" ] || return 0
+	# Generated bridges put the upstream first, including an old raw
+	# upstream whose name may differ from the newly configured uplink.
+	old_uplink="${ports%% *}"
+	membership_saved="$(uci -q get network.luci_wanup_bridge.lan_members_saved)"
+	config_get_bool lan_vlan_filtering "$BR_LAN_SECTION" vlan_filtering 0
+	config_foreach detect_lan_vlans bridge-vlan
 
 	for port in $ports; do
+		[ "$port" = "$old_uplink" ] && continue
 		[ "$port" = "$UPLINK" ] && continue
 		[ "$port" = "$VLAN_DEV" ] && continue
 		case "$port" in "$DOWNLINK_PREFIX"*) continue ;; esac
 
-		# Never hand a port back that the IPTV or voice page still bridges:
-		# br-lan and that service bridge would race for the same port.
+		# IPTV or voice may already own this port.
 		port_owned_elsewhere "$port" && continue
 
-		for current in $(uci -q get "network.$BR_LAN_SECTION.ports"); do
-			[ "$current" = "$port" ] && continue 2
-		done
+		# Migrate the old flat-bridge fallback before rewriting the bridge.
+		# A VLAN-aware bridge needs recorded membership; don't guess it.
+		if [ "$membership_saved" != '1' ] && [ "$lan_vlan_filtering" -eq 0 ]; then
+			remember_lan_member "$BR_LAN_SECTION" "$port"
+		fi
+		if [ "$ENABLED" -eq 1 ] && [ "$MODE" = 'bridge' ] && [ "$HANDOFF" = 'dedicated' ]; then
+			port_selected "$port" && continue
+		fi
 
-		uci add_list "network.$BR_LAN_SECTION.ports=$port"
+		restore_lan_member "$BR_LAN_SECTION" "$port"
+		config_foreach restore_lan_vlan_member bridge-vlan "$port"
 	done
 }
 
@@ -475,7 +530,7 @@ ensure_orphan_lan_ports() {
 		fi
 
 		# 2. Any bridge device already carries this port as a member?
-		for sec in $(uci -q show network 2>/dev/null | \
+		for sec in $(uci -q -X show network 2>/dev/null | \
 			sed -n 's/^network\.\([^.=]*\)=device$/\1/p'); do
 			proto="$(uci -q get "network.$sec.type")"
 			[ "$proto" = 'bridge' ] || continue
@@ -486,11 +541,13 @@ ensure_orphan_lan_ports() {
 		done
 
 		if [ "$has_iface" -eq 0 ] && [ "$has_bridge" -eq 0 ]; then
+			uci -q get "network.$port" >/dev/null && continue
 			uci set "network.$port"='interface'
 			uci set "network.$port.device"="$port"
 			uci set "network.$port.proto"='none'
 			uci set "network.$port.auto"='1'
 			uci set "network.$port.delegate"='0'
+			uci set "network.$port.onu_orphan"='1'
 			logger -t internet "lan port $port is orphaned; adding proto=none interface"
 		fi
 	done
@@ -500,7 +557,7 @@ ensure_orphan_lan_ports() {
 # handed back to a bridge (e.g. switching internet from dedicated bridge to
 # shared PPPoE). Remove it so the bridge is the sole owner again.
 remove_stale_orphan_ifs() {
-	local port sec_dev proto ports p has_bridge
+	local sec sec2 sec_dev proto ports p has_bridge
 
 	for sec in $(uci -q show network 2>/dev/null | \
 		sed -n 's/^network\.\([^.=]*\)=interface$/\1/p'); do
@@ -510,6 +567,8 @@ remove_stale_orphan_ifs() {
 		esac
 
 		sec_dev="$(uci -q get "network.$sec.device")"
+		[ "$sec_dev" = "$sec" ] || continue
+		[ "$(uci -q get "network.$sec.onu_orphan")" = '1' ] || continue
 		case "$sec_dev" in
 			lan[0-9]*) ;;
 			*) continue ;;
@@ -520,7 +579,7 @@ remove_stale_orphan_ifs() {
 
 		# Now a bridge owns this port?
 		has_bridge=0
-		for sec2 in $(uci -q show network 2>/dev/null | \
+		for sec2 in $(uci -q -X show network 2>/dev/null | \
 			sed -n 's/^network\.\([^.=]*\)=device$/\1/p'); do
 			[ "$(uci -q get "network.$sec2.type")" = 'bridge' ] || continue
 			ports="$(uci -q get "network.$sec2.ports" 2>/dev/null)"
@@ -1195,6 +1254,7 @@ write_bridge_network() {
 	uci set network.luci_wanup_bridge.stp='0'
 	uci set network.luci_wanup_bridge.igmp_snooping='0'
 	uci set network.luci_wanup_bridge.multicast_querier='0'
+	uci set network.luci_wanup_bridge.lan_members_saved='1'
 	uci add_list network.luci_wanup_bridge.ports="$uplink_port"
 
 	if [ "$HANDOFF" = 'trunk' ]; then
@@ -1357,9 +1417,7 @@ write_network_config() {
 	# away. This is also needed when switching from dedicated hand-over to a
 	# management trunk: its parent ports must return to br-lan before their VLAN
 	# children are created. reattach_ports() ignores existing trunk children.
-	if [ "$ENABLED" -ne 1 ] || [ "$MODE" != 'bridge' ] || [ "$HANDOFF" != 'dedicated' ]; then
-		reattach_ports
-	fi
+	reattach_ports
 
 	# A port reattached to br-lan may now have its orphan interface reclaimed.
 	remove_stale_orphan_ifs
