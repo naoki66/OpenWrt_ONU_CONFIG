@@ -212,8 +212,7 @@ fn omci_capability_entity(
     let class_table = entity.attributes.get_mut(&1).expect("OMCI class table");
     /*
      * Class 351 lies in the vendor-specific range 350..399. Huawei OLTs create it without
-     * checking this table; advertising it could invite another vendor's layout. The CTC LOID
-     * class is advertised only when the line has a LOID to look up.
+     * checking this table; advertising it could invite another vendor's layout.
      */
     for definition in schema::MANAGED_ENTITIES.iter().filter(|definition| {
         (enhanced_security || definition.class_id != CLASS_ENHANCED_SECURITY_CONTROL)
@@ -248,6 +247,7 @@ pub struct Mib {
     table_snapshot: Option<TableSnapshot>,
     upload_snapshot: Vec<UploadRecord>,
     onu_serial: [u8; 8],
+    vendor_id_overridden: bool,
     pending_master_session_key: Option<[u8; 16]>,
     attribute_value_changes: Vec<AttributeValueChange>,
     enhanced_security: bool,
@@ -271,6 +271,7 @@ struct UploadRecord {
 
 impl Mib {
     pub fn from_identity(identity: &IdentityConfig) -> Self {
+        let (loid, loid_password) = identity.loid_credentials();
         let onu_serial: [u8; 8] = identity
             .onu_g_serial()
             .try_into()
@@ -284,6 +285,7 @@ impl Mib {
             table_snapshot: None,
             upload_snapshot: Vec::new(),
             onu_serial,
+            vendor_id_overridden: identity.vendor_id_override.is_some(),
             pending_master_session_key: None,
             attribute_value_changes: Vec::new(),
             enhanced_security: !identity.disable_enhanced_security,
@@ -324,8 +326,8 @@ impl Mib {
             .read_write(7, vec![0])
             .read_only(8, vec![0])
             .read_only(9, vec![0])
-            .read_only(10, fixed_width(&identity.loid, 24))
-            .read_only(11, fixed_width(&identity.loid_password, 12))
+            .read_only(10, fixed_width(loid, 24))
+            .read_only(11, fixed_width(loid_password, 12))
             .read_write(12, vec![0])
             .read_only(13, vec![0]);
         mib.insert(CLASS_ONU_G, 0, onu_g);
@@ -425,15 +427,14 @@ impl Mib {
 
         /*
          * Only offer CTC LOID authentication when there is a LOID to look up.
-         * An all-zero LOID cannot resolve on any OLT: it answers status 2,
-         * loid-not-found, and deactivates a line that would otherwise have been
-         * accepted on its registration ID.
+         * Offer the upstream CTC class even with empty credentials, unless
+         * the operator needs it hidden for interoperability.
          */
         if identity.advertise_ctc_loid_auth() {
             let ctc_auth = ManagedEntity::default()
                 .read_only(1, fixed_width(identity.loid_auth_operator_id(), 4))
-                .read_only(2, fixed_width(&identity.loid, 24))
-                .read_only(3, fixed_width(&identity.loid_password, 12))
+                .read_only(2, fixed_width(loid, 24))
+                .read_only(3, fixed_width(loid_password, 12))
                 .read_write(4, vec![0]);
             mib.insert(CLASS_CTC_LOID_AUTH, 0, ctc_auth);
         }
@@ -1112,12 +1113,8 @@ impl Mib {
     pub fn set_onu_serial(&mut self, serial: [u8; 8]) {
         self.onu_serial = serial;
         /*
-         * ONU-G attributes 1 and 3 and Class 332 describe the same
-         * registration: attribute 3 is the serial number, attribute 1 its
-         * vendor bytes. The driver only latches that identity when the line
-         * opens, which is after this agent starts, so the vendor ID is always
-         * refreshed together with the serial number instead of staying at the
-         * value that was there when the MIB was built.
+         * Attribute 3 and Class 332 follow the active serial; attribute 1
+         * also follows it when there is no explicit Vendor ID override.
          */
         for entities in [&mut self.entities, &mut self.autonomous_defaults] {
             if let Some(attribute) = entities
@@ -1126,11 +1123,13 @@ impl Mib {
             {
                 attribute.value = serial.to_vec();
             }
-            if let Some(attribute) = entities
-                .get_mut(&(CLASS_ONU_G, 0))
-                .and_then(|entity| entity.attributes.get_mut(&1))
-            {
-                attribute.value = serial[..4].to_vec();
+            if !self.vendor_id_overridden {
+                if let Some(attribute) = entities
+                    .get_mut(&(CLASS_ONU_G, 0))
+                    .and_then(|entity| entity.attributes.get_mut(&1))
+                {
+                    attribute.value = serial[..4].to_vec();
+                }
             }
         }
     }
@@ -1776,6 +1775,7 @@ mod tests {
             table_snapshot: None,
             upload_snapshot: Vec::new(),
             onu_serial: [0; 8],
+            vendor_id_overridden: false,
             pending_master_session_key: None,
             attribute_value_changes: Vec::new(),
             enhanced_security: true,
@@ -1791,19 +1791,22 @@ mod tests {
     }
 
     #[test]
-    fn ctc_loid_authentication_is_offered_only_to_a_loid_operator() {
-        // An OLT that authenticates the registration ID must not find the ME at
-        // all, and neither must it find one carrying an empty LOID that only
-        // earns a loid-not-found.
+    fn ctc_loid_authentication_is_advertised_without_credentials_in_password_mode() {
         for mib in [
             auth_mode_mib(b"", AuthMode::Loid),
             auth_mode_mib(b"", AuthMode::Password),
             auth_mode_mib(b"stale-user", AuthMode::Password),
         ] {
-            assert!(!mib
-                .entities
-                .contains_key(&(CLASS_CTC_LOID_AUTH, 0)));
+            let entity = &mib.entities[&(CLASS_CTC_LOID_AUTH, 0)];
+            assert_eq!(entity.attributes[&2].value, vec![0; 24]);
+            assert!(mib.entities[&(CLASS_OMCI, 0)].attributes[&1]
+                .table_rows
+                .contains_key(&CLASS_CTC_LOID_AUTH.to_be_bytes().to_vec()));
         }
+
+        let password_mib = auth_mode_mib(b"stale-user", AuthMode::Password);
+        let entity = &password_mib.entities[&(CLASS_CTC_LOID_AUTH, 0)];
+        assert_eq!(entity.attributes[&3].value, vec![0; 12]);
 
         let mib = auth_mode_mib(b"operator-user", AuthMode::Loid);
         let entity = &mib.entities[&(CLASS_CTC_LOID_AUTH, 0)];
@@ -1814,7 +1817,10 @@ mod tests {
 
     #[test]
     fn an_unoffered_loid_authentication_is_invisible_to_the_olt() {
-        let mut mib = auth_mode_mib(b"", AuthMode::Password);
+        let mut mib = Mib::from_identity(&IdentityConfig {
+            disable_ctc_loid_auth: true,
+            ..IdentityConfig::default()
+        });
         let content = [0u8];
         let get = Request {
             encoding: super::super::protocol::Encoding::Baseline,
@@ -2028,16 +2034,34 @@ mod tests {
             fixed_width(b"ZTEG", 4)
         );
 
-        mib.set_onu_serial(*b"ZTEG\x10\x50\x2e\x88");
+        mib.set_onu_serial(*b"GTKM\x10\x50\x2e\x88");
 
         assert_eq!(
             mib.entities[&(CLASS_ONU_G, 0)].attributes[&1].value,
-            b"ZTEG"
+            b"GTKM"
         );
         assert_eq!(
             mib.entities[&(CLASS_ONU_G, 0)].attributes[&3].value,
-            b"ZTEG\x10\x50\x2e\x88"
+            b"GTKM\x10\x50\x2e\x88"
         );
+    }
+
+    #[test]
+    fn an_active_serial_refresh_preserves_the_vendor_override() {
+        let mut identity = IdentityConfig {
+            vendor_id_override: Some(b"ABCD".to_vec()),
+            ..IdentityConfig::default()
+        };
+        identity.adopt_system_identity(&HostIdentity::default());
+        let mut mib = Mib::from_identity(&identity);
+
+        mib.set_onu_serial(*b"GTKM\x10\x50\x2e\x88");
+
+        for entities in [&mib.entities, &mib.autonomous_defaults] {
+            let onu_g = &entities[&(CLASS_ONU_G, 0)];
+            assert_eq!(onu_g.attributes[&1].value, b"ABCD");
+            assert_eq!(onu_g.attributes[&3].value, b"GTKM\x10\x50\x2e\x88");
+        }
     }
 
     #[test]

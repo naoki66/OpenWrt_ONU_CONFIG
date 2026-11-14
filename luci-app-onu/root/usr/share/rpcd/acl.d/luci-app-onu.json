@@ -10,6 +10,7 @@
 				"network.interface": [ "dump" ]
 			},
 			"file": {
+				"/sys/class/net/*/xpon/active_serial_number": [ "read" ],
 				"/usr/sbin/ponctl --device * status": [ "exec" ],
 				"/usr/sbin/ponctl --device * status --json": [ "exec" ],
 				"/usr/bin/pondctl status --line *": [ "exec" ],

@@ -195,7 +195,7 @@ PKG_VERSION:=0.1.0
 # 44: share released LAN port ownership across all three ONU services.
 # 45: merge downstream PON multicast into the IPTV service VLAN in single cable mode.
 # 46: keep bridge snooping in LuCI and leave PPE experiments to the driver CLI.
-PKG_RELEASE:=46
+PKG_RELEASE:=47
 
 PKG_LICENSE:=Apache-2.0 GPL-2.0-only
 

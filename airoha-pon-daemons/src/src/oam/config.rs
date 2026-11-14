@@ -20,8 +20,9 @@ pub struct OamConfig {
     pub operator: String,
     pub ctc_oui: [u8; 3],
     pub ctc_versions: Vec<u8>,
-    /// The vendor bytes of the registered serial number.
+    /// Resolved vendor ID reported over OAM.
     pub vendor_id: Vec<u8>,
+    vendor_id_override: Option<Vec<u8>>,
     pub model: Vec<u8>,
     pub equipment_id: Vec<u8>,
     pub hardware_version: Vec<u8>,
@@ -40,6 +41,7 @@ impl Default for OamConfig {
             ctc_oui: [0x11, 0x11, 0x11],
             ctc_versions: vec![0x21, 0x30],
             vendor_id: Vec::new(),
+            vendor_id_override: None,
             model: b"AN75".to_vec(),
             equipment_id: b"AN75".to_vec(),
             hardware_version: b"AN7581".to_vec(),
@@ -62,13 +64,10 @@ impl OamConfig {
     /// than pinned as constants. The CTC model and hardware fields are narrow
     /// fixed-width codes, so they keep their own defaults.
     pub fn adopt_system_identity(&mut self, host: &HostIdentity, serial: Option<&[u8; 8]>) {
-        /*
-         * The vendor code is always the first four bytes of the serial number
-         * the line registers with; a value left in UCI by an older build must
-         * not take precedence over it.
-         */
-        self.vendor_id = serial
-            .map(|serial| serial[..4].to_vec())
+        self.vendor_id = self
+            .vendor_id_override
+            .clone()
+            .or_else(|| serial.map(|serial| serial[..4].to_vec()))
             .unwrap_or_else(|| VENDOR_ID_FALLBACK.to_vec());
 
         let firmware = host
@@ -85,6 +84,7 @@ impl OamConfig {
 
     pub fn from_section(section: &Section) -> io::Result<Self> {
         let mut config = Self::default();
+        config.vendor_id_override = crate::runtime::vendor_id_override(section.option("vendor_id"));
 
         if let Some(value) = section.option("operator").filter(|value| !value.is_empty()) {
             config.operator = value.to_owned();
@@ -270,9 +270,7 @@ mod tests {
     }
 
     #[test]
-    fn version_fields_stay_configured_while_the_vendor_follows_the_serial() {
-        // A vendor ID left in UCI by an older build is ignored: the serial
-        // number the line registers with decides the vendor code.
+    fn configured_vendor_id_and_versions_take_precedence() {
         let config = PonConfig::parse(
             "config oam 'line0_oam'\n\
              \toption line 'line0'\n\
@@ -292,7 +290,7 @@ mod tests {
             Some(b"GTKM\x12\x34\x56\x78"),
         );
 
-        assert_eq!(oam.vendor_id, b"GTKM");
+        assert_eq!(oam.vendor_id, b"ABCD");
         assert_eq!(oam.software_version, b"V1.0.0");
         assert_eq!(oam.firmware_version, b"V1.0.0");
     }
@@ -316,9 +314,9 @@ mod tests {
         oam.adopt_system_identity(&HostIdentity::default(), None);
         assert_eq!(oam.vendor_id, VENDOR_ID_FALLBACK);
 
-        oam.adopt_system_identity(&HostIdentity::default(), Some(b"ZTEG\x10\x50\x2e\x88"));
+        oam.adopt_system_identity(&HostIdentity::default(), Some(b"GTKM\x10\x50\x2e\x88"));
 
-        assert_eq!(oam.vendor_id, b"ZTEG");
+        assert_eq!(oam.vendor_id, b"GTKM");
     }
 
     #[test]

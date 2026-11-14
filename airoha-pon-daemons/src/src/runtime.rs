@@ -90,6 +90,13 @@ pub fn parent_xpon_attribute(interface: &str, attribute: &str) -> io::Result<Opt
     Ok(path.is_file().then_some(path))
 }
 
+/// A user-supplied vendor ID is four printable ASCII bytes.
+pub fn vendor_id_override(value: Option<&str>) -> Option<Vec<u8>> {
+    value
+        .filter(|value| value.len() == 4 && value.bytes().all(|byte| (0x20..=0x7e).contains(&byte)))
+        .map(|value| value.as_bytes().to_vec())
+}
+
 /// The serial number a PON line registers with, when the driver exposes one.
 pub fn active_serial(interface: &str) -> io::Result<Option<[u8; 8]>> {
     let Some(path) = parent_xpon_attribute(interface, "active_serial_number")? else {

@@ -460,12 +460,6 @@ function measurementHint(frontend, severity) {
 }
 
 /*
- * A LOID that is not configured is not a fault. An operator that authenticates
- * by password issues no LOID at all, and a LOID present in the configuration
- * while password authentication is selected is simply unused. Only a line that
- * announces LOID authentication and then has nothing to present is a problem,
- * and the daemon reports that separately as ctc_loid_advertised.
- *
  * The agent resolves the mode to exactly one of the two names, including for a
  * configuration written before the option existed, so anything else is a value
  * this page does not understand rather than a third mode.
@@ -512,7 +506,7 @@ function credentialRow(values, registration) {
 function credentialSeverity(values) {
 	/* Password authentication needs no LOID, however the config reads. */
 	if (values.auth_mode === 'password')
-		return values.ctc_loid_advertised ? 'pending' : '';
+		return '';
 
 	/*
 	 * The OLT was told there is a LOID to look up, so an empty one genuinely
@@ -535,22 +529,20 @@ function credentialSeverity(values) {
  * that never completed. An agent too old to report the flag keeps the old
  * reading.
  *
- * Password authentication is settled earlier, during PLOAM registration: the
- * OLT validates the registration ID and either assigns the ONU-ID, taking the
- * ONU to O5, or leaves it unregistered. The ONU state is that outcome, so it
- * is what the tile prints rather than declaring the question inapplicable.
+ * In password mode, show PLOAM registration progress separately from the
+ * advertised CTC LOID class, which carries no credentials in that mode.
  */
 function loidAuthenticationAdvertised(values) {
 	return values.ctc_loid_advertised !== false;
 }
 
 function passwordAuthentication(values) {
-	return !loidAuthenticationAdvertised(values) && values.auth_mode === 'password';
+	return values.auth_mode === 'password';
 }
 
 function authenticationLabel(values) {
 	return passwordAuthentication(values) ?
-		_('Password authentication', 'PON authentication mode') :
+		_('PLOAM registration') :
 		_('LOID authentication');
 }
 
@@ -564,7 +556,7 @@ function authenticationLabel(values) {
  */
 function displayRegistrationResult(registration) {
 	switch (registration ? registration.onu_state : null) {
-	case 'O5': return _('Accepted');
+	case 'O5': return 'O5';
 	case 'O7': return _('Not authenticated');
 	case 'O1':
 	case 'O2':
@@ -591,21 +583,21 @@ function registrationResultSeverity(registration) {
 }
 
 function displayAuthenticationResult(values, registration) {
-	if (loidAuthenticationAdvertised(values))
-		return displayAuthentication(values.authentication_meaning);
-
 	if (passwordAuthentication(values))
 		return displayRegistrationResult(registration);
+
+	if (loidAuthenticationAdvertised(values))
+		return displayAuthentication(values.authentication_meaning);
 
 	return _('Not applicable');
 }
 
 function authenticationResultSeverity(values, registration) {
-	if (loidAuthenticationAdvertised(values))
-		return authenticationSeverity(values.authentication_meaning);
-
 	if (passwordAuthentication(values))
 		return registrationResultSeverity(registration);
+
+	if (loidAuthenticationAdvertised(values))
+		return authenticationSeverity(values.authentication_meaning);
 
 	return '';
 }

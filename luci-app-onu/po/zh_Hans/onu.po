@@ -581,8 +581,17 @@ msgstr "只能使用可打印 ASCII 字符。"
 msgid "Operator ID"
 msgstr "运营商 ID"
 
-msgid "Optional; empty sends an all-zero Registration-ID."
-msgstr "可选；留空时按全零 Registration-ID 上报。"
+msgid "Leave empty to use the driver default. Enter none to send an all-zero Registration-ID."
+msgstr "留空使用驱动默认值；填写 none 则发送全零 Registration-ID。"
+
+msgid "Hide CTC LOID Authentication (0xFFFA)"
+msgstr "隐藏 CTC LOID 认证（0xFFFA）"
+
+msgid "PLOAM registration"
+msgstr "PLOAM 注册"
+
+msgid "Leave empty to follow the active PON serial number, or use ZTEG when no serial is available."
+msgstr "留空时跟随生效 PON 序列号的前四字节；没有可用序列号时用 ZTEG。"
 
 msgid "Optical signal detected"
 msgstr "已检测到光信号"

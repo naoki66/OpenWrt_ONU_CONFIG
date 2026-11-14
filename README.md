@@ -28,9 +28,8 @@ diagnostics, and a top-level **ONU** LuCI menu for identity, authentication, int
 
 ## 主要特性 / Highlights
 
-- **认证二选一**：LOID 与 Password（Registration-ID）显式区分；仅在确有 LOID 时上报 CTC LOID ME，
-  修复 password-only 线路 O5 反复掉线。
-  / Explicit LOID vs Password auth; the CTC LOID ME is advertised only when a LOID exists.
+- **认证模式**：LOID 与 Password（Registration-ID）显式区分；默认上报 CTC LOID ME，可在兼容性设置中隐藏。
+  / Explicit LOID vs Password auth; the CTC LOID ME is advertised by default and can be hidden in Compatibility.
 - **顶级 ONU 菜单**（`admin/onu`）八个子页，不依赖 UCI/rpcd 状态始终可见，完整简体中文翻译。
   / A top-level ONU node with eight pages, always registered, fully localized into Simplified Chinese.
 - **硬件身份**：Flash 身份字段（SN/MAC）就地改写，与板级身份镜像整份备份/写入同一入口。

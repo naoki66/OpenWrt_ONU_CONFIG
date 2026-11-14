@@ -83,6 +83,35 @@ function validateSerialNumber(sectionId, value) {
 	return _('Use 16 hexadecimal digits or VEND followed by 8 hexadecimal digits.');
 }
 
+function serialVendor(serial) {
+	serial = (serial || '').trim();
+	if (/^[0-9a-f]{16}$/i.test(serial)) {
+		var vendor = serial.slice(0, 8).match(/../g).map(function(byte) {
+			return String.fromCharCode(parseInt(byte, 16));
+		}).join('');
+		return /^[\x20-\x7e]{4}$/.test(vendor) ? vendor : '';
+	}
+	return /^[A-Za-z0-9]{4}[0-9a-f]{8}$/i.test(serial) ? serial.slice(0, 4) : '';
+}
+
+function addVendorId(section, activeSerials, boardSerial) {
+	var option = section.option(form.Value, 'vendor_id', _('Vendor ID'));
+	var renderWidget = option.renderWidget;
+
+	option.rmempty = true;
+	option.validate = asciiLength(4, 4);
+	option.description = _('Leave empty to follow the active PON serial number, or use ZTEG when no serial is available.');
+	option.renderWidget = function(sectionId, optionIndex, cfgvalue) {
+		var line = uci.get('pon', sectionId, 'line');
+		var device = uci.get('pon', line, 'device');
+		var serial = uci.get('pon', line, 'serial_number');
+
+		this.placeholder = serialVendor(activeSerials[device]) ||
+			serialVendor(serial || boardSerial) || 'ZTEG';
+		return renderWidget.call(this, sectionId, optionIndex, cfgvalue);
+	};
+}
+
 /*
  * Every line reports its identity through the one storage target that holds the
  * board image, so the target does not depend on the section being rendered. The
@@ -457,11 +486,23 @@ return view.extend({
 			 * is visible at a glance; it is read here because a form option can
 			 * only render a value, not wait for one.
 			 */
-			return L.resolveDefault(readBoardSerial(target), null).then(function(serial) {
+			var activeSerials = Object.create(null);
+			var reads = (uci.sections('pon', 'xpon') || []).map(function(line) {
+				var device = line.device;
+				if (!device || !/^[\w.-]+$/.test(device))
+					return null;
+				return L.resolveDefault(fs.read('/sys/class/net/' + device +
+					'/xpon/active_serial_number'), '').then(function(serial) {
+					activeSerials[device] = serial;
+				});
+			});
+
+			return Promise.all([ readBoardSerial(target), Promise.all(reads) ]).then(function(values) {
 				return {
 					identity: identity,
 					storages: storageList,
-					boardSerial: target ? serial : null,
+					boardSerial: values[0],
+					activeSerials: activeSerials,
 					boardTarget: target
 				};
 			});
@@ -488,29 +529,6 @@ return view.extend({
 		m = new form.Map('pon', _('ONU Hardware identity'),
 			_('Board identity and calibration data stored in flash, and the ONU identity reported to the OLT.'));
 		m.readonly = readonly;
-
-		/*
-		 * The ONU identity vendor IDs (OMCI and OAM) are always derived from the
-		 * serial number, so the form no longer offers them. A value an older
-		 * build left in UCI is ignored by the daemons; drop it on save so the
-		 * stored configuration reflects that.
-		 */
-		var saveMap = m.save.bind(m);
-
-		m.save = function() {
-			[ 'omci', 'oam' ].forEach(function(type) {
-				var sections = uci.sections('pon', type) || [];
-
-				for (var i = 0; i < sections.length; i++) {
-					var sid = sections[i].name || sections[i]['.name'] || sections[i].sid;
-
-					if (sid)
-						uci.unset('pon', sid, 'vendor_id');
-				}
-			});
-
-			return saveMap.apply(this, arguments);
-		};
 
 		/*
 		 * The line mode lives on the xpon section and decides which ONU identity
@@ -576,12 +594,7 @@ return view.extend({
 		};
 		serialOption.description = _('Overrides the serial number burned into the board identity. Leave empty to register under the burned value.');
 
-		/*
-		 * The OMCI vendor ID is the four-character vendor code of the serial
-		 * number (G.988 ONU-G attribute 1), so it is not configurable: the
-		 * daemon reports the first four bytes of the serial number the line
-		 * registers with.
-		 */
+		addVendorId(s, state.activeSerials, boardSerial);
 
 	o = s.option(form.Value, 'equipment_id', _('Equipment ID'));
 	o.rmempty = true;
@@ -620,12 +633,7 @@ return view.extend({
 			return sectionUsesEpon(sectionId);
 		};
 
-		/*
-		 * The OAM vendor ID is the first four bytes of the CTC serial number
-		 * this ONU registers with, so it is not configurable either: the agent
-		 * re-adopts it once the driver latches the serial number, which can
-		 * happen after the agent starts.
-		 */
+		addVendorId(s, state.activeSerials, boardSerial);
 
 	o = s.option(form.Value, 'model', _('ONU short model'));
 	o.rmempty = true;
@@ -669,6 +677,19 @@ return view.extend({
 
 		return m.render().then(function(node) {
 			toggleModeSections(node, modeOption);
+			node.addEventListener('input', function(event) {
+				var snField = event.target.closest('[data-field$="._serial_number"]');
+				if (!snField)
+					return;
+
+				var vendorField = snField.getAttribute('data-field').replace(/\._serial_number$/, '.vendor_id');
+				var vendorRow = node.querySelector('[data-field="' + CSS.escape(vendorField) + '"]');
+				var vendorInput = vendorRow ? vendorRow.querySelector('input') : null;
+				if (vendorInput) {
+					vendorInput.placeholder =
+						serialVendor(event.target.value || event.target.placeholder) || 'ZTEG';
+				}
+			});
 
 			return node;
 		});

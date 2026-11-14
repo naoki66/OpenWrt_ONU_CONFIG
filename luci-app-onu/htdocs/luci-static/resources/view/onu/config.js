@@ -276,7 +276,7 @@ return view.extend({
 	o.cfgvalue = function(sectionId) {
 		return uci.get('pon', sectionId, 'registration_id') || '';
 	};
-	o.description = _('Optional; empty sends an all-zero Registration-ID.');
+	o.description = _('Leave empty to use the driver default. Enter none to send an all-zero Registration-ID.');
 
 	/*
 	 * The OMCC version tells the OLT which OMCI baseline the ONU speaks. The
@@ -294,6 +294,10 @@ return view.extend({
 	o.description = _('0x86: Huawei OLT incompatible with old or third-party ONUs | 0xA0: early GPON baseline | 0xA8: G.984 evolution, common on ZTE and Fiberhome | 0xB0: Huawei new-firmware default | 0xB4: enhanced version for newer Huawei and Nokia OLTs.');
 
 	o = s.taboption('compatibility', form.Flag, 'disable_enhanced_security', _('Disable enhanced security (Class 332)'));
+	o.default = '0';
+	o.rmempty = true;
+
+	o = s.taboption('compatibility', form.Flag, 'disable_ctc_loid_auth', _('Hide CTC LOID Authentication (0xFFFA)'));
 	o.default = '0';
 	o.rmempty = true;
 

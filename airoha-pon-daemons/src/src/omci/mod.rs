@@ -88,7 +88,8 @@ pub fn run_agent(
     mut identity: IdentityConfig,
     control_socket: &Path,
 ) -> io::Result<()> {
-    let loid_configured = !identity.loid.is_empty();
+    let reported_loid = identity.loid_credentials().0.to_vec();
+    let loid_configured = !reported_loid.is_empty();
     let loid_auth = identity.auth_mode;
     /* Whether the OLT gets to see the ME it writes the LOID result into. */
     let ctc_loid_advertised = identity.advertise_ctc_loid_auth();
@@ -98,17 +99,8 @@ pub fn run_agent(
     if let Some(serial) = backend.active_serial_number()? {
         identity.serial_number = serial.to_vec();
     }
-    /*
-     * The remaining identity fields describe the unit itself, and the serial
-     * number has just been learned from the registration, so the vendor bytes
-     * can be taken from it.
-     */
+    // Use active serial bytes as the vendor default when available.
     identity.adopt_system_identity(&HostIdentity::detect());
-    /*
-     * What the OLT is about to read: the vendor code can only be taken from
-     * the serial number once the driver has latched that identity at line
-     * open, so an unlatched line reports the placeholder until then.
-     */
     println!(
         "OMCI identity: vendor_id={} equipment_id={} model={} software_version={} serial_known={}",
         String::from_utf8_lossy(&identity.vendor_id),
@@ -122,7 +114,7 @@ pub fn run_agent(
     let status = StatusHub::new(
         interface,
         loid_configured,
-        String::from_utf8_lossy(&identity.loid).into_owned(),
+        String::from_utf8_lossy(&reported_loid).into_owned(),
         loid_auth.name(),
         ctc_loid_advertised,
     );
@@ -144,7 +136,7 @@ pub fn run_agent(
         interface,
         control_socket.display(),
         loid_configured,
-        identity.loid.len(),
+        reported_loid.len(),
         loid_auth.name(),
         ctc_loid_advertised,
         omcc_version,
