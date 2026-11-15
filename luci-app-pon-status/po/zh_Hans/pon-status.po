@@ -1,0 +1,124 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: luci-app-pon-status\n"
+"Language: zh_Hans\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "Current"
+msgstr "电流"
+
+msgid "Disconnected"
+msgstr "断线"
+
+msgid "Downstream"
+msgstr "下行"
+
+msgid "Emergency stop state"
+msgstr "紧急停止状态"
+
+msgid "Fault"
+msgstr "故障"
+
+msgid "Good"
+msgstr "良好"
+
+msgid "Ideal"
+msgstr "理想良好"
+
+msgid "Initial state"
+msgstr "初始状态"
+
+msgid "Module voltage / current"
+msgstr "模块电压/电流"
+
+msgid "Near threshold"
+msgstr "临界预警"
+
+msgid "No optical signal"
+msgstr "无光"
+
+msgid "Normal"
+msgstr "正常"
+
+msgid "Not supported"
+msgstr "不支持"
+
+msgid "ONU state (ITU-T G.984.3 / G.987.3)"
+msgstr "ONU 状态（ITU-T G.984.3 / G.987.3）"
+
+msgid "Online"
+msgstr "在线"
+
+msgid "Operation state"
+msgstr "运行状态"
+
+msgid "Overload"
+msgstr "过载"
+
+msgid "PMA ready"
+msgstr "PMA 就绪"
+
+msgid "PON optical module"
+msgstr "PON 光模块"
+
+msgid "PON traffic"
+msgstr "PON 流量"
+
+msgid "POPUP state"
+msgstr "POPUP 状态"
+
+msgid "Poor / fault"
+msgstr "差/故障"
+
+msgid "Ranging state"
+msgstr "测距状态"
+
+msgid "Read failed"
+msgstr "读取失败"
+
+msgid "Registering"
+msgstr "注册中"
+
+#, javascript-format
+msgid "Rx optical power · %s nm"
+msgstr "收光功率 Rx · %s nm"
+
+msgid "Saturation / overload"
+msgstr "饱和/过载"
+
+msgid "Serial number state"
+msgstr "序列号状态"
+
+msgid "Slightly high"
+msgstr "略强"
+
+msgid "Standby state"
+msgstr "待机状态"
+
+msgid "Stopped"
+msgstr "已停用"
+
+msgid "Synchronizing"
+msgstr "同步中"
+
+msgid "Temperature / status"
+msgstr "温度/状态"
+
+#, javascript-format
+msgid "Tx optical power · %s nm"
+msgstr "发光功率 Tx · %s nm"
+
+msgid "Unknown"
+msgstr "未知"
+
+msgid "Unknown state"
+msgstr "状态未知"
+
+msgid "Upstream"
+msgstr "上行"
+
+msgid "Voltage"
+msgstr "电压"

@@ -28,13 +28,24 @@
 
 var PONCTL = '/usr/sbin/ponctl';
 
-var prevRates = {};
-var statsSource = null;
+var prevRates = Object.create(null);
+var useSysfs = Object.create(null);
 
 var callDeviceStatus = rpc.declare({
 	object: 'network.device',
-	method: 'status'
+	method: 'status',
+	params: [ 'name' ]
 });
+
+document.addEventListener('visibilitychange', function() {
+	// Do not average traffic across a pause or reuse an in-flight sample.
+	if (document.hidden)
+		prevRates = Object.create(null);
+});
+
+function canSample(rates) {
+	return !document.hidden && rates === prevRates;
+}
 
 /*
  * Colors are never hardcoded on text: every value inherits the theme text
@@ -45,23 +56,23 @@ var callDeviceStatus = rpc.declare({
  */
 
 var LIFECYCLE_LABEL = {
-	'operational': '在线',
-	'wait-optical-signal': '无光',
-	'wait-line-sync': '同步中',
-	'protocol-activating': '注册中',
-	'pma-configured': 'PMA 就绪',
-	'stopped': '已停用',
-	'error': '故障'
+	'operational': _('Online'),
+	'wait-optical-signal': _('No optical signal'),
+	'wait-line-sync': _('Synchronizing'),
+	'protocol-activating': _('Registering'),
+	'pma-configured': _('PMA ready'),
+	'stopped': _('Stopped'),
+	'error': _('Fault')
 };
 
 var ONU_STATES = {
-	'O1': { zh: '初始状态', en: 'Initial-state', severity: 'muted' },
-	'O2': { zh: '待机状态', en: 'Standby-state', severity: 'muted' },
-	'O3': { zh: '序列号状态', en: 'Serial-number-state', severity: 'warning' },
-	'O4': { zh: '测距状态', en: 'Ranging-state', severity: 'warning' },
-	'O5': { zh: '运行状态', en: 'Operation-state', severity: 'success' },
-	'O6': { zh: 'POPUP 状态', en: 'POPUP-state', severity: 'warning' },
-	'O7': { zh: '紧急停止状态', en: 'Emergency-stop-state', severity: 'error' }
+	'O1': { label: _('Initial state'), severity: 'muted' },
+	'O2': { label: _('Standby state'), severity: 'muted' },
+	'O3': { label: _('Serial number state'), severity: 'warning' },
+	'O4': { label: _('Ranging state'), severity: 'warning' },
+	'O5': { label: _('Operation state'), severity: 'success' },
+	'O6': { label: _('POPUP state'), severity: 'warning' },
+	'O7': { label: _('Emergency stop state'), severity: 'error' }
 };
 
 var BADGE_BG = {
@@ -121,9 +132,8 @@ function sampleSysfs(device) {
 }
 
 function sampleUbus(device) {
-	return L.resolveDefault(callDeviceStatus(), null).then(function(res) {
-		var dev = (L.isObject(res) && L.isObject(res[device])) ? res[device] : null;
-		var st = (dev != null && L.isObject(dev.statistics)) ? dev.statistics : null;
+	return L.resolveDefault(callDeviceStatus(device), null).then(function(res) {
+		var st = (L.isObject(res) && L.isObject(res.statistics)) ? res.statistics : null;
 		var rx = (st != null) ? parseInt(st.rx_bytes) : NaN;
 		var tx = (st != null) ? parseInt(st.tx_bytes) : NaN;
 
@@ -134,19 +144,20 @@ function sampleUbus(device) {
 	});
 }
 
-function sampleNet(device) {
-	if (statsSource == 'sysfs')
+function sampleNet(device, rates) {
+	if (!canSample(rates))
+		return Promise.resolve(null);
+
+	if (useSysfs[device])
 		return sampleSysfs(device);
 
 	return sampleUbus(device).then(function(cur) {
-		if (cur != null) {
-			statsSource = 'ubus';
+		if (cur != null || !canSample(rates))
 			return cur;
-		}
 
 		return sampleSysfs(device).then(function(cur2) {
 			if (cur2 != null)
-				statsSource = 'sysfs';
+				useSysfs[device] = true;
 
 			return cur2;
 		});
@@ -165,16 +176,18 @@ function netRate(from, to) {
 	};
 }
 
-function readRate(device) {
-	return sampleNet(device).then(function(cur) {
+function readRate(device, rates) {
+	return sampleNet(device, rates).then(function(cur) {
+		if (!canSample(rates))
+			return null;
+
 		if (cur == null) {
-			delete prevRates[device];
+			delete rates[device];
 			return { error: true };
 		}
 
-		var prev = prevRates[device];
-
-		prevRates[device] = cur;
+		var prev = rates[device];
+		rates[device] = cur;
 
 		if (prev != null) {
 			var r = netRate(prev, cur);
@@ -184,18 +197,17 @@ function readRate(device) {
 		}
 
 		return new Promise(function(resolve) {
-			window.setTimeout(function() {
-				sampleNet(device).then(function(cur2) {
-					if (cur2 == null) {
-						delete prevRates[device];
-						resolve({ error: true });
-						return;
-					}
+			window.setTimeout(resolve, 500);
+		}).then(function() {
+			return sampleNet(device, rates);
+		}).then(function(cur2) {
+			if (cur2 == null) {
+				delete rates[device];
+				return { error: true };
+			}
 
-					prevRates[device] = cur2;
-					resolve(netRate(cur, cur2));
-				});
-			}, 500);
+			rates[device] = cur2;
+			return netRate(cur, cur2);
 		});
 	});
 }
@@ -215,7 +227,7 @@ function lineState(line) {
 		}
 
 		if (!mode || mode == 'none') {
-			parts.push('断线');
+			parts.push(_('Disconnected'));
 			fault = true;
 		}
 
@@ -235,7 +247,7 @@ function lineState(line) {
 		}
 
 		if (!parts.length)
-			parts.push(lifecycle || '未知');
+			parts.push(lifecycle || _('Unknown'));
 	}
 
 	return {
@@ -269,13 +281,13 @@ function ratePanel(rate) {
 		E('div', {
 			'class': 'ifacebox-head',
 			'style': 'padding: 3px 10px; font-size: 12px; font-weight: 600'
-		}, 'PON流量'),
+		}, _('PON traffic')),
 		E('div', {
 			'class': 'ifacebox-body',
 			'style': 'display: flex; flex-direction: column; gap: 6px; padding: 6px 10px'
 		}, [
-			row('上行', '↑', ok ? rate.tx : null),
-			row('下行', '↓', ok ? rate.rx : null)
+			row(_('Upstream'), '↑', ok ? rate.tx : null),
+			row(_('Downstream'), '↓', ok ? rate.rx : null)
 		])
 	]);
 }
@@ -286,7 +298,8 @@ function ratePanel(rate) {
  * at the current value. Zone boundaries follow the ONU power budget:
  *   RX (dBm): < -29 fault | -29..-27 warning | -27..-8 normal
  *             (-22..-12 is the ideal band) | > -8 overload
- *   TX (dBm): < +0.5 below the window | +0.5..+5 good | > +5 overload
+ *   TX (dBm): < +0.5 below the window | +0.5 to < +6 good
+ *             | +6..+7 slightly high | > +7 overload
  */
 var PWR_ZONE = {
 	fault: '#f2b3b3',
@@ -313,47 +326,53 @@ var RX_TICKS = [
 	{ at: -8, label: '-8' }
 ];
 
+var TX_HIGH = 6;
+var TX_OVERLOAD = 7;
 var TX_ZONES = [
 	{ from: 0, to: 0.5, color: PWR_ZONE.warn },
-	{ from: 0.5, to: 5, color: PWR_ZONE.good },
-	{ from: 5, to: 8, color: PWR_ZONE.over }
+	{ from: 0.5, to: TX_HIGH, color: PWR_ZONE.good },
+	{ from: TX_HIGH, to: TX_OVERLOAD, color: PWR_ZONE.warn },
+	{ from: TX_OVERLOAD, to: 8, color: PWR_ZONE.over }
 ];
 var TX_RANGE = { min: 0, max: 8 };
 var TX_TICKS = [
 	{ at: 0, label: '0' },
 	{ at: 0.5, label: '+0.5' },
-	{ at: 5, label: '+5' },
+	{ at: TX_HIGH, label: '+' + TX_HIGH },
+	{ at: TX_OVERLOAD, label: '+' + TX_OVERLOAD },
 	{ at: 8, label: '+8' }
 ];
 
 function powerStatus(kind, value, hasSignal) {
 	if (!hasSignal)
-		return { text: '无光', severity: 'muted' };
+		return { text: _('No optical signal'), severity: 'muted' };
 
 	if (value == null)
-		return { text: '读取失败', severity: 'muted' };
+		return { text: _('Read failed'), severity: 'muted' };
 
 	if (kind == 'rx') {
 		if (value > -8)
-			return { text: '饱和/过载', severity: 'error' };
+			return { text: _('Saturation / overload'), severity: 'error' };
 		if (value >= -12)
-			return { text: '正常', severity: 'success' };
+			return { text: _('Normal'), severity: 'success' };
 		if (value >= -22)
-			return { text: '理想良好', severity: 'success' };
+			return { text: _('Ideal'), severity: 'success' };
 		if (value >= -27)
-			return { text: '正常', severity: 'success' };
+			return { text: _('Normal'), severity: 'success' };
 		if (value >= -29)
-			return { text: '临界预警', severity: 'warning' };
-		return { text: '差/故障', severity: 'error' };
+			return { text: _('Near threshold'), severity: 'warning' };
+		return { text: _('Poor / fault'), severity: 'error' };
 	}
 
-	if (value > 5)
-		return { text: '过载', severity: 'error' };
+	if (value > TX_OVERLOAD)
+		return { text: _('Overload'), severity: 'error' };
+	if (value >= TX_HIGH)
+		return { text: _('Slightly high'), severity: 'warning' };
 	if (value >= 0.5)
-		return { text: '良好', severity: 'success' };
+		return { text: _('Good'), severity: 'success' };
 	if (value >= -5)
-		return { text: '临界预警', severity: 'warning' };
-	return { text: '差/故障', severity: 'error' };
+		return { text: _('Near threshold'), severity: 'warning' };
+	return { text: _('Poor / fault'), severity: 'error' };
 }
 
 function powerPanel(kind, title, frontend, field, zones, range, ticks, hasSignal) {
@@ -431,9 +450,9 @@ function voltAmpPanel(frontend) {
 		var value;
 
 		if (frontend == null || frontend.error)
-			value = '读取失败';
+			value = _('Read failed');
 		else if (!Object.prototype.hasOwnProperty.call(frontend, field))
-			value = '不支持';
+			value = _('Not supported');
 		else
 			value = Number(frontend[field]).toFixed(digits) + ' ' + unit;
 
@@ -452,14 +471,14 @@ function voltAmpPanel(frontend) {
 			'style': 'display: flex; align-items: center; gap: 5px; padding: 3px 10px; font-size: 12px; font-weight: 600'
 		}, [
 			E('span', { 'style': 'width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: 0.45; flex: 0 0 auto' }),
-			'模块电压/电流'
+			_('Module voltage / current')
 		]),
 		E('div', {
 			'class': 'ifacebox-body',
 			'style': 'display: flex; flex-direction: column; gap: 6px; padding: 6px 10px'
 		}, [
-			row('电压', 'voltage_volts', 'V', 4),
-			row('电流', 'tx_bias_ma', 'mA', 2)
+			row(_('Voltage'), 'voltage_volts', 'V', 4),
+			row(_('Current'), 'tx_bias_ma', 'mA', 2)
 		])
 	]);
 }
@@ -473,9 +492,9 @@ function tempStatePanel(frontend, onu) {
 	var value;
 
 	if (frontend == null || frontend.error)
-		value = '读取失败';
+		value = _('Read failed');
 	else if (!Object.prototype.hasOwnProperty.call(frontend, 'temperature_celsius'))
-		value = '不支持';
+		value = _('Not supported');
 	else
 		value = Number(frontend.temperature_celsius).toFixed(2) + ' °C';
 
@@ -485,14 +504,14 @@ function tempStatePanel(frontend, onu) {
 			'style': 'display: flex; align-items: center; gap: 5px; padding: 3px 10px; font-size: 12px; font-weight: 600'
 		}, [
 			E('span', { 'style': 'width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: 0.45; flex: 0 0 auto' }),
-			'温度/状态'
+			_('Temperature / status')
 		]),
 		E('div', {
 			'class': 'ifacebox-body',
 			'style': 'display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 6px 10px'
 		}, [
 			E('div', { 'style': 'font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap' }, value),
-			onu ? onu : E('span', { 'style': 'font-size: 12px; opacity: 0.6' }, '状态未知')
+			onu ? onu : E('span', { 'style': 'font-size: 12px; opacity: 0.6' }, _('Unknown state'))
 		])
 	]);
 }
@@ -634,17 +653,17 @@ function onuBadge(registration) {
 	if (!info)
 		return null;
 
-	var tip = 'ONU 状态（ITU-T G.984.3 / G.987.3）';
+	var tip = _('ONU state (ITU-T G.984.3 / G.987.3)');
 
 	for (var k in ONU_STATES) {
 		if (Object.prototype.hasOwnProperty.call(ONU_STATES, k))
-			tip += '\n' + k + ' ' + ONU_STATES[k].zh + ' ' + ONU_STATES[k].en;
+			tip += '\n' + k + ' ' + ONU_STATES[k].label;
 	}
 
 	return E('span', {
 		'style': 'flex: 0 0 auto; padding: 1px 9px; border-radius: 10px; font-size: 12px; white-space: nowrap; color: #ffffff; background: ' + BADGE_BG[info.severity],
 		'title': tip
-	}, code + ' ' + info.zh);
+	}, code + ' ' + info.label);
 }
 
 /*
@@ -665,8 +684,8 @@ function renderBox(item) {
 				fiberGraphic(state.severity == 'success', state),
 				tempStatePanel(item.frontend, onu),
 				voltAmpPanel(item.frontend),
-				powerPanel('rx', '收光功率 Rx · ' + w[1] + ' nm', item.frontend, 'rx_power_dbm', RX_ZONES, RX_RANGE, RX_TICKS, hasSignal),
-				powerPanel('tx', '发光功率 Tx · ' + w[0] + ' nm', item.frontend, 'tx_power_dbm', TX_ZONES, TX_RANGE, TX_TICKS, hasSignal),
+				powerPanel('rx', _('Rx optical power · %s nm').format(w[1]), item.frontend, 'rx_power_dbm', RX_ZONES, RX_RANGE, RX_TICKS, hasSignal),
+				powerPanel('tx', _('Tx optical power · %s nm').format(w[0]), item.frontend, 'tx_power_dbm', TX_ZONES, TX_RANGE, TX_TICKS, hasSignal),
 				ratePanel(item.rate)
 			])
 		])
@@ -674,10 +693,18 @@ function renderBox(item) {
 }
 
 return baseclass.extend({
-	title: 'PON 光模块',
+	title: _('PON optical module'),
 
 	load: function() {
+		var rates = prevRates;
+
+		if (!canSample(rates))
+			return Promise.resolve(null);
+
 		return uci.load('pon').then(function() {
+			if (!canSample(rates))
+				return null;
+
 			var sections = uci.sections('pon', 'xpon').filter(function(section) {
 				return section.device;
 			});
@@ -688,7 +715,7 @@ return baseclass.extend({
 			return Promise.all(sections.map(function(section) {
 				return Promise.all([
 					readFrontend(section.device),
-					readRate(section.device)
+					readRate(section.device, rates)
 				]).then(function(res) {
 					return {
 						device: section.device,
@@ -699,6 +726,9 @@ return baseclass.extend({
 					};
 				});
 			})).then(function(items) {
+				if (!canSample(rates))
+					return null;
+
 				if (!items.some(function(item) { return item.frontend != null }))
 					return Promise.reject();
 
