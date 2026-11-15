@@ -605,8 +605,8 @@ msgstr "隐藏 CTC LOID 认证（0xFFFA）"
 msgid "PLOAM registration"
 msgstr "PLOAM 注册"
 
-msgid "Leave empty to follow the active PON serial number, or use ZTEG when no serial is available."
-msgstr "留空时跟随生效 PON 序列号的前四字节；没有可用序列号时用 ZTEG。"
+msgid "Leave empty to use the first four bytes of the active PON serial number, or ZTEG if no serial is available. Enter a value to override the reported vendor ID without changing the registration serial number."
+msgstr "留空时使用生效 PON 序列号的前 4 个字节；没有可用序列号时使用 ZTEG。手动填写只覆盖上报的厂商标识符，不会改变注册序列号。"
 
 msgid "Optical signal detected"
 msgstr "已检测到光信号"

@@ -83,33 +83,13 @@ function validateSerialNumber(sectionId, value) {
 	return _('Use 16 hexadecimal digits or VEND followed by 8 hexadecimal digits.');
 }
 
-function serialVendor(serial) {
-	serial = (serial || '').trim();
-	if (/^[0-9a-f]{16}$/i.test(serial)) {
-		var vendor = serial.slice(0, 8).match(/../g).map(function(byte) {
-			return String.fromCharCode(parseInt(byte, 16));
-		}).join('');
-		return /^[\x20-\x7e]{4}$/.test(vendor) ? vendor : '';
-	}
-	return /^[A-Za-z0-9]{4}[0-9a-f]{8}$/i.test(serial) ? serial.slice(0, 4) : '';
-}
-
-function addVendorId(section, activeSerials, boardSerial) {
+function addVendorId(section) {
 	var option = section.option(form.Value, 'vendor_id', _('Vendor ID'));
-	var renderWidget = option.renderWidget;
 
 	option.rmempty = true;
+	option.placeholder = 'ZTEG';
 	option.validate = asciiLength(4, 4);
-	option.description = _('Leave empty to follow the active PON serial number, or use ZTEG when no serial is available.');
-	option.renderWidget = function(sectionId, optionIndex, cfgvalue) {
-		var line = uci.get('pon', sectionId, 'line');
-		var device = uci.get('pon', line, 'device');
-		var serial = uci.get('pon', line, 'serial_number');
-
-		this.placeholder = serialVendor(activeSerials[device]) ||
-			serialVendor(serial || boardSerial) || 'ZTEG';
-		return renderWidget.call(this, sectionId, optionIndex, cfgvalue);
-	};
+	option.description = _('Leave empty to use the first four bytes of the active PON serial number, or ZTEG if no serial is available. Enter a value to override the reported vendor ID without changing the registration serial number.');
 }
 
 /*
@@ -486,23 +466,11 @@ return view.extend({
 			 * is visible at a glance; it is read here because a form option can
 			 * only render a value, not wait for one.
 			 */
-			var activeSerials = Object.create(null);
-			var reads = (uci.sections('pon', 'xpon') || []).map(function(line) {
-				var device = line.device;
-				if (!device || !/^[\w.-]+$/.test(device))
-					return null;
-				return L.resolveDefault(fs.read('/sys/class/net/' + device +
-					'/xpon/active_serial_number'), '').then(function(serial) {
-					activeSerials[device] = serial;
-				});
-			});
-
-			return Promise.all([ readBoardSerial(target), Promise.all(reads) ]).then(function(values) {
+			return readBoardSerial(target).then(function(boardSerial) {
 				return {
 					identity: identity,
 					storages: storageList,
-					boardSerial: values[0],
-					activeSerials: activeSerials,
+					boardSerial: boardSerial,
 					boardTarget: target
 				};
 			});
@@ -594,7 +562,7 @@ return view.extend({
 		};
 		serialOption.description = _('Overrides the serial number burned into the board identity. Leave empty to register under the burned value.');
 
-		addVendorId(s, state.activeSerials, boardSerial);
+		addVendorId(s);
 
 	o = s.option(form.Value, 'equipment_id', _('Equipment ID'));
 	o.rmempty = true;
@@ -626,7 +594,7 @@ return view.extend({
 			return sectionUsesEpon(sectionId);
 		};
 
-		addVendorId(s, state.activeSerials, boardSerial);
+		addVendorId(s);
 
 	o = s.option(form.Value, 'model', _('ONU short model'));
 	o.rmempty = true;
@@ -670,20 +638,6 @@ return view.extend({
 
 		return m.render().then(function(node) {
 			toggleModeSections(node, modeOption);
-			node.addEventListener('input', function(event) {
-				var snField = event.target.closest('[data-field$="._serial_number"]');
-				if (!snField)
-					return;
-
-				var vendorField = snField.getAttribute('data-field').replace(/\._serial_number$/, '.vendor_id');
-				var vendorRow = node.querySelector('[data-field="' + CSS.escape(vendorField) + '"]');
-				var vendorInput = vendorRow ? vendorRow.querySelector('input') : null;
-				if (vendorInput) {
-					vendorInput.placeholder =
-						serialVendor(event.target.value || event.target.placeholder) || 'ZTEG';
-				}
-			});
-
 			return node;
 		});
 	},
