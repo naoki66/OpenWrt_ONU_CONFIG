@@ -588,6 +588,11 @@ write_bridge_network() {
 		uci set "network.$BR_MC_VLAN_SEC.ifname"="$UPLINK"
 		uci set "network.$BR_MC_VLAN_SEC.vid"="$MULTICAST_VLAN"
 		uci set "network.$BR_MC_VLAN_SEC.name"='ct-iptv-mc'
+		# A downstream-only bridge port must not move the upstream MAC away
+		# from the service port. Leave shared IGMP and routed links alone.
+		if [ "$PROXY_ACTIVE" -eq 0 ] && [ "$IGMP_PORT" != 'ct-iptv-mc' ]; then
+			uci set "network.$BR_MC_VLAN_SEC.learning"='0'
+		fi
 	fi
 
 	if [ "$IGMP_PORT" = 'ct-iptv-igmp' ]; then
