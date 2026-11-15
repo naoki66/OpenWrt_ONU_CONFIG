@@ -2033,24 +2033,6 @@ msgstr "DNS %d 个"
 msgid "no default route"
 msgstr "无默认路由"
 
-msgid "session up"
-msgstr "会话已建立"
-
-msgid "PADO timeout - VLAN or line"
-msgstr "PADO 超时（VLAN 或线路）"
-
-msgid "authentication failed - credentials"
-msgstr "认证失败（账号密码）"
-
-msgid "hook crashed - netifd not notified"
-msgstr "钩子崩溃（netifd 未收到通知）"
-
-msgid "no record"
-msgstr "无记录"
-
-msgid "unknown"
-msgstr "未知"
-
 msgid "Service"
 msgstr "业务"
 
@@ -2060,8 +2042,140 @@ msgstr "收发"
 msgid "Route"
 msgstr "路由"
 
-msgid "Dial log"
-msgstr "拨号日志"
+msgid "PPPoE dial diagnosis"
+msgstr "PPPoE 拨号诊断"
+
+msgid "Reads WAN status and recent dial logs without reconnecting."
+msgstr "读取 WAN 状态和近期拨号日志，不会重新拨号。"
+
+msgid "Reading WAN status…"
+msgstr "正在读取 WAN 状态…"
+
+msgid "Refresh diagnosis"
+msgstr "刷新诊断"
+
+msgid "Unable to refresh the PPPoE diagnosis."
+msgstr "无法刷新 PPPoE 拨号诊断。"
+
+msgid "PPPoE connected"
+msgstr "PPPoE 已连接"
+
+msgid "PPPoE is connecting"
+msgstr "PPPoE 正在拨号"
+
+msgid "PPPoE is disconnected"
+msgstr "PPPoE 未连接"
+
+msgid "The ONU is in bridge mode"
+msgstr "ONU 处于桥接模式"
+
+msgid "Check the PPPoE diagnosis on the downstream router that handles dialing."
+msgstr "请到负责拨号的下游路由器查看 PPPoE 诊断。"
+
+msgid "WAN is not configured for PPPoE"
+msgstr "WAN 未配置 PPPoE 拨号"
+
+msgid "WAN status is unavailable"
+msgstr "无法读取 WAN 状态"
+
+msgid "Most recent failure: %s"
+msgstr "最近一次失败：%s"
+
+msgid "PPP dial log"
+msgstr "PPP 拨号日志"
+
+msgid "OpenWrt interface status"
+msgstr "OpenWrt 接口状态"
+
+msgid "The system log could not be read."
+msgstr "无法读取系统日志。"
+
+msgid "No recent failure could be identified for this WAN interface."
+msgstr "暂无可归属到此 WAN 接口的近期失败记录。"
+
+msgid "No usable PADO reply"
+msgstr "PADO 超时：未收到可用的发现响应"
+
+msgid "Check the PON link, internet VLAN, and any configured access concentrator or service name."
+msgstr "检查 PON 线路、上网 VLAN，以及是否配置了错误的接入集中器或服务名。"
+
+msgid "No valid PADS reply"
+msgstr "PADS 超时：未收到有效的会话确认"
+
+msgid "The access concentrator answered discovery, but did not confirm the session. Check the PPPoE service name or contact the operator."
+msgstr "上游已响应发现请求，但未确认会话。请核对 PPPoE 服务名或联系运营商。"
+
+msgid "The access concentrator rejected the session"
+msgstr "上游拒绝建立 PPPoE 会话"
+
+msgid "Check the PPPoE service name or contact the operator."
+msgstr "请核对 PPPoE 服务名或联系运营商。"
+
+msgid "The operator reported a password error"
+msgstr "运营商提示密码错误"
+
+msgid "Check the PPPoE account and password on the Internet page."
+msgstr "请在上网页面核对 PPPoE 账号和密码。"
+
+msgid "The operator rejected authentication"
+msgstr "运营商拒绝认证"
+
+msgid "Check the PPPoE account, password and account status."
+msgstr "请核对 PPPoE 账号、密码和账号状态。"
+
+msgid "Authentication failed for an unknown reason"
+msgstr "认证失败，原因未明"
+
+msgid "The recorded error does not say why authentication failed."
+msgstr "接口状态只记录了认证失败，未提供具体原因。"
+
+msgid "Authentication timed out"
+msgstr "认证超时"
+
+msgid "The peer did not respond during authentication. Check the line or contact the operator if this repeats."
+msgstr "认证期间对端未响应。若反复出现，请检查线路或联系运营商。"
+
+msgid "The peer rejected authentication negotiation"
+msgstr "对端拒绝协商认证协议"
+
+msgid "Check the authentication method with the operator."
+msgstr "请向运营商确认认证方式。"
+
+msgid "PPP link negotiation timed out"
+msgstr "PPP 链路协商超时"
+
+msgid "A PPPoE session was reached, but the peer did not complete PPP link negotiation."
+msgstr "PPPoE 会话已建立，但对端未完成 PPP 链路协商。"
+
+msgid "PPP negotiation failed"
+msgstr "PPP 协商失败"
+
+msgid "Check the PPP settings or contact the operator."
+msgstr "请检查 PPP 设置或联系运营商。"
+
+msgid "Could not establish a PPPoE connection"
+msgstr "无法建立 PPPoE 连接"
+
+msgid "No more specific discovery or session error is available."
+msgstr "暂无更具体的发现或会话错误。"
+
+msgid "The PPP peer stopped responding or disconnected"
+msgstr "PPP 对端无响应或已断开"
+
+msgid "Check the PON link and contact the operator if this repeats."
+msgstr "请检查 PON 线路；若反复出现，请联系运营商。"
+
+msgid "The PPP link ended"
+msgstr "PPP 链路已终止"
+
+msgid "No more specific cause was recorded."
+msgstr "日志未记录更具体的原因。"
+
+msgid "The local PPP setup script failed"
+msgstr "本机 PPP 上线脚本执行失败"
+
+msgid "Check the system log for a failure in /lib/netifd/ppp-up."
+msgstr "请在系统日志中检查 /lib/netifd/ppp-up 的报错。"
 
 msgid "Within the normal range"
 msgstr "在正常范围内"

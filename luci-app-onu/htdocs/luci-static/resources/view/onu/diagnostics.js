@@ -123,6 +123,27 @@ function parseJson(output) {
 	}
 }
 
+function dialFailure(reason) {
+	var failures = {
+		'pado-timeout': [ _('No usable PADO reply'), _('Check the PON link, internet VLAN, and any configured access concentrator or service name.'), 'Timeout waiting for PADO' ],
+		'pads-timeout': [ _('No valid PADS reply'), _('The access concentrator answered discovery, but did not confirm the session. Check the PPPoE service name or contact the operator.'), 'Timeout waiting for PADS' ],
+		'pads-rejected': [ _('The access concentrator rejected the session'), _('Check the PPPoE service name or contact the operator.') ],
+		'password-rejected': [ _('The operator reported a password error'), _('Check the PPPoE account and password on the Internet page.'), 'Passwd_Err' ],
+		'auth-rejected': [ _('The operator rejected authentication'), _('Check the PPPoE account, password and account status.') ],
+		'auth-failed': [ _('Authentication failed for an unknown reason'), _('The recorded error does not say why authentication failed.'), 'AUTH_TOPEER_FAILED' ],
+		'auth-timeout': [ _('Authentication timed out'), _('The peer did not respond during authentication. Check the line or contact the operator if this repeats.') ],
+		'auth-protocol': [ _('The peer rejected authentication negotiation'), _('Check the authentication method with the operator.') ],
+		'lcp-timeout': [ _('PPP link negotiation timed out'), _('A PPPoE session was reached, but the peer did not complete PPP link negotiation.') ],
+		'negotiation-failed': [ _('PPP negotiation failed'), _('Check the PPP settings or contact the operator.'), 'NEGOTIATION_FAILED' ],
+		'connect-failed': [ _('Could not establish a PPPoE connection'), _('No more specific discovery or session error is available.'), 'CONNECT_FAILED' ],
+		'peer-disconnected': [ _('The PPP peer stopped responding or disconnected'), _('Check the PON link and contact the operator if this repeats.') ],
+		'link-terminated': [ _('The PPP link ended'), _('No more specific cause was recorded.') ],
+		'hook-failed': [ _('The local PPP setup script failed'), _('Check the system log for a failure in /lib/netifd/ppp-up.') ]
+	};
+
+	return Object.prototype.hasOwnProperty.call(failures, reason) ? failures[reason] : null;
+}
+
 /* The Internet page wants the VLAN in the field, the rest from the operator. */
 function openInternetPage(hit) {
 	var query = [];
@@ -460,20 +481,30 @@ return view.extend({
 	},
 
 	/*
-	 * The four things that decide whether a VLAN is even the problem. Read from
-	 * netifd, the service sub-interface counters, the routing table and the last
-	 * pppd line - not from a probe, so this stays true while nothing is scanned.
+	 * Refresh the dial card and the VLAN scan status chips from one snapshot.
 	 */
 	fetchContext: function() {
 		var self = this;
 
+		if (this.dialRefresh.disabled)
+			return Promise.resolve();
+
+		this.dialRefresh.disabled = true;
+		this.dialRefresh.classList.add('spinning');
 		return fs.exec_direct(SCAN_HELPER, [ 'context' ]).then(function(output) {
 			var ctx = parseJson(output);
 
-			if (ctx && ctx.ok)
-				self.renderContext(ctx);
+			if (!ctx || !ctx.ok)
+				throw new Error('Invalid diagnostic context');
+			self.renderContext(ctx);
 		}).catch(function(error) {
+			self.dialStatus.textContent = _('Unable to refresh the PPPoE diagnosis.');
+			self.dialAdvice.textContent = '';
+			self.dialEvidence.textContent = '';
 			L.error(error);
+		}).finally(function() {
+			self.dialRefresh.disabled = false;
+			self.dialRefresh.classList.remove('spinning');
 		});
 	},
 
@@ -486,8 +517,6 @@ return view.extend({
 	renderContext: function(ctx) {
 		var service = ctx.service || {};
 		var route = ctx.route || {};
-		var dial = ctx.dial || {};
-		var text, severity;
 
 		if (!service.proto) {
 			this.setChip(this.ctxService, _('not configured'), 'warn');
@@ -519,26 +548,78 @@ return view.extend({
 		else
 			this.setChip(this.ctxRoute, _('no default route'), 'error');
 
+		this.renderDialStatus(ctx.dial || {});
+	},
+
+	renderDialStatus: function(dial) {
+		var failure = dialFailure(dial.reason);
+		var status, advice = '', evidence = [];
+
 		switch (dial.state) {
-		case 'ok':
-			this.setChip(this.ctxDial, _('session up'));
+		case 'online':
+			status = _('PPPoE connected');
 			break;
-		case 'pado-timeout':
-			this.setChip(this.ctxDial, _('PADO timeout - VLAN or line'), 'warn');
+		case 'connecting':
+			status = _('PPPoE is connecting');
 			break;
-		case 'auth-failed':
-			this.setChip(this.ctxDial, _('authentication failed - credentials'), 'warn');
+		case 'down':
+			status = _('PPPoE is disconnected');
 			break;
-		case 'hook-crash':
-			this.setChip(this.ctxDial, _('hook crashed - netifd not notified'), 'error');
+		case 'bridge':
+			status = _('The ONU is in bridge mode');
+			advice = _('Check the PPPoE diagnosis on the downstream router that handles dialing.');
 			break;
-		case 'none':
-			this.setChip(this.ctxDial, _('no record'));
+		case 'not-pppoe':
+			status = _('WAN is not configured for PPPoE');
 			break;
 		default:
-			this.setChip(this.ctxDial, _('unknown'));
+			status = _('WAN status is unavailable');
 			break;
 		}
+
+		if (dial.state === 'connecting' || dial.state === 'down') {
+			if (failure) {
+				status += ' · ' + _('Most recent failure: %s').format(failure[0]);
+				advice = failure[1];
+				if (dial.source === 'pppd')
+					evidence.push(_('PPP dial log'));
+				else if (dial.source === 'netifd')
+					evidence.push(_('OpenWrt interface status'));
+				if (failure[2])
+					evidence.push(failure[2]);
+				if (dial.observedAt)
+					evidence.push(dial.observedAt);
+			}
+			else {
+				advice = dial.source === 'unavailable'
+					? _('The system log could not be read.')
+					: _('No recent failure could be identified for this WAN interface.');
+			}
+		}
+
+		this.dialStatus.textContent = status;
+		this.dialAdvice.textContent = advice;
+		this.dialEvidence.textContent = evidence.join(' · ');
+	},
+
+	renderDialDiagnosis: function() {
+		this.dialStatus = E('strong', {}, _('Reading WAN status…'));
+		this.dialAdvice = E('p', { 'class': 'onu-scan__note' });
+		this.dialEvidence = E('p', { 'class': 'onu-scan__meta' });
+		this.dialRefresh = E('button', {
+			'type': 'button',
+			'class': 'cbi-button cbi-button-action',
+			'click': L.bind(this.fetchContext, this)
+		}, _('Refresh diagnosis'));
+
+		return E('div', { 'class': 'cbi-section onu-scan', 'id': 'pon-pppoe-diagnosis' }, [
+			E('h3', {}, _('PPPoE dial diagnosis')),
+			E('p', { 'class': 'cbi-section-descr' }, _('Reads WAN status and recent dial logs without reconnecting.')),
+			E('div', { 'role': 'status', 'aria-live': 'polite' }, [
+				this.dialStatus, this.dialAdvice, this.dialEvidence
+			]),
+			E('div', { 'class': 'onu-scan__actions' }, [ this.dialRefresh ])
+		]);
 	},
 
 	renderScan: function(data) {
@@ -555,13 +636,6 @@ return view.extend({
 		var stat;
 
 		this.scanPolling = running;
-
-		/* A finished sweep can change nothing about the service, but the operator
-		 * is looking at the card now, so refresh what they will read next. */
-		if (this.wasRunning && !running)
-			this.fetchContext();
-
-		this.wasRunning = running;
 
 		this.scanStart.disabled = running;
 		this.scanStop.disabled = !running;
@@ -794,7 +868,6 @@ return view.extend({
 		this.ctxService = makeChip(_('Service'));
 		this.ctxTraffic = makeChip(_('Traffic'));
 		this.ctxRoute = makeChip(_('Route'));
-		this.ctxDial = makeChip(_('Dial log'));
 
 		this.scanStart = E('button', {
 			'class': 'cbi-button cbi-button-action',
@@ -819,7 +892,7 @@ return view.extend({
 				_('When the operator did not hand a VLAN down, this probes the uplink for one that answers. Discovery only: no session is dialled and no credential is submitted, so the result is a hint that pre-fills the Internet page.')),
 
 			E('div', { 'class': 'onu-scan__ctx' }, [
-				this.ctxService, this.ctxTraffic, this.ctxRoute, this.ctxDial
+				this.ctxService, this.ctxTraffic, this.ctxRoute
 			]),
 
 			row(_('Range'), [
@@ -902,6 +975,7 @@ return view.extend({
 		o.description = _('Enabling starts packet capture before a full PON restart. Disabling stops capture.');
 
 		return m.render().then(L.bind(function(map) {
+			var dialCard = this.renderDialDiagnosis();
 			var scanCard = this.renderVlanDetection();
 
 			poll.add(L.bind(function() {
@@ -922,6 +996,7 @@ return view.extend({
 			}, this), 0);
 
 			return E([], [ map,
+				dialCard,
 				scanCard,
 				E('div', { 'class': 'cbi-section' }, [
 					E('h3', {}, _('Diagnostic operations')),

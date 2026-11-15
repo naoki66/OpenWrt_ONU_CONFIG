@@ -1269,13 +1269,15 @@ canary_vlan() {        # 第一条 PPPoE 命中（VLAN 0 不算）
 | 胶囊 | 数据源 | 想说明什么 |
 | --- | --- | --- |
 | `业务` | `ubus call network.interface.wan status` 的 proto/up/pending/uptime | 现在是拨号、DHCP 还是网桥；起没起来 |
-| `收发` | `/sys/class/net/ct-wanup/statistics/{tx,rx}_packets` | **TX 在涨而 RX 为 0** 就是"VLAN 错"的指纹：帧发得出去、上游不回 |
-| `路由` | `ip route show default` + `/tmp/resolv.conf.d/resolv.conf.auto` | 会话建立却没有默认路由/DNS，是 netifd 没收到通知（本固件 `ppp-up` 崩溃），**不是 VLAN 问题** |
-| `拨号日志` | `logread` 里最后一条 `pppd[...]` | `Timeout waiting for PADO`（VLAN 或线路）/ `Passwd_Err`（账号密码）/ `Fatal signal`+`terminated with signal`（钩子崩溃）——三个完全不同的活 |
+| `收发` | `/sys/class/net/ct-wanup/statistics/{tx,rx}_packets` | TX 有而 RX 为 0 时，优先检查线路和 VLAN；计数器本身不能证明 VLAN 设置错误 |
+| `路由` | `ip route show default` + `/tmp/resolv.conf.d/resolv.conf.auto` | 是否有默认路由和 DNS |
 
 严重度只染数值颜色（warn 橙 / error 红），胶囊底色保持中性，一排仍然是一条。
-后端是 `onu-vlan-scan context`，实测 **0.12 s**；只在**页面加载**和**扫描结束**时取，
-不进 2 s 轮询——`logread` 要把整个 ring 走一遍，`ubus` 也要起进程。
+独立的「PPPoE 拨号诊断」卡显示 WAN 当前连接状态及最近一次可归属的失败。
+后端按 netifd 的 WAN 拨号进程关联 `pppd` 日志，区分 PADO/PADS、认证拒绝、认证超时、
+PPP 链路协商和明确的 `ppp-up` 脚本故障；只返回分类和记录时间，不返回原始日志。
+卡片与胶囊共用 `onu-vlan-scan context`，只在**页面加载**及**手动刷新**时读取，
+WAN 已连接或不是 PPPoE 时跳过日志读取。
 
 ### 排版上踩到的坑（都是量出来的，不是看出来的）
 
