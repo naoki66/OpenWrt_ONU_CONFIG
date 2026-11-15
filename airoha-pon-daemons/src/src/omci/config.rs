@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
-use crate::config::Section;
+use crate::config::{LoidPadding, Section};
 use crate::runtime::HostIdentity;
 
 /// Vendor code reported while the serial number is not known yet.
@@ -184,6 +184,7 @@ pub struct IdentityConfig {
     /// Empty follows the firmware version of the running image.
     pub software_version: Vec<u8>,
     pub loid: Vec<u8>,
+    pub(crate) loid_padding: LoidPadding,
     pub loid_password: Vec<u8>,
     pub serial_number: Vec<u8>,
     pub auth_mode: AuthMode,
@@ -205,6 +206,7 @@ impl Default for IdentityConfig {
             hardware_version: Vec::new(),
             software_version: Vec::new(),
             loid: Vec::new(),
+            loid_padding: LoidPadding::Trailing,
             loid_password: Vec::new(),
             serial_number: Vec::new(),
             auth_mode: AuthMode::Loid,
@@ -215,6 +217,7 @@ impl Default for IdentityConfig {
 impl IdentityConfig {
     pub fn from_section(section: &Section) -> Self {
         let mut config = Self::default();
+        config.loid_padding = LoidPadding::from_section(section, config.loid_padding);
         /*
          * The OMCC version is the OMCI baseline advertised to the OLT, so it is
          * an opaque byte rather than a boolean: 0x86 has to stay selectable even

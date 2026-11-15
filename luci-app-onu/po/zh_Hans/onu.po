@@ -409,6 +409,21 @@ msgstr "保留的认证状态"
 msgid "LOID password"
 msgstr "LOID 密码"
 
+msgid "LOID padding"
+msgstr "LOID 补零方向"
+
+msgid "Protocol default"
+msgstr "协议默认"
+
+msgid "Leading zeros (right-aligned LOID)"
+msgstr "前补零（LOID 靠右）"
+
+msgid "Trailing zeros (left-aligned LOID)"
+msgstr "后补零（LOID 靠左）"
+
+msgid "OMCI defaults to trailing zeros, and EPON CTC defaults to leading zeros."
+msgstr "OMCI 默认后补零，EPON CTC 默认前补零"
+
 msgid "Line mode"
 msgstr "线路模式"
 

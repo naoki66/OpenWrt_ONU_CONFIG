@@ -30,6 +30,15 @@ function asciiLength(minimum, maximum) {
 	};
 }
 
+function configureLoidPadding(option) {
+	option.default = 'auto';
+	option.rmempty = true;
+	option.value('auto', _('Protocol default'));
+	option.value('leading', _('Leading zeros (right-aligned LOID)'));
+	option.value('trailing', _('Trailing zeros (left-aligned LOID)'));
+	option.description = _('OMCI defaults to trailing zeros, and EPON CTC defaults to leading zeros.');
+}
+
 /*
  * ponctl accepts a text Registration-ID of at most 36 bytes, a raw 72-digit
  * hex value, or the explicit hex: form. Keep the browser check on the same
@@ -307,6 +316,9 @@ return view.extend({
 		o.rmempty = true;
 		o.description = _('Seconds a data path may wait for PLOAM to assign its Alloc-ID before it is reported as failed. The ONU keeps waiting afterwards; 0 disables the timeout.');
 
+	o = s.taboption('compatibility', form.ListValue, 'loid_padding', _('LOID padding'));
+	configureLoidPadding(o);
+
 	s = m.section(form.TypedSection, 'oam', _('EPON OAM settings'),
 		_('The ONU identity reported over OAM is configured on the hardware identity page.'));
 	s.anonymous = true;
@@ -334,6 +346,10 @@ return view.extend({
 	o.depends('operator', 'ctc');
 	o.validate = asciiLength(1, 12);
 	o.description = _('Enter the LOID password provided by your ISP. Leave empty if not required.');
+
+	o = s.option(form.ListValue, 'loid_padding', _('LOID padding'));
+	configureLoidPadding(o);
+	o.depends('operator', 'ctc');
 
 		return m.render().then(function(node) {
 			toggleModeSections(node, modeOption);

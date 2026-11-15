@@ -2,7 +2,7 @@
 
 use std::io;
 
-use crate::config::Section;
+use crate::config::{LoidPadding, Section};
 use crate::runtime::HostIdentity;
 
 /// Vendor code reported while the serial number is not known yet.
@@ -30,6 +30,7 @@ pub struct OamConfig {
     pub firmware_version: Vec<u8>,
     pub chipset_id: [u8; 8],
     pub loid: Vec<u8>,
+    pub(crate) loid_padding: LoidPadding,
     pub loid_password: Vec<u8>,
     pub ge_ports: u8,
 }
@@ -49,6 +50,7 @@ impl Default for OamConfig {
             firmware_version: Vec::new(),
             chipset_id: [0x00, 0x00, 0x75, 0x81, 0x00, 0x00, 0x00, 0x00],
             loid: Vec::new(),
+            loid_padding: LoidPadding::Leading,
             loid_password: Vec::new(),
             ge_ports: 1,
         }
@@ -84,6 +86,7 @@ impl OamConfig {
 
     pub fn from_section(section: &Section) -> io::Result<Self> {
         let mut config = Self::default();
+        config.loid_padding = LoidPadding::from_section(section, config.loid_padding);
         config.vendor_id_override = crate::runtime::vendor_id_override(section.option("vendor_id"));
 
         if let Some(value) = section.option("operator").filter(|value| !value.is_empty()) {
@@ -154,13 +157,6 @@ pub fn fixed_width(value: &[u8], width: usize) -> Vec<u8> {
     let mut output = vec![0; width];
     let copied = value.len().min(width);
     output[..copied].copy_from_slice(&value[..copied]);
-    output
-}
-
-pub fn fixed_width_right(value: &[u8], width: usize) -> Vec<u8> {
-    let mut output = vec![0; width];
-    let copied = value.len().min(width);
-    output[width - copied..].copy_from_slice(&value[..copied]);
     output
 }
 

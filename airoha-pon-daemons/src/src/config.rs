@@ -18,6 +18,33 @@ impl Section {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum LoidPadding {
+    Leading,
+    Trailing,
+}
+
+impl LoidPadding {
+    pub(crate) fn from_section(section: &Section, protocol_default: Self) -> Self {
+        match section.option("loid_padding") {
+            Some("leading") => Self::Leading,
+            Some("trailing") => Self::Trailing,
+            _ => protocol_default,
+        }
+    }
+
+    pub(crate) fn encode(self, loid: &[u8]) -> [u8; 24] {
+        let mut output = [0; 24];
+        let len = loid.len().min(output.len());
+        let start = match self {
+            Self::Leading => output.len() - len,
+            Self::Trailing => 0,
+        };
+        output[start..start + len].copy_from_slice(&loid[..len]);
+        output
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct PonConfig {
     sections: Vec<Section>,

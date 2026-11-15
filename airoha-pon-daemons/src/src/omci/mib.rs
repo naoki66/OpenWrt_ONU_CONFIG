@@ -272,6 +272,7 @@ struct UploadRecord {
 impl Mib {
     pub fn from_identity(identity: &IdentityConfig) -> Self {
         let (loid, loid_password) = identity.loid_credentials();
+        let loid_field = identity.loid_padding.encode(loid);
         let onu_serial: [u8; 8] = identity
             .onu_g_serial()
             .try_into()
@@ -326,7 +327,7 @@ impl Mib {
             .read_write(7, vec![0])
             .read_only(8, vec![0])
             .read_only(9, vec![0])
-            .read_only(10, fixed_width(loid, 24))
+            .read_only(10, loid_field.to_vec())
             .read_only(11, fixed_width(loid_password, 12))
             .read_write(12, vec![0])
             .read_only(13, vec![0]);
@@ -433,7 +434,7 @@ impl Mib {
         if identity.advertise_ctc_loid_auth() {
             let ctc_auth = ManagedEntity::default()
                 .read_only(1, fixed_width(identity.loid_auth_operator_id(), 4))
-                .read_only(2, fixed_width(loid, 24))
+                .read_only(2, loid_field.to_vec())
                 .read_only(3, fixed_width(loid_password, 12))
                 .read_write(4, vec![0]);
             mib.insert(CLASS_CTC_LOID_AUTH, 0, ctc_auth);
@@ -1788,6 +1789,28 @@ mod tests {
         identity.loid_password = b"secret".to_vec();
         identity.auth_mode = mode;
         Mib::from_identity(&identity)
+    }
+
+    #[test]
+    fn both_omci_loid_attributes_use_configured_padding() {
+        for (option, offset) in [("", 0), ("auto", 0), ("leading", 21)] {
+            let input = "config omci 'test'\n\toption loid 'ABC'\n";
+            let input = if option.is_empty() {
+                input.to_owned()
+            } else {
+                format!("{input}\toption loid_padding '{option}'\n")
+            };
+            let uci = crate::config::PonConfig::parse(&input).unwrap();
+            let identity = IdentityConfig::from_section(uci.section("test", "omci").unwrap());
+            let mib = Mib::from_identity(&identity);
+            let mut expected = [0; 24];
+            expected[offset..offset + 3].copy_from_slice(b"ABC");
+            assert_eq!(mib.entities[&(CLASS_ONU_G, 0)].attributes[&10].value, expected);
+            assert_eq!(
+                mib.entities[&(CLASS_CTC_LOID_AUTH, 0)].attributes[&2].value,
+                expected
+            );
+        }
     }
 
     #[test]

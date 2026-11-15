@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use super::config::{fixed_width, fixed_width_right, OamConfig};
+use super::config::{fixed_width, OamConfig};
 use crate::wire::{Reader, Writer};
 
 const INFO_TYPE_ORGANIZATION_SPECIFIC: u8 = 0xfe;
@@ -293,8 +293,7 @@ impl CtcSession {
                 if auth_type == AUTH_TYPE_LOID_PASSWORD {
                     response.be16(0x0025);
                     response.u8(AUTH_TYPE_LOID_PASSWORD);
-                    // CTC stores the LOID right-aligned in a 24-byte field.
-                    response.bytes(&fixed_width_right(&config.loid, 24));
+                    response.bytes(&config.loid_padding.encode(&config.loid));
                     response.bytes(&fixed_width(&config.loid_password, 12));
                 } else {
                     response.be16(2);
@@ -694,6 +693,30 @@ mod tests {
             .unwrap();
         assert_eq!(session.snapshot().authentication, "accepted");
         session
+    }
+
+    #[test]
+    fn authentication_response_uses_configured_loid_padding() {
+        for (option, offset) in [("", 21), ("auto", 21), ("trailing", 0)] {
+            let input = "config oam 'test'\n\toption loid 'ABC'\n\toption loid_password 'pw'\n";
+            let input = if option.is_empty() {
+                input.to_owned()
+            } else {
+                format!("{input}\toption loid_padding '{option}'\n")
+            };
+            let uci = crate::config::PonConfig::parse(&input).unwrap();
+            let config = OamConfig::from_section(uci.section("test", "oam").unwrap()).unwrap();
+            let mut session = authenticated_session(&config);
+            let response = session
+                .handle_authentication(&[AUTH_REQUEST, 0, 1, AUTH_TYPE_LOID_PASSWORD], &config)
+                .unwrap()
+                .response
+                .unwrap();
+            let mut expected = [0; 24];
+            expected[offset..offset + 3].copy_from_slice(b"ABC");
+            assert_eq!(&response[8..32], &expected);
+            assert_eq!(&response[32..], b"pw\0\0\0\0\0\0\0\0\0\0");
+        }
     }
 
     #[test]
