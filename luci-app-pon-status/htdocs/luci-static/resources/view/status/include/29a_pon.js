@@ -298,8 +298,8 @@ function ratePanel(rate) {
  * at the current value. Zone boundaries follow the ONU power budget:
  *   RX (dBm): < -29 fault | -29..-27 warning | -27..-8 normal
  *             (-22..-12 is the ideal band) | > -8 overload
- *   TX (dBm): < +0.5 below the window | +0.5 to < +6 good
- *             | +6..+7 slightly high | > +7 overload
+ *   TX (dBm): < +0.5 below the window | +0.5 to < +5 good
+ *             | +5..+7 slightly high | > +7 overload
  */
 var PWR_ZONE = {
 	fault: '#f2b3b3',
@@ -326,7 +326,7 @@ var RX_TICKS = [
 	{ at: -8, label: '-8' }
 ];
 
-var TX_HIGH = 6;
+var TX_HIGH = 5;
 var TX_OVERLOAD = 7;
 var TX_ZONES = [
 	{ from: 0, to: 0.5, color: PWR_ZONE.warn },
