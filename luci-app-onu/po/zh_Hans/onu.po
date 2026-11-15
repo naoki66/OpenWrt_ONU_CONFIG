@@ -304,8 +304,8 @@ msgstr "MAC 接收 PLOAMd"
 msgid "Equipment ID"
 msgstr "设备标识"
 
-msgid "Reported as the ONU2-G equipment ID; takes precedence over the device model."
-msgstr "作为 ONU2-G 的 Equipment ID 上报；优先于设备型号。"
+msgid "Reported as the 20-byte ONU2-G Equipment ID. Leave empty to use %s."
+msgstr "作为 ONU2-G 的 20 字节 Equipment ID 上报。留空时使用 %s。"
 
 msgid "Firmware version"
 msgstr "固件版本"
@@ -835,12 +835,6 @@ msgstr "EPON OAM 设置"
 
 msgid "IEEE 802.3ah + CTC"
 msgstr "IEEE 802.3ah + CTC"
-
-msgid "Device model"
-msgstr "设备型号"
-
-msgid "Equipment model name from the nameplate, used as the equipment ID when that field is empty."
-msgstr "铭牌上的设备型号名称，在设备标识留空时作为 Equipment ID 上报。"
 
 msgid "ONU short model"
 msgstr "ONU 短型号"

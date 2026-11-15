@@ -13,8 +13,8 @@ const VENDOR_ID_FALLBACK: &[u8] = b"ZTEG";
 /// Software version reported when the running image does not name itself.
 const SOFTWARE_VERSION_FALLBACK: &[u8] = b"OpenWrt";
 
-/// Equipment ID reported when the board does not name itself.
-const EQUIPMENT_ID_FALLBACK: &[u8] = b"AN7581-XG-PON-ONU";
+/// Default value for the 20-byte ONU2-G Equipment ID.
+const DEFAULT_EQUIPMENT_ID: &[u8] = b"AN7581-XG-PON-ONU";
 
 /// Hardware version reported when the board does not name itself.
 const HARDWARE_VERSION_FALLBACK: &[u8] = b"AN7581";
@@ -177,8 +177,6 @@ pub struct IdentityConfig {
     pub vendor_id: Vec<u8>,
     pub vendor_id_override: Option<Vec<u8>>,
     pub equipment_id: Vec<u8>,
-    /// Equipment model name from the nameplate, reported when the equipment ID is empty.
-    pub model: Vec<u8>,
     /// Empty follows the board model.
     pub hardware_version: Vec<u8>,
     /// Empty follows the firmware version of the running image.
@@ -201,8 +199,7 @@ impl Default for IdentityConfig {
             alloc_id_timeout: 30,
             vendor_id: Vec::new(),
             vendor_id_override: None,
-            equipment_id: Vec::new(),
-            model: Vec::new(),
+            equipment_id: DEFAULT_EQUIPMENT_ID.to_vec(),
             hardware_version: Vec::new(),
             software_version: Vec::new(),
             loid: Vec::new(),
@@ -257,7 +254,6 @@ impl IdentityConfig {
 
         for (name, destination) in [
             ("equipment_id", &mut config.equipment_id),
-            ("model", &mut config.model),
             ("hardware_version", &mut config.hardware_version),
             ("software_version", &mut config.software_version),
             ("loid", &mut config.loid),
@@ -393,18 +389,6 @@ impl IdentityConfig {
             .clone()
             .or_else(|| self.serial_vendor_id())
             .unwrap_or_else(|| VENDOR_ID_FALLBACK.to_vec());
-        /*
-         * ONU2-G has a single equipment ID attribute, which the MIB fills from
-         * the equipment ID and falls back to the device model. Only fill the
-         * equipment ID here, and only when neither nameplate field is
-         * configured, so an explicitly configured model still reaches the OLT.
-         */
-        if self.equipment_id.is_empty() && self.model.is_empty() {
-            self.equipment_id = host
-                .model
-                .clone()
-                .unwrap_or_else(|| EQUIPMENT_ID_FALLBACK.to_vec());
-        }
         if self.hardware_version.is_empty() {
             self.hardware_version = host
                 .model
@@ -492,15 +476,13 @@ mod tests {
     use crate::config::PonConfig;
 
     #[test]
-    fn empty_uci_values_are_filled_from_the_unit() {
-        // An empty option means "not decided here", so the identity comes from
-        // the unit itself: the vendor bytes of the registered serial number, the
-        // model on the board, and the firmware the image was built from.
+    fn empty_uci_values_use_defaults_and_ignore_the_legacy_model() {
         let config = PonConfig::parse(
             "config omci 'line0_omci'\n\
              \toption line 'line0'\n\
              \toption vendor_id ''\n\
              \toption equipment_id ''\n\
+             \toption model 'OLD-MODEL'\n\
              \toption hardware_version ''\n\
              \toption software_version ''\n\
              \toption serial_number 'GTKM12345678'\n\
@@ -519,7 +501,7 @@ mod tests {
         });
 
         assert_eq!(identity.vendor_id, b"GTKM");
-        assert_eq!(identity.equipment_id, b"Gemtek XG2010G");
+        assert_eq!(identity.equipment_id, b"AN7581-XG-PON-ONU");
         assert_eq!(identity.hardware_version, b"Gemtek XG2010G");
         assert_eq!(identity.software_version, b"23.05.4");
         // The eight ASCII digits of the serial are the four binary serial bytes.
@@ -527,12 +509,12 @@ mod tests {
     }
 
     #[test]
-    fn configured_vendor_id_and_nameplate_fields_take_precedence() {
+    fn configured_identity_values_take_precedence() {
         let config = PonConfig::parse(
             "config omci 'line0_omci'\n\
              \toption line 'line0'\n\
              \toption vendor_id 'ABCD'\n\
-             \toption model 'NAME-PLATE'\n\
+             \toption equipment_id 'NAME-PLATE'\n\
              \toption hardware_version 'V1.0'\n\
              \toption software_version 'V1.0.0'\n\
              \toption serial_number 'GTKM12345678'\n",
@@ -547,9 +529,7 @@ mod tests {
         });
 
         assert_eq!(identity.vendor_id, b"ABCD");
-        assert_eq!(identity.model, b"NAME-PLATE");
-        // The equipment ID stays empty so the MIB reports the configured model.
-        assert!(identity.equipment_id.is_empty());
+        assert_eq!(identity.equipment_id, b"NAME-PLATE");
         assert_eq!(identity.hardware_version, b"V1.0");
         assert_eq!(identity.software_version, b"V1.0.0");
     }
@@ -563,7 +543,7 @@ mod tests {
         identity.adopt_system_identity(&HostIdentity::default());
 
         assert_eq!(identity.vendor_id, VENDOR_ID_FALLBACK);
-        assert_eq!(identity.equipment_id, EQUIPMENT_ID_FALLBACK);
+        assert_eq!(identity.equipment_id, DEFAULT_EQUIPMENT_ID);
         assert_eq!(identity.hardware_version, HARDWARE_VERSION_FALLBACK);
         assert_eq!(identity.software_version, SOFTWARE_VERSION_FALLBACK);
         assert_eq!(identity.onu_g_serial(), b"ZTEG\0\0\0\0");

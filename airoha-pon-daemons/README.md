@@ -26,7 +26,6 @@ config omci 'line0_omci'
 	option disable_enhanced_security '0'
 	option alloc_id_timeout '30'
 	option equipment_id ''
-	option model ''
 	option hardware_version ''
 	option software_version ''
 	option loid ''
@@ -85,13 +84,13 @@ EPON OAM 在无报文时也检查 carrier 及其变化计数，注销/重新注�
 CTC 重新协商版本时同样清除旧认证。业务就绪标志按内核实际值核对，发布失败后
 继续重试。EPON 的 LLID 和数据通道仍由驱动配置，不使用 OMCI 的 GEM 恢复流程。
 
-The identity options (`equipment_id`, `model`, `hardware_version`, `software_version`) describe the unit itself. When left empty, the equipment ID and hardware version follow the board model, and the software version follows the running image. A configured device model is used as the equipment ID when the latter is empty. For OMCI and EPON OAM, an explicit four-byte `vendor_id` takes priority. Otherwise the advertised vendor ID follows the first four bytes of the active PON serial, with `ZTEG` as the fallback. This does not change the PLOAM serial. On the EPON side, empty `software_version` and `firmware_version` also follow the running image.
+OMCI reports `equipment_id` as the 20-byte ONU2-G Equipment ID, using `AN7581-XG-PON-ONU` when unset or empty. Legacy OMCI `model` options are ignored. When left empty, the hardware version follows the board model and the software version follows the running image. For OMCI and EPON OAM, an explicit four-byte `vendor_id` takes priority. Otherwise the advertised vendor ID follows the first four bytes of the active PON serial, with `ZTEG` as the fallback. This does not change the PLOAM serial. On the EPON side, empty `software_version` and `firmware_version` also follow the running image.
 
 OMCI advertises the CTC LOID Authentication ME (`0xfffa`) by default. Password mode keeps its LOID credential fields empty. Set `disable_ctc_loid_auth` to `1` if the OLT attempts LOID authentication on a line that uses only the PLOAM Registration-ID.
 
 In password mode, an empty `registration_id` inherits the driver default: the module parameter when set, otherwise 36 zero bytes. Use `none` to force 36 zero bytes. LOID mode still clears the PLOAM Registration-ID.
 
-身份字段（`equipment_id`、`model`、`hardware_version`、`software_version`）描述的是这台设备本身，因此留空时按运行中的系统取值，而不是上报占位常量：设备标识与硬件版本取板型名称，设备型号仅在设备标识留空时作为 Equipment ID 上报，软件版本取当前镜像的发布版本（`/etc/openwrt_release`，如 `23.05.4`；开发版取修订号）。厂商 ID 不提供配置：始终取这条线注册所用序列号的前四个字节，旧配置里残留的值会被忽略。占位值只在设备自己也答不上来时才出现。EPON 侧同样处理 `software_version` 和 `firmware_version`；`model`、`hardware_version`、`chipset_id` 是 CTC 自己的定长编码，保持原有默认值。
+OMCI 的设备标识（`equipment_id`）作为 ONU2-G 的 20 字节 Equipment ID 上报，未设置或留空时使用 `AN7581-XG-PON-ONU`。旧的 OMCI `model` 配置不再参与取值。硬件版本留空时取板型名称，软件版本留空时取当前镜像的发布版本（`/etc/openwrt_release`，如 `23.05.4`；开发版取修订号）。OMCI 和 EPON OAM 的厂商 ID 优先使用配置的四字节 `vendor_id`，否则取注册序列号的前四个字节，再回退到 `ZTEG`。EPON 侧同样处理 `software_version` 和 `firmware_version`；`model`、`hardware_version`、`chipset_id` 是 CTC 自己的定长编码，保持原有默认值。
 
 ## CLI
 

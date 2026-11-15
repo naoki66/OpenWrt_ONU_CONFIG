@@ -102,10 +102,9 @@ pub fn run_agent(
     // Use active serial bytes as the vendor default when available.
     identity.adopt_system_identity(&HostIdentity::detect());
     println!(
-        "OMCI identity: vendor_id={} equipment_id={} model={} software_version={} serial_known={}",
+        "OMCI identity: vendor_id={} equipment_id={} software_version={} serial_known={}",
         String::from_utf8_lossy(&identity.vendor_id),
         String::from_utf8_lossy(&identity.equipment_id),
-        String::from_utf8_lossy(&identity.model),
         String::from_utf8_lossy(&identity.software_version),
         !identity.serial_number.is_empty()
     );

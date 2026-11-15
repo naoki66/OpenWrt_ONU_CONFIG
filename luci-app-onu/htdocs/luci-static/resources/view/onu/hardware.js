@@ -598,20 +598,13 @@ return view.extend({
 
 	o = s.option(form.Value, 'equipment_id', _('Equipment ID'));
 	o.rmempty = true;
+	o.default = 'AN7581-XG-PON-ONU';
 	o.validate = asciiLength(1, 20);
-	o.description = _('Reported as the ONU2-G equipment ID; takes precedence over the device model.');
-
-	/*
-	 * The device model is the human-readable equipment name, distinct from the
-	 * EPON OAM short model further down: that one is the four-byte CTC code,
-	 * while this is the full nameplate designation the operator provisions.
-	 * ONU2-G has a single equipment ID attribute, so this name is reported only
-	 * when the equipment ID above is empty.
-	 */
-	o = s.option(form.Value, 'model', _('Device model'));
-	o.rmempty = true;
-	o.validate = asciiLength(1, 20);
-	o.description = _('Equipment model name from the nameplate, used as the equipment ID when that field is empty.');
+	o.description = _('Reported as the 20-byte ONU2-G Equipment ID. Leave empty to use %s.').format(o.default);
+	var renderEquipmentId = o.renderWidget;
+	o.renderWidget = function(sectionId, optionIndex, cfgvalue) {
+		return renderEquipmentId.call(this, sectionId, optionIndex, cfgvalue || this.default);
+	};
 
 	o = s.option(form.Value, 'hardware_version', _('Hardware version'));
 	o.rmempty = true;

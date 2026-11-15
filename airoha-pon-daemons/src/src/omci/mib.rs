@@ -334,14 +334,6 @@ impl Mib {
         mib.insert(CLASS_ONU_G, 0, onu_g);
 
         // ONU2-G capabilities mirror the autonomous T-CONT, queue, and GEM capacity below.
-        // Attribute 1 is the equipment ID: a configured equipment ID wins, and an
-        // empty one falls back to the device model, so both nameplate fields have a
-        // path to the wire and neither leaves the attribute blank.
-        let equipment_id = if identity.equipment_id.is_empty() {
-            identity.model.clone()
-        } else {
-            identity.equipment_id.clone()
-        };
         /*
          * Attribute 3 is the vendor product code, a vendor-specific product
          * identifier that has nothing to say about the ONU class. The class
@@ -351,7 +343,7 @@ impl Mib {
          */
         let vendor_product_code = 0u16.to_be_bytes();
         let onu2_g = ManagedEntity::default()
-            .read_only(1, fixed_width(&equipment_id, 20))
+            .read_only(1, fixed_width(&identity.equipment_id, 20))
             .read_only(2, vec![identity.omcc_version])
             .read_only(3, vendor_product_code.to_vec())
             .read_only(4, vec![1])
@@ -2009,33 +2001,23 @@ mod tests {
         );
     }
 
-    /*
-     * The equipment ID attribute of ONU2-G carries the configured equipment ID
-     * and falls back to the device model when that field is empty. It must never
-     * end up empty: an ONU that advertises a blank name is reported as broken by
-     * OLT inventory collection.
-     */
     #[test]
-    fn the_equipment_id_prefers_the_configured_value() {
-        let mut identity = IdentityConfig {
+    fn onu2_g_reports_the_configured_or_default_equipment_id() {
+        let identity = IdentityConfig {
             equipment_id: b"EQID".to_vec(),
-            model: b"MY-MODEL".to_vec(),
             ..IdentityConfig::default()
         };
-        let mut mib = Mib::from_identity(&identity);
+        let mib = Mib::from_identity(&identity);
 
         assert_eq!(
             mib.entities[&(CLASS_ONU2_G, 0)].attributes[&1].value,
             fixed_width(b"EQID", 20)
         );
 
-        // An unset equipment ID falls back to the model instead of advertising blanks.
-        identity.equipment_id = Vec::new();
-        let mut mib = Mib::from_identity(&identity);
-
+        let mib = Mib::from_identity(&IdentityConfig::default());
         assert_eq!(
             mib.entities[&(CLASS_ONU2_G, 0)].attributes[&1].value,
-            fixed_width(b"MY-MODEL", 20)
+            b"AN7581-XG-PON-ONU\0\0\0"
         );
     }
 

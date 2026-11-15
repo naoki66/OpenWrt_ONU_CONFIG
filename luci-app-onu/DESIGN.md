@@ -387,26 +387,13 @@ LuCI 的 `form.js` 在 `renderTabContainers()` 里只为 **section 内注册的 
 EPON 与 GPON 的字段集合不同（EPON 多了 ONU 短型号、固件版本、芯片 ID、以太网口数量，
 且各字段长度上限不同），因此分两个 section 而不是合并成一个。
 
-#### 设备型号（model）的位置与两义性
+#### OMCI 设备标识与 EPON 短型号
 
-OMCI 区块里 `model` 紧挨在 `equipment_id` 之下、`hardware_version` 之上，**顺序与上游
-`luci-app-pon` 的 config.js 一致**（上游 EPON/OAM 侧为 `vendor_id` → `model` →
-`equipment_id` → `hardware_version`）。这里放的是铭牌上的设备型号名称（1–20 字节）。
+OMCI 只显示「设备标识」（`equipment_id`），接受 1–20 字节，作为 ONU2-G 的 20 字节
+Equipment ID（属性 1）上报。前端在输入框中预填 `AN7581-XG-PON-ONU`，后端在未配置或留空时
+使用同一个默认值。旧的 OMCI `model` 选项不再参与取值；如需上报铭牌型号，可填写设备标识。
 
-> ⚠️ **两个区块的 `model` 是两个不同的现场，标签与备注必须区分开。**
->
-> | 区块 | UI 标签 | 长度 | 备注（`description`） | 上报位置 |
-> | --- | --- | --- | --- | --- |
-> | OMCI | 设备型号 `Device model` | 1–20 | 铭牌上的设备型号名称，在设备标识留空时作为 Equipment ID 上报 | ONU2-G equipment ID 属性（属性 1，20 字节） |
-> | OMCI | 设备标识 `Equipment ID` | 1–20 | 作为 ONU2-G 的 Equipment ID 上报，优先于设备型号 | ONU2-G equipment ID 属性（属性 1，20 字节） |
-> | EPON OAM | ONU 短型号 `ONU short model` | 严格 4 | CTC 定义的 4 字符短型号代码，并非铭牌上的设备型号 | CTC OAM 短型号（`oam/ctc.rs` 固定 4 字节） |
->
-> 早期两个 option 共用 `ONU model` / 「ONU 型号」一个标签，用户与维护者都会以为它们
-> 是同一字段的两处展示。**改文案时不要把它们再合并**：长度上限（20 与 4）是二者的硬判据，
-> 备注也必须各自说明「上报到哪」与「不是什么」。
->
-> ONU2-G 只有一个 equipment ID 属性：先填 `equipment_id`，为空才回落到 `model`；两者都为空时
-> 由守护进程用板型名称补齐。因此两个字段都有上线路径，也不会把属性打成全零。
+EPON OAM 保留「ONU 短型号」（`model`），按 CTC OAM 单独上报固定 4 字节的型号代码。
 
 #### 序列号（SN）从「PON 线路」移到这里
 
@@ -430,21 +417,18 @@ OMCI 区块里 `model` 紧挨在 `equipment_id` 之下、`hardware_version` 之�
 原 configuration 页末尾的「PON board data」上传卡片也已移入硬件身份页**最下面一块**（名字沿用
 "PON board data"：它就是写进 Flash 的板级身份文件，与身份字段同类；config 页只留一行指向说明）。
 
-#### 身份字段留空 = 按设备自报，不是占位常量
+#### 身份字段留空时的取值
 
-硬件身份页的铭牌字段（`equipment_id` / `model` / `hardware_version` / `software_version`）
-留空时**不是**写死成占位值，而是由守护进程按这台设备本身补齐，因此页面上的空框读作「按设备
-真实身份上报」；厂商 ID 则完全不提供配置，始终由守护进程从注册序列号取值：
+硬件身份页的 OMCI 字段留空时，守护进程按下表取默认值：
 
 | 字段 | 取值 | 为什么 |
 | --- | --- | --- |
-| `vendor_id`（厂商 ID，不可配置） | 始终为注册所用序列号的前四个字节（`xpon/active_serial_number`） | G.988 就把 ONU-G 属性 1 定义为序列号的厂商字节；上报别的值会和 OLT 刚注册的 SN 自相矛盾，旧配置里的残留值同样忽略 |
-| `equipment_id` / `model`（设备标识 / 设备型号） | `equipment_id` 优先；两者都为空时用板型名称（`/tmp/sysinfo/model`，如 `Gemtek XG2010G`） | 铭牌型号是 OLT 台账要的名字，`AN7581-XG-PON-ONU` 这类占位串不是；`model` 仅在 `equipment_id` 留空时作为回落 |
+| `vendor_id`（厂商 ID） | 注册所用序列号的前四个字节；无法取得时用 `ZTEG` | 对应 ONU-G 的厂商标识 |
+| `equipment_id`（设备标识） | `AN7581-XG-PON-ONU` | 与上游默认值一致，填入 ONU2-G Equipment ID |
 | `hardware_version`（硬件版本） | 板型名称 | 上报 SoC 名（`AN7581`）对 OLT 台账没有意义 |
 | `software_version`（软件版本，即主/备软件版本） | 当前镜像的发布版本（`/etc/openwrt_release`，如 `23.05.4`；开发版取 `DISTRIB_REVISION`） | ME 7 的两个 image 报同一个版本，占位写 `OpenWrt` 等于没有版本信息 |
 
-显式填写的铭牌字段始终优先；`vendor_id` 不再提供配置（前端不显示，后端也不读取该选项），
-只有连系统也答不上来时，才回落到 `ZTEG` / `AN7581-XG-PON-ONU` / `AN7581` / `OpenWrt`。
+显式填写的身份字段始终优先。系统无法提供硬件版本或软件版本时，分别使用 `AN7581` 和 `OpenWrt`。
 OAM 侧同理只补 `software_version`、`firmware_version`，CTC 的 `model`、`hardware_version`、
 `chipset_id` 是定长编码，保持各自默认值。
 
