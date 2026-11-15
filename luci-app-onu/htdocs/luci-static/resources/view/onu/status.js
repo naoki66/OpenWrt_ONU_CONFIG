@@ -92,20 +92,40 @@ function armedRegistrationId(registration) {
 }
 
 /*
+ * A module that neither drives nor receives light reports 0 uW, which the agent
+ * converts to -40 dBm: that is the bottom of the scale, not a measurement, so
+ * the tile says "Not ready" instead of printing a number that would read as a
+ * reading far outside the normal range.
+ */
+function noLightReading(field, value) {
+	if (field !== 'rx_power_dbm' && field !== 'tx_power_dbm')
+		return false;
+
+	return isFinite(value) && value <= -40;
+}
+
+/*
  * A measurement is carried by its number and only qualified by its unit, so
  * the unit is rendered smaller and muted next to the reading.
  */
 function frontendReading(frontend, field, unit) {
+	var value;
+
 	if (frontend.error)
 		return _('Read failed');
 	if (!Object.prototype.hasOwnProperty.call(frontend, field))
 		return _('Not supported');
 
+	value = Number(frontend[field]);
+
+	if (noLightReading(field, value))
+		return _('Not ready');
+
 	/* One LTR atom: in RTL the bidi algorithm would otherwise move the minus
 	   sign and the unit around the number once the reading sits inside a
 	   .onu-state flex row. */
 	return E('span', { 'class': 'onu-reading' }, [
-		E('span', { 'class': 'onu-num' }, Number(frontend[field]).toFixed(2)),
+		E('span', { 'class': 'onu-num' }, value.toFixed(2)),
 		E('span', { 'class': 'onu-unit' }, unit)
 	]);
 }

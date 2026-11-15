@@ -1064,6 +1064,9 @@ msgstr "OLT 版本"
 msgid "Not applicable"
 msgstr "不适用"
 
+msgid "Not ready"
+msgstr "未就绪"
+
 msgid "Not supported"
 msgstr "设备未提供"
 
