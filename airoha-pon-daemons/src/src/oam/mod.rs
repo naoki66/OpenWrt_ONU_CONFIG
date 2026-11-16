@@ -35,7 +35,9 @@ pub fn run_agent(interface: &str, mut config: OamConfig, control_socket: &Path) 
     /*
      * The vendor code follows the serial number the line registers with. A
      * driver that cannot report one leaves the identity at its own default
-     * instead of stopping the agent.
+     * instead of stopping the agent.  Upstream a903fcc additionally feeds the
+     * same serial into OamConfig.active_serial_number, which CTC leaf 0x0001
+     * reports as the 8-byte ONU serial; keep both consumers on one source.
      */
     let serial = match active_serial(interface) {
         Ok(serial) => serial,
@@ -44,6 +46,7 @@ pub fn run_agent(interface: &str, mut config: OamConfig, control_socket: &Path) 
             None
         }
     };
+    config.active_serial_number = serial;
     let mut serial = serial;
     let host = HostIdentity::detect();
     config.adopt_system_identity(&host, serial.as_ref());
@@ -87,6 +90,7 @@ pub fn run_agent(interface: &str, mut config: OamConfig, control_socket: &Path) 
             // Even a fast deregistration/reregistration needs fresh authentication.
             reset_sessions(&mut ieee, &mut ctc, &status);
             serial = None;
+            config.active_serial_number = None;
             status.record_event(
                 "line",
                 "EPON registration changed; OAM sessions reset".to_owned(),
@@ -105,6 +109,7 @@ pub fn run_agent(interface: &str, mut config: OamConfig, control_socket: &Path) 
         if serial.is_none() && link.is_up() {
             if let Ok(Some(found)) = active_serial(interface) {
                 serial = Some(found);
+                config.active_serial_number = serial;
                 config.adopt_system_identity(&host, serial.as_ref());
                 println!(
                     "OAM identity: serial number latched, vendor_id={}",

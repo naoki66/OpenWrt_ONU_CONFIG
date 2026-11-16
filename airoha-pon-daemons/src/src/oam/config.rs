@@ -33,6 +33,7 @@ pub struct OamConfig {
     pub(crate) loid_padding: LoidPadding,
     pub loid_password: Vec<u8>,
     pub ge_ports: u8,
+    pub active_serial_number: Option<[u8; 8]>,
 }
 
 impl Default for OamConfig {
@@ -53,6 +54,7 @@ impl Default for OamConfig {
             loid_padding: LoidPadding::Leading,
             loid_password: Vec::new(),
             ge_ports: 1,
+            active_serial_number: None,
         }
     }
 }
@@ -150,6 +152,29 @@ impl OamConfig {
 
     pub fn ctc_enabled(&self) -> bool {
         self.operator == "ctc"
+    }
+
+    pub fn onu_serial(&self, source_mac: [u8; 6]) -> [u8; 8] {
+        if let Some(serial) = self.active_serial_number {
+            return serial;
+        }
+
+        let mut serial = [0u8; 8];
+        /*
+         * The enhanced tree leaves vendor_id empty until adopt_system_identity
+         * fills it from the line identity; mirror that resolution chain here
+         * instead of assuming the upstream "OWRT" default.
+         */
+        let vendor = if self.vendor_id.is_empty() {
+            self.vendor_id_override
+                .clone()
+                .unwrap_or_else(|| VENDOR_ID_FALLBACK.to_vec())
+        } else {
+            self.vendor_id.clone()
+        };
+        serial[..4].copy_from_slice(&fixed_width(&vendor, 4));
+        serial[4..].copy_from_slice(&source_mac[2..]);
+        serial
     }
 }
 
@@ -330,5 +355,31 @@ mod tests {
         assert!(!oam.ctc_enabled());
         assert_eq!(oam.ctc_oui, OamConfig::default().ctc_oui);
         assert_eq!(oam.ctc_versions, OamConfig::default().ctc_versions);
+    }
+
+    #[test]
+    fn onu_serial_uses_active_line_identity() {
+        let mut config = OamConfig::default();
+        config.active_serial_number = Some(*b"HWTC1234");
+
+        assert_eq!(config.onu_serial([0; 6]), *b"HWTC1234");
+    }
+
+    #[test]
+    fn onu_serial_falls_back_to_vendor_and_mac() {
+        let mut config = OamConfig::default();
+
+        // The enhanced default follows adopt_system_identity: ZTEG until the
+        // line identity fills in the real vendor code.
+        assert_eq!(
+            config.onu_serial([0x02, 0x11, 0x22, 0x33, 0x44, 0x55]),
+            *b"ZTEG\x22\x33\x44\x55"
+        );
+
+        config.vendor_id = b"GEMK".to_vec();
+        assert_eq!(
+            config.onu_serial([0x02, 0x11, 0x22, 0x33, 0x44, 0x55]),
+            *b"GEMK\x22\x33\x44\x55"
+        );
     }
 }
