@@ -21,7 +21,7 @@ var STYLESHEET = 'view/onu/onu.css';
  * onu.css changes (the built package gets a new URL with every release anyway,
  * this is what makes the incremental work visible before that).
  */
-var STYLESHEET_REV = '20261118b';
+var STYLESHEET_REV = '20261118e';
 
 /*
  * The pace lives in the helper, not here, and it is deliberately slow: a BRAS
@@ -985,6 +985,40 @@ return view.extend({
 			if (ponH3)
 				ponH3.setAttribute('data-onu-icon', 'radio-tower');
 
+			/* One operation bar: the debug toggle on the left, the two actions
+			 * on the right. The toggle is the framework-rendered .cbi-value; move
+			 * that whole node (bindings travel with it) into the bar and let CSS
+			 * lay its label / checkbox / note out horizontally. The package note
+			 * is appended as small print underneath. */
+			if (ponSection) {
+				var enableField = ponCard && ponCard.querySelector('.cbi-value[data-name="enabled"]');
+				var enableDesc = enableField && enableField.querySelector('.cbi-value-description');
+				var bar = E('div', { 'class': 'onu-debug-actions' }, [
+					E('div', { 'class': 'onu-debug-bar' }, [
+						enableField,
+						E('div', { 'class': 'cbi-page-actions' }, [
+							E('button', {
+								'class': 'cbi-button cbi-button-action',
+								'id': 'pon-debug-download',
+								'disabled': m.readonly || null,
+								'click': ui.createHandlerFn(this, 'handleDownload')
+							}, _('Download diagnostic package')),
+							E('button', {
+								'class': 'cbi-button cbi-button-negative',
+								'id': 'pon-debug-restart',
+								'disabled': m.readonly || null,
+								'click': ui.createHandlerFn(this, 'handleRestart')
+							}, _('Restart PON line'))
+						])
+					]),
+					E('p', { 'class': 'onu-debug-note' },
+						(enableDesc && enableDesc.textContent ? enableDesc.textContent + ' ' : '') +
+						_('The package contains raw packet captures, PON state, system logs and network configuration.'))
+				]);
+
+				ponSection.appendChild(bar);
+			}
+
 			var dialCard = this.renderDialDiagnosis();
 			var scanCard = this.renderVlanDetection();
 
@@ -1005,28 +1039,7 @@ return view.extend({
 				this.fetchContext();
 			}, this), 0);
 
-			return E([], [ map,
-				dialCard,
-				scanCard,
-				E('div', { 'class': 'cbi-section' }, [
-					E('h3', { 'data-onu-icon': 'scan-line' }, _('Diagnostic operations')),
-					E('p', {}, _('The package contains raw packet captures, PON state, system logs and network configuration.')),
-					E('div', { 'class': 'cbi-page-actions' }, [
-						E('button', {
-							'class': 'cbi-button cbi-button-action',
-							'id': 'pon-debug-download',
-							'disabled': m.readonly || null,
-							'click': ui.createHandlerFn(this, 'handleDownload')
-						}, _('Download diagnostic package')),
-						E('button', {
-							'class': 'cbi-button cbi-button-negative',
-							'id': 'pon-debug-restart',
-							'disabled': m.readonly || null,
-							'click': ui.createHandlerFn(this, 'handleRestart')
-						}, _('Restart PON line'))
-					])
-				])
-			]);
+			return E([], [ map, dialCard, scanCard ]);
 		}, this));
 	}
 });

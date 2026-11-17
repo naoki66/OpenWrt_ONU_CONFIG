@@ -445,6 +445,58 @@
 	color: var(--muted-text, #626f80);
 }
 
+/* Diagnostic actions live inside the PON line card as one row: the framework
+ * toggle on the left, download / restart on the right. The card has no padding
+ * of its own, so the block carries one inset for breathing room on every side.
+ * The toggle's .cbi-value is a framework node moved here intact; within this
+ * bar only its visual layout is flattened - label left, box beside it, and its
+ * description suppressed because that text is repeated in the note below. */
+.onu-debug-actions {
+	min-width: 0;
+	max-width: 100%;
+	padding: var(--field-gap, 1rem) var(--section-inset, var(--field-gap, 1rem));
+}
+.onu-debug-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--control-gap, 0.5rem) var(--field-gap, 1rem);
+}
+.onu-debug-bar > .cbi-value {
+	flex: 0 1 auto;
+	width: auto;
+	min-width: 0;
+	padding: 0;
+	line-height: normal;
+	align-items: center;
+}
+.onu-debug-bar > .cbi-value > .cbi-value-title {
+	flex: 0 1 auto;
+	width: auto;
+	padding: 0 var(--control-gap, 0.5rem) 0 0;
+	text-align: start;
+	white-space: nowrap;
+}
+.onu-debug-bar > .cbi-value > .cbi-value-field {
+	flex: 0 1 auto;
+}
+.onu-debug-bar > .cbi-value .cbi-value-description {
+	display: none;
+}
+.onu-debug-bar > .cbi-page-actions {
+	padding: 0;
+}
+.onu-debug-bar > .cbi-page-actions > .cbi-button {
+	flex: 0 1 auto;
+}
+.onu-debug-note {
+	margin-block-start: 0.5rem;
+	font-size: 0.75rem;
+	line-height: 1.5;
+	color: var(--muted-text, #626f80);
+}
+
 .onu-tags {
 	display: inline-flex;
 	flex-wrap: wrap;
