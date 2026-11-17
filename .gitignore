@@ -7,3 +7,5 @@
 /docs
 # Local build artifacts
 /.build/
+# Browser automation snapshots/logs (playwright-cli)
+/.playwright-cli/
