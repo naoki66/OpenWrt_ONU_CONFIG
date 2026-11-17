@@ -8,7 +8,7 @@
 'require view';
 
 var STYLESHEET = 'view/onu/onu.css';
-var STYLESHEET_REV = '20261107c';
+var STYLESHEET_REV = '20261118b';
 
 /*
  * The PON views follow luci-theme-argon: cards, tables, buttons and the type
@@ -971,8 +971,8 @@ function detailFold(title, groups, instance) {
 	]);
 }
 
-function cardHeader(title, tags) {
-	return E('h3', {}, [
+function cardHeader(title, tags, icon) {
+	return E('h3', icon ? { 'data-onu-icon': icon } : {}, [
 		title,
 		/* Argon floats .pull-right, so the tags stay on the header row. */
 		E('span', { 'class': 'pull-right onu-tags' }, tags)
@@ -1049,7 +1049,7 @@ function renderLine(item) {
 
 	if (item.error)
 		return { mode: mode.shown, nodes: [ E('div', { 'class': 'cbi-section' }, [
-			E('h3', {}, title),
+			E('h3', { 'data-onu-icon': 'radio-tower' }, title),
 			errorBanner(item.error)
 		]) ] };
 
@@ -1191,7 +1191,7 @@ function renderLine(item) {
 
 	return { mode: mode.shown, nodes: [
 		E('div', { 'class': 'cbi-section' }, [
-			cardHeader(title, tags),
+			cardHeader(title, tags, 'radio-tower'),
 			frontend.error ? errorBanner(
 				_('The optical module did not answer. Power and temperature readings are unavailable.')) : '',
 			metricGrid(tiles),
@@ -1213,7 +1213,7 @@ function renderOmci(item, registration) {
 
 	if (item.error)
 		return E('div', { 'class': 'cbi-section' }, [
-			E('h3', {}, title),
+			E('h3', { 'data-onu-icon': 'settings-2' }, title),
 			errorBanner(item.error)
 		]);
 
@@ -1227,7 +1227,7 @@ function renderOmci(item, registration) {
 			badge(_('OMCI')),
 			stateLabel(booleanSeverity(values.channel_available),
 				displayBoolean(values.channel_available))
-		]),
+		], 'settings-2'),
 		metricGrid([
 			metricTile(_('OMCI channel online'), displayBoolean(values.channel_available),
 				booleanSeverity(values.channel_available)),
@@ -1283,7 +1283,7 @@ function renderOam(item) {
 
 	if (item.error)
 		return E('div', { 'class': 'cbi-section' }, [
-			E('h3', {}, title),
+			E('h3', { 'data-onu-icon': 'settings-2' }, title),
 			errorBanner(item.error)
 		]);
 
@@ -1324,7 +1324,7 @@ function renderOam(item) {
 	];
 
 	return E('div', { 'class': 'cbi-section' }, [
-		cardHeader(title, tags),
+		cardHeader(title, tags, 'settings-2'),
 		metricGrid(tiles),
 		detailFold(_('Protocol details'), [ { title: null, rows: rows, split: true } ],
 			item.section['.name'] + '-oam')
@@ -1372,7 +1372,7 @@ return view.extend({
 		}, '');
 		var lastFault = '';
 		var root = E('div', { 'class': 'cbi-map' }, [
-			E('h2', {}, _('ONU Status')),
+			E('h2', { 'data-onu-icon': 'activity' }, _('ONU Status')),
 			E('div', { 'class': 'cbi-map-descr' },
 				_('Live PON line status, optical readings and registration details reported by the ONU.')),
 			live,

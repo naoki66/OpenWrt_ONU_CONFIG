@@ -7,7 +7,7 @@
 'require view';
 
 var STYLESHEET = 'view/onu/onu.css';
-var STYLESHEET_REV = '20261107c';
+var STYLESHEET_REV = '20261118b';
 
 /*
  * The PON views follow luci-theme-argon: cards, form rows and buttons all come
@@ -30,6 +30,21 @@ function ensureStylesheet() {
 		'href': href + '?v=' + STYLESHEET_REV,
 		'data-onu-stylesheet': ''
 	}));
+}
+
+function markPageTitle(node, icon) {
+	var h2 = node && node.querySelector(':scope > h2[name="content"]');
+
+	if (h2)
+		h2.setAttribute('data-onu-icon', icon);
+}
+
+function markSectionIcon(node, icon) {
+	var section = node && node.closest('.cbi-section');
+	var h3 = section && section.querySelector(':scope > h3');
+
+	if (h3)
+		h3.setAttribute('data-onu-icon', icon);
 }
 
 function validateIfname(sectionId, value) {
@@ -339,6 +354,7 @@ return view.extend({
 		 * the first row's option id, which exists whether or not it is shown.
 		 */
 		return m.render().then(function(node) {
+			markPageTitle(node, 'tv');
 			var nodes = node.querySelectorAll('.cbi-section-node[data-section-id="config"]');
 			var anchor = node.querySelector('#cbi-onu-iptv-config-igmp_snooping');
 			var card = anchor ? anchor.closest('.cbi-section') : null;
@@ -346,6 +362,11 @@ return view.extend({
 
 			for (i = 1; i < nodes.length; i++)
 				nodes[i].removeAttribute('id');
+
+			/* Two cards share the cbi id: the DOM order from render() is the
+			 * hand-over card first, the multicast card second. */
+			markSectionIcon(nodes[0], 'route');
+			markSectionIcon(nodes[1], 'tag');
 
 			function syncMulticastCard(value) {
 				if (card)

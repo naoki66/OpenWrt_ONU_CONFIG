@@ -8,7 +8,7 @@
 'require view';
 
 var STYLESHEET = 'view/onu/onu.css';
-var STYLESHEET_REV = '20261107c';
+var STYLESHEET_REV = '20261118b';
 
 /*
  * The names internet-apply derives from this page. Keeping them here mirrors
@@ -39,6 +39,22 @@ function ensureStylesheet() {
 		'href': href + '?v=' + STYLESHEET_REV,
 		'data-onu-stylesheet': ''
 	}));
+}
+
+function markPageTitle(node, icon) {
+	var h2 = node && node.querySelector(':scope > h2[name="content"]');
+
+	if (h2)
+		h2.setAttribute('data-onu-icon', icon);
+}
+
+function markSectionIcon(node, icon) {
+	var card = node.querySelector('[id^="cbi-onu-internet"]');
+	var section = card && (card.classList.contains('cbi-section') ? card : card.closest('.cbi-section'));
+	var h3 = section && section.querySelector(':scope > h3');
+
+	if (h3)
+		h3.setAttribute('data-onu-icon', icon);
 }
 
 function listPonDevices() {
@@ -364,8 +380,7 @@ return view.extend({
 			_('The internet service carried by the PON uplink: either handed over as a bridge so a downstream router dials, or dialled by the ONT itself.'));
 		m.readonly = !L.hasViewPermission();
 
-		s = m.section(form.NamedSection, 'config', 'internet');
-		s.anonymous = true;
+		s = m.section(form.NamedSection, 'config', 'internet', _('Internet service'));
 		s.addremove = false;
 
 		o = s.option(form.Flag, 'enabled', _('Enable'));
@@ -647,6 +662,9 @@ return view.extend({
 		return m.render().then(function(map) {
 			if (!m.readonly)
 				applyDetectedVlan();
+
+			markPageTitle(map, 'globe');
+			markSectionIcon(map, 'route');
 
 			return map;
 		});

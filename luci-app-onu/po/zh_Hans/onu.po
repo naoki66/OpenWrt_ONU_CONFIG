@@ -1709,6 +1709,9 @@ msgstr "关闭时不写任何 VLAN 子接口与拨号接口，网络页原有的
 msgid "Internet mode"
 msgstr "上网方式"
 
+msgid "Internet service"
+msgstr "上网业务"
+
 msgid "LAN bridge mode"
 msgstr "LAN 口桥接方式"
 

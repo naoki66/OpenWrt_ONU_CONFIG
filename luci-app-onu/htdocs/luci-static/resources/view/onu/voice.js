@@ -7,7 +7,7 @@
 'require view';
 
 var STYLESHEET = 'view/onu/onu.css';
-var STYLESHEET_REV = '20261107c';
+var STYLESHEET_REV = '20261118b';
 
 /* Fully qualified name of the protocol list: <config>.<section>.<option>. */
 var PROTOCOL_OPTION = 'onu-voice.config.protocol';
@@ -223,6 +223,28 @@ function sectionCard(node, name) {
 		|| node.querySelector('#cbi-onu-voice-' + name);
 
 	return card || null;
+}
+
+function markPageTitle(node, icon) {
+	var h2 = node && node.querySelector(':scope > h2[name="content"]');
+
+	if (h2)
+		h2.setAttribute('data-onu-icon', icon);
+}
+
+function markSectionIcons(node) {
+	var names = [ 'network', 'config', 'h248', 'sip', 'digitmap', 'codec' ];
+	var i, card, section, h3;
+
+	for (i = 0; i < names.length; i++) {
+		card = sectionCard(node, names[i]);
+		section = card && (card.classList && card.classList.contains('cbi-section') ? card :
+			(card.closest ? card.closest('.cbi-section') : null));
+		h3 = section && section.querySelector(':scope > h3');
+
+		if (h3)
+			h3.setAttribute('data-onu-icon', 'phone');
+	}
 }
 
 function toggleProtocolSections(node, protocolOption, modeOption) {
@@ -977,6 +999,8 @@ return view.extend({
 
 		return m.render().then(function(node) {
 			toggleProtocolSections(node, protocolOption, modeOption);
+			markPageTitle(node, 'phone');
+			markSectionIcons(node);
 
 			return node;
 		});

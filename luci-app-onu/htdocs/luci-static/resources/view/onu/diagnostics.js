@@ -21,7 +21,7 @@ var STYLESHEET = 'view/onu/onu.css';
  * onu.css changes (the built package gets a new URL with every release anyway,
  * this is what makes the incremental work visible before that).
  */
-var STYLESHEET_REV = '20261107c';
+var STYLESHEET_REV = '20261118b';
 
 /*
  * The pace lives in the helper, not here, and it is deliberately slow: a BRAS
@@ -613,7 +613,7 @@ return view.extend({
 		}, _('Refresh diagnosis'));
 
 		return E('div', { 'class': 'cbi-section onu-scan', 'id': 'pon-pppoe-diagnosis' }, [
-			E('h3', {}, _('PPPoE dial diagnosis')),
+			E('h3', { 'data-onu-icon': 'scan-line' }, _('PPPoE dial diagnosis')),
 			E('p', { 'class': 'cbi-section-descr' }, _('Reads WAN status and recent dial logs without reconnecting.')),
 			E('div', { 'role': 'status', 'aria-live': 'polite' }, [
 				this.dialStatus, this.dialAdvice, this.dialEvidence
@@ -884,7 +884,7 @@ return view.extend({
 		}, _('Stop'));
 
 		this.scanCard = E('div', { 'class': 'cbi-section onu-scan', 'id': 'pon-vlan-scan' }, [
-			E('h3', {}, [
+			E('h3', { 'data-onu-icon': 'scan-line' }, [
 				E('span', {}, _('VLAN detection')),
 				E('span', { 'class': 'pull-right' }, this.scanBadge)
 			]),
@@ -975,6 +975,16 @@ return view.extend({
 		o.description = _('Enabling starts packet capture before a full PON restart. Disabling stops capture.');
 
 		return m.render().then(L.bind(function(map) {
+			var title = map.querySelector(':scope > h2[name="content"]');
+			var ponCard = map.querySelector('#cbi-airoha-pon-debug-capture');
+			var ponSection = ponCard && (ponCard.classList.contains('cbi-section') ? ponCard : ponCard.closest('.cbi-section'));
+			var ponH3 = ponSection && ponSection.querySelector(':scope > h3');
+
+			if (title)
+				title.setAttribute('data-onu-icon', 'scan-line');
+			if (ponH3)
+				ponH3.setAttribute('data-onu-icon', 'radio-tower');
+
 			var dialCard = this.renderDialDiagnosis();
 			var scanCard = this.renderVlanDetection();
 
@@ -999,7 +1009,7 @@ return view.extend({
 				dialCard,
 				scanCard,
 				E('div', { 'class': 'cbi-section' }, [
-					E('h3', {}, _('Diagnostic operations')),
+					E('h3', { 'data-onu-icon': 'scan-line' }, _('Diagnostic operations')),
 					E('p', {}, _('The package contains raw packet captures, PON state, system logs and network configuration.')),
 					E('div', { 'class': 'cbi-page-actions' }, [
 						E('button', {

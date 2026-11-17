@@ -9,7 +9,7 @@
 'require view';
 
 var STYLESHEET = 'view/onu/onu.css';
-var STYLESHEET_REV = '20261107c';
+var STYLESHEET_REV = '20261118b';
 
 /*
  * A backup leaves the device the way the diagnostic package does: the helper
@@ -148,6 +148,28 @@ function modeSectionCard(node, name) {
 		node.querySelector('[id^="cbi-pon-' + name + '"]');
 
 	return card ? (card.closest('.cbi-section') || card) : null;
+}
+
+function markPageTitle(node, icon) {
+	var h2 = node && node.querySelector(':scope > h2[name="content"]');
+
+	if (h2)
+		h2.setAttribute('data-onu-icon', icon);
+}
+
+function markSectionIcons(node, mapping) {
+	var key, icon, card, section, h3;
+
+	for (key in mapping) {
+		icon = mapping[key];
+		card = node.querySelector('#cbi-' + key) ||
+			node.querySelector('[id^="cbi-' + key + '"]');
+		section = card && (card.classList.contains('cbi-section') ? card : card.closest('.cbi-section'));
+		h3 = section && section.querySelector(':scope > h3');
+
+		if (h3)
+			h3.setAttribute('data-onu-icon', icon);
+	}
 }
 
 function toggleModeSections(node, modeOption) {
@@ -638,6 +660,14 @@ return view.extend({
 
 		return m.render().then(function(node) {
 			toggleModeSections(node, modeOption);
+			markPageTitle(node, 'cpu');
+			markSectionIcons(node, {
+				'pon-xpon': 'radio-tower',
+				'pon-omci': 'id-card',
+				'pon-oam': 'id-card',
+				'pon-pon_identity': 'cpu'
+			});
+
 			return node;
 		});
 	},

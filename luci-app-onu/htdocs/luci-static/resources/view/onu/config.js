@@ -5,6 +5,32 @@
 'require uci';
 'require view';
 
+var STYLESHEET = 'view/onu/onu.css';
+var STYLESHEET_REV = '20261118b';
+
+/*
+ * The PON views follow luci-theme-argon: cards, form rows and buttons all come
+ * from the theme. Only the small helper stylesheet is ours.
+ */
+function ensureStylesheet() {
+	var href;
+
+	if (document.querySelector('link[data-onu-stylesheet]'))
+		return;
+
+	href = (typeof L.resource == 'function') ? L.resource(STYLESHEET) : null;
+
+	if (!href)
+		href = ((L.env && L.env.base_url) || '/luci-static/resources') + '/' + STYLESHEET;
+
+	/* Same cache key in every PON view: bump it whenever onu.css changes. */
+	document.head.appendChild(E('link', {
+		'rel': 'stylesheet',
+		'href': href + '?v=' + STYLESHEET_REV,
+		'data-onu-stylesheet': ''
+	}));
+}
+
 /* Printable ASCII keeps JavaScript character counts equal to wire byte counts. */
 function validatePrintableAscii(value, minimum, maximum) {
 	if (value == null || value === '')
@@ -159,9 +185,33 @@ function toggleModeSections(node, modeOption) {
 	update();
 }
 
+function markPageTitle(node, icon) {
+	var h2 = node && node.querySelector(':scope > h2[name="content"]');
+
+	if (h2)
+		h2.setAttribute('data-onu-icon', icon);
+}
+
+function markSectionIcons(node, mapping) {
+	var key, icon, card, section, h3;
+
+	for (key in mapping) {
+		icon = mapping[key];
+		card = node.querySelector('#cbi-' + key) ||
+			node.querySelector('[id^="cbi-' + key + '"]');
+		section = card && (card.classList.contains('cbi-section') ? card : card.closest('.cbi-section'));
+		h3 = section && section.querySelector(':scope > h3');
+
+		if (h3)
+			h3.setAttribute('data-onu-icon', icon);
+	}
+}
+
 return view.extend({
 	render: function() {
 		var m, s, o, modeOption;
+
+		ensureStylesheet();
 
 		m = new form.Map('pon', _('Authentication'),
 			_('PON line mode and credentials used to register the ONU with the OLT.'));
@@ -353,6 +403,12 @@ return view.extend({
 
 		return m.render().then(function(node) {
 			toggleModeSections(node, modeOption);
+			markPageTitle(node, 'key-round');
+			markSectionIcons(node, {
+				'pon-xpon': 'radio-tower',
+				'pon-omci': 'settings-2',
+				'pon-oam': 'settings-2'
+			});
 
 			return node;
 		});
