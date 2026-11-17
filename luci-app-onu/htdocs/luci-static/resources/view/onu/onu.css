@@ -54,6 +54,136 @@
  * were removed once the theme started publishing its tokens.
  */
 
+/*
+ * Section and navigation icons (frozen 2026-11-18)
+ *
+ * Each glyph is a monochrome line icon carried as a CSS mask, so it inherits
+ * the surrounding text colour in both light and dark themes without a DOM
+ * node. The stroke inside the data-URI SVG is `black` on purpose: inside a
+ * standalone SVG document `currentColor` does not inherit the host colour, so
+ * the mask alpha - not the SVG's own paint - does the colouring here. An icon
+ * is decoration and the text beside it is the sole semantic carrier, which a
+ * CSS ::before satisfies naturally (no focus, no accessible name). State is
+ * still reported by .onu-dot[data-state] plus text, never by these glyphs.
+ */
+:root {
+	--onu-icon-activity: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12h4l3-8 4 16 3-8h4'/%3E%3C/svg%3E");
+	--onu-icon-cpu: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='6' y='6' width='12' height='12' rx='2'/%3E%3Cpath d='M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4'/%3E%3C/svg%3E");
+	--onu-icon-key-round: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='15' r='4'/%3E%3Cpath d='M10.85 12.15 21 2m-4 0h4v4'/%3E%3C/svg%3E");
+	--onu-icon-globe: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18'/%3E%3C/svg%3E");
+	--onu-icon-tv: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='13' rx='2'/%3E%3Cpath d='M8 21h8'/%3E%3C/svg%3E");
+	--onu-icon-phone: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.9.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92Z'/%3E%3C/svg%3E");
+	--onu-icon-scan-line: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3M7 12h10'/%3E%3C/svg%3E");
+	--onu-icon-radio-tower: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4'/%3E%3Ccircle cx='12' cy='12' r='2'/%3E%3C/svg%3E");
+	--onu-icon-settings-2: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6'/%3E%3C/svg%3E");
+	--onu-icon-route: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='6' cy='19' r='3'/%3E%3Ccircle cx='18' cy='5' r='3'/%3E%3Cpath d='M6 16V8a3 3 0 0 1 3-3h5a3 3 0 0 0 3-3'/%3E%3C/svg%3E");
+	--onu-icon-tag: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82Z'/%3E%3Cline x1='7' y1='7' x2='7.01' y2='7'/%3E%3C/svg%3E");
+	--onu-icon-id-card: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='4' width='20' height='16' rx='2'/%3E%3Ccircle cx='9' cy='10' r='2'/%3E%3Cpath d='M5.5 16a3.5 3.5 0 0 1 7 0M14 9h4M14 13h4'/%3E%3C/svg%3E");
+}
+
+/*
+ * A mask is only applied where the browser understands it; without support the
+ * two ::before boxes below are not generated at all, so both the section title
+ * and the navigation item degrade to plain text with zero occupied space.
+ */
+@supports ((mask-image: url("")) or (-webkit-mask-image: url(""))) {
+	.cbi-section > h3[data-onu-icon]::before {
+		content: '';
+		display: inline-block;
+		flex: none;
+		inline-size: 18px;
+		block-size: 18px;
+		margin-inline-start: .5rem;
+		vertical-align: -0.25em;
+		background-color: currentColor;
+		-webkit-mask: var(--onu-icon-src, none) center/contain no-repeat;
+		mask: var(--onu-icon-src, none) center/contain no-repeat;
+	}
+
+	/* Page title (h2) uses the same glyph set, one step larger to match its type. */
+	.cbi-map > h2[data-onu-icon]::before {
+		content: '';
+		display: inline-block;
+		flex: none;
+		inline-size: 20px;
+		block-size: 20px;
+		margin-inline-start: .625rem;
+		vertical-align: -0.3em;
+		background-color: currentColor;
+		-webkit-mask: var(--onu-icon-src, none) center/contain no-repeat;
+		mask: var(--onu-icon-src, none) center/contain no-repeat;
+	}
+
+	/* Argon's second-level menu items are a.food under #mainmenu; their exact
+	 * href suffix is stable, so no menu.d change and no JS sidebar walk. */
+	#mainmenu a[href$="/admin/onu/status"]::before,
+	#mainmenu a[href$="/admin/onu/hardware"]::before,
+	#mainmenu a[href$="/admin/onu/config"]::before,
+	#mainmenu a[href$="/admin/onu/internet"]::before,
+	#mainmenu a[href$="/admin/onu/iptv"]::before,
+	#mainmenu a[href$="/admin/onu/voice"]::before,
+	#mainmenu a[href$="/admin/onu/diagnostics"]::before {
+		content: '';
+		display: inline-block;
+		flex: none;
+		inline-size: 16px;
+		block-size: 16px;
+		margin-inline-start: .375rem;
+		vertical-align: -0.25em;
+		background-color: currentColor;
+		-webkit-mask: var(--onu-icon-src, none) center/contain no-repeat;
+		mask: var(--onu-icon-src, none) center/contain no-repeat;
+	}
+
+	/* Section heading and page title -> glyph. */
+	.cbi-section > h3[data-onu-icon="activity"],
+	.cbi-map > h2[data-onu-icon="activity"] { --onu-icon-src: var(--onu-icon-activity); }
+	.cbi-section > h3[data-onu-icon="cpu"],
+	.cbi-map > h2[data-onu-icon="cpu"] { --onu-icon-src: var(--onu-icon-cpu); }
+	.cbi-section > h3[data-onu-icon="key-round"],
+	.cbi-map > h2[data-onu-icon="key-round"] { --onu-icon-src: var(--onu-icon-key-round); }
+	.cbi-section > h3[data-onu-icon="globe"],
+	.cbi-map > h2[data-onu-icon="globe"] { --onu-icon-src: var(--onu-icon-globe); }
+	.cbi-section > h3[data-onu-icon="tv"],
+	.cbi-map > h2[data-onu-icon="tv"] { --onu-icon-src: var(--onu-icon-tv); }
+	.cbi-section > h3[data-onu-icon="phone"],
+	.cbi-map > h2[data-onu-icon="phone"] { --onu-icon-src: var(--onu-icon-phone); }
+	.cbi-section > h3[data-onu-icon="scan-line"],
+	.cbi-map > h2[data-onu-icon="scan-line"] { --onu-icon-src: var(--onu-icon-scan-line); }
+	.cbi-section > h3[data-onu-icon="radio-tower"],
+	.cbi-map > h2[data-onu-icon="radio-tower"] { --onu-icon-src: var(--onu-icon-radio-tower); }
+	.cbi-section > h3[data-onu-icon="settings-2"],
+	.cbi-map > h2[data-onu-icon="settings-2"] { --onu-icon-src: var(--onu-icon-settings-2); }
+	.cbi-section > h3[data-onu-icon="route"],
+	.cbi-map > h2[data-onu-icon="route"] { --onu-icon-src: var(--onu-icon-route); }
+	.cbi-section > h3[data-onu-icon="tag"],
+	.cbi-map > h2[data-onu-icon="tag"] { --onu-icon-src: var(--onu-icon-tag); }
+	.cbi-section > h3[data-onu-icon="id-card"],
+	.cbi-map > h2[data-onu-icon="id-card"] { --onu-icon-src: var(--onu-icon-id-card); }
+
+	/* Navigation href -> glyph. */
+	#mainmenu a[href$="/admin/onu/status"]::before { --onu-icon-src: var(--onu-icon-activity); }
+	#mainmenu a[href$="/admin/onu/hardware"]::before { --onu-icon-src: var(--onu-icon-cpu); }
+	#mainmenu a[href$="/admin/onu/config"]::before { --onu-icon-src: var(--onu-icon-key-round); }
+	#mainmenu a[href$="/admin/onu/internet"]::before { --onu-icon-src: var(--onu-icon-globe); }
+	#mainmenu a[href$="/admin/onu/iptv"]::before { --onu-icon-src: var(--onu-icon-tv); }
+	#mainmenu a[href$="/admin/onu/voice"]::before { --onu-icon-src: var(--onu-icon-phone); }
+	#mainmenu a[href$="/admin/onu/diagnostics"]::before { --onu-icon-src: var(--onu-icon-scan-line); }
+}
+
+@media (max-width: 48rem) {
+	.cbi-section > h3[data-onu-icon]::before {
+		inline-size: 16px;
+		block-size: 16px;
+		margin-inline-start: .375rem;
+	}
+	.cbi-map > h2[data-onu-icon]::before {
+		inline-size: 18px;
+		block-size: 18px;
+		margin-inline-start: .5rem;
+	}
+}
+
 .onu-grid {
 	display: grid;
 	grid-gap: var(--control-gap, 0.5rem);

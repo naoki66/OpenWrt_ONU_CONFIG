@@ -141,7 +141,7 @@ def check_class_refs():
         onu-internet onu-iptv onu-voice onu-vlan-scan onu-voice-
         onu-iptv-config-igmp_snooping onu-voice-config-protocol
         onu-voice-network-mode onu-details onu-focus onu-stylesheet
-        onu-tile-accent onu-scan-sheen onu-scan-sheen-rtl
+        onu-tile-accent onu-scan-sheen onu-scan-sheen-rtl onu-icon
     """.split())
     used = set()
     for src in SOURCES.values():
