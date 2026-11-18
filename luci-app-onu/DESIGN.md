@@ -814,7 +814,7 @@ table bridge wanup {
 | 场景 | 能否进 PPE | 原因 |
 | --- | --- | --- |
 | 系统拨号（PPPoE 本机终结，路由） | ✅ 可以 | 路由路径上有 conntrack → netfilter flowtable → `airoha_eth` → PPE |
-| 桥接模式 + PPPoE（下游拨号） | ✅ 可以（**需内核配置 + conntrack zone**） | 本仓库内核树已带 `generic/pending-6.18/675-0x` 桥卸载补丁系列（明确标注 "Adapted for Airoha AN7581 PPE offload"）：桥 conntrack 能解析内层 PPPoE（`675-07`），flowtable 在桥家族里生成 `FLOW_ACTION_PPPOE_PUSH`。前提是 `CONFIG_BRIDGE_NETFILTER` / `NF_CONNTRACK_BRIDGE` / `NF_FLOW_TABLE` / `NFT_FLOW_OFFLOAD` 全开，且帧进非默认 conntrack zone |
+| 桥接模式 + PPPoE（下游拨号） | ✅ 可以（**需内核配置 + conntrack zone + 一个 sysctl**） | 本仓库内核树已带 `generic/pending-6.18/675-0x` 桥卸载补丁系列（明确标注 "Adapted for Airoha AN7581 PPE offload"）：桥 conntrack 能解析内层 PPPoE（`675-07`），flowtable 在桥家族里生成 `FLOW_ACTION_PPPOE_PUSH`。前提是 `CONFIG_BRIDGE_NETFILTER` / `NF_CONNTRACK_BRIDGE` / `NF_FLOW_TABLE` / `NFT_FLOW_OFFLOAD` 全开、帧进非默认 conntrack zone，且 `bridge-nf-filter-pppoe-tagged=1` |
 | 桥接模式 + IPoE（原生 IP） | ⚠️ 有条件 | 同上；IPoE 无需 conntrack zone（无内层封装），但仍需 `br_netfilter` |
 | 组播 | ❌ | 见上一节，flowtable 不卸组播 |
 
@@ -832,6 +832,14 @@ table bridge wanup {
 - ⚠️ **`675-07` 明确声明 "Using a conntrack zone is a hard requirement"**：桥 conntrack 只在
   `nf_ct_zone_id() != NF_CT_DEFAULT_ZONE_ID` 时才解析内层 PPPoE/802.1q（`nf_conntrack_bridge.c:336`）。
   所以 `internet-apply` 生成的桥规则第一条就是 `ct zone set 1`；
+- ⚠️ **`bridge-nf-filter-pppoe-tagged` 必须为 1**。内核默认是 0（`br_netfilter_sysctl_default()`），
+  此时 `br_nf_pre_routing()` 对带 0x8100 tag 的 0x8863/0x8864 帧**直接放行、不进 netfilter**：
+  这类帧既不会命中 `internet-apply` 的 EtherType 白名单，也不会进桥 flowtable，
+  表现是「桥接能通、但完全没卸载」，实测掉到 ~750 Mbps；置 1 后同一条线路 2547 Mbps
+  （外部复现：`pzzfl/BrightSpeed-XG2010G`，Issue #99）。
+  `internet-apply` 的 `write_bridge_nf_sysctl()` 在桥接模式下置 1 并写
+  `/etc/sysctl.d/90-onu-bridge-nf.conf`（重启后桥先于用户态起来，drop-in 兜住这个窗口），
+  离开桥接模式或关闭本页时恢复原值；内核未编 `br_netfilter` 时只告警、不阻断拓扑变更；
 - 5.13 起 flowtable 会自己解析 VLAN/PPPoE 之下**真实设备**，因此桥上要把真实设备（`lan1`、`pon0`/`ct-wanup`）放进 flowtable；
 - PPE 计数可由 `airoha_ppe_debugfs` 读出：`/sys/kernel/debug/ppe/entries`（全部表项）、`/sys/kernel/debug/ppe/bind`（仅已绑定）。
 
@@ -1012,6 +1020,31 @@ IPTV 与语音共用运营商接入网，但**默认路由只属于上网 WAN**�
 （`br_iptv_mc` / `br_iptv_igmp`）作为 omcproxy 的 uplink，`br_iptv`（br-iptv）作为 downlink，
 并新建一个全放行的 firewall zone（`iptv_zone`，zone 名 `iptv`）承载内核组播路由的 forward 流量。
 单 VLAN（既无独立组播 VLAN 也无独立 IGMP 上行 VLAN）时无处可终止，脚本打日志并退回透明桥接。
+
+#### 组播 VLAN 端口不学 MAC
+
+组播流的源 MAC 与运营商网关 MAC 相同，而桥 FDB 不区分 VLAN，只有一份。放行学习时，
+后学到的组播口会覆盖单播口：机顶盒发往网关的单播包被转到组播 VLAN，再被
+`block-service-to-multicast` 丢掉，表现为认证/EPG 走不通、机顶盒卡在加载进度。
+
+所以 `iptv-apply` 在「非 proxy + 配了组播 VLAN」时给该端口写 `learning='0'`。
+它写在该端口自己的 `config device` 段上，netifd 建立桥端口时落到 `brport/learning`
+（`system-linux.c` 的 `system_bridge_add_port()`），因此重载网络或改配置后依然生效——
+一次性 `bridge link set` 会被下一次 netifd 重配冲掉。
+IGMP 与组播同一个 VLAN 时也**不必**保留学习：组成员流量按组播 MAC 转发、走泛洪，不查 FDB。
+proxy 模式不适用，因为组播 VLAN 已被移出桥。
+
+#### 已知内核局限：VLAN 子接口当桥端口时 snooping 不转发
+
+外部复现（Issue #99，XG2010G + 四川电信 10G-EPON，`pzzfl/BrightSpeed-XG2010G`）表明：
+`ct-iptv-mc` 这类 VLAN 子接口作为桥端口时，内核 IGMP snooping 登记不进电视频道组，
+手工 `bridge mdb add` 之后转发仍为 0，`multicast_querier=1` 也无效。此时
+`igmp_snooping=1` 实际等价于泛洪（端口 `mcast_flood` 默认 1），全部频道约 90 Mbps
+都推给机顶盒，4K 频道会马赛克。
+
+需要真正收敛时用 proxy 模式（`omcproxy` 终结组播 VLAN），不要在桥上另叠 userspace
+tcpdump 监听：它依赖常驻抓包与硬编码端口名，而且 bridge family 里 `accept` 会终止同一
+hook 的后续基链——与本页 `iptv_forward` 白名单并存时两边互相短路。
 
 #### 组播转单播（rtp2httpd）
 

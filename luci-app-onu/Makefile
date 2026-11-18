@@ -196,7 +196,9 @@ PKG_VERSION:=0.1.0
 # 45: merge downstream PON multicast into the IPTV service VLAN in single cable mode.
 # 46: keep bridge snooping in LuCI and leave PPE experiments to the driver CLI.
 # 48: add a read-only PPPoE diagnosis card with manual refresh.
-PKG_RELEASE:=48
+# 49: enable bridge-nf-filter-pppoe-tagged while bridging (PPPoE offload) and
+#     disable MAC learning on every downstream multicast VLAN port.
+PKG_RELEASE:=49
 
 PKG_LICENSE:=Apache-2.0 GPL-2.0-only
 

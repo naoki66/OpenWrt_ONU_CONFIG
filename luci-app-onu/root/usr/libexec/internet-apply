@@ -91,6 +91,20 @@ ACTION="${1:-reload}"
 NFT_FILE="/etc/internet.nft"
 OFFLOAD_BACKUP="/etc/internet.offload.orig"
 
+# br_netfilter knob that decides whether a VLAN tagged PPPoE frame is handed to
+# netfilter at all. The kernel default is 0 (see br_netfilter_sysctl_default),
+# so on a stock boot every 0x8100 tagged 0x8863/0x8864 frame of a bridged PPPoE
+# session bypasses both the EtherType whitelist below and the bridge flowtable:
+# the frame still switches, but in the CPU slow path, which measures around
+# 750 Mbps on this board instead of the 2.5 Gbps the PPE delivers once the
+# session is offloaded. The knob is global, so it is backed up and restored
+# when this page leaves bridge mode.
+BRIDGE_NF_KEY='net/bridge/bridge-nf-filter-pppoe-tagged'
+BRIDGE_NF_DROPIN='/etc/sysctl.d/90-onu-bridge-nf.conf'
+BRIDGE_NF_BACKUP='/etc/internet.bridge-nf.orig'
+# Only for the offline test: lets it point the knob at a writable directory.
+SYSCTL_ROOT="${SYSCTL_ROOT:-/proc/sys}"
+
 # Names of the derived devices and of the network sections this page owns.
 VLAN_DEV='ct-wanup'
 BRIDGE_DEV='br-wanup'
@@ -467,6 +481,42 @@ write_offload_defaults() {
 	fi
 
 	uci commit firewall || fail "Cannot save firewall configuration"
+}
+
+# Keep the tagged-PPPoE path visible to netfilter while this page runs a
+# bridge. Written before netifd reloads the bridge so the first session is
+# already offloadable, and mirrored into a sysctl drop-in because bridges come
+# up before userspace can reach the knob on the next boot.
+write_bridge_nf_sysctl() {
+	local orig
+
+	if [ "$ENABLED" -ne 1 ] || [ "$MODE" != 'bridge' ]; then
+		[ -f "$BRIDGE_NF_BACKUP" ] || return 0
+
+		# Leaving bridge mode: put the box back the way it was found.
+		orig="$(cat "$BRIDGE_NF_BACKUP" 2>/dev/null)"
+		[ -n "$orig" ] &&
+			echo "$orig" >"$SYSCTL_ROOT/$BRIDGE_NF_KEY" 2>/dev/null
+		rm -f "$BRIDGE_NF_BACKUP" "$BRIDGE_NF_DROPIN"
+		return 0
+	fi
+
+	if [ ! -e "$SYSCTL_ROOT/$BRIDGE_NF_KEY" ]; then
+		# Not fatal: a kernel built without br_netfilter still bridges, it
+		# just never offloads the session. Say so instead of failing the
+		# topology change.
+		warn "br_netfilter is not built in; tagged PPPoE frames stay in the CPU path"
+		return 0
+	fi
+
+	[ -f "$BRIDGE_NF_BACKUP" ] ||
+		cat "$SYSCTL_ROOT/$BRIDGE_NF_KEY" >"$BRIDGE_NF_BACKUP" 2>/dev/null
+
+	echo 1 >"$SYSCTL_ROOT/$BRIDGE_NF_KEY" 2>/dev/null ||
+		warn "Cannot enable $BRIDGE_NF_KEY; the bridge will not offload PPPoE"
+
+	printf '# Written by luci-app-onu; removed when bridge mode is left.\n%s = 1\n' \
+		'net.bridge.bridge-nf-filter-pppoe-tagged' >"$BRIDGE_NF_DROPIN" 2>/dev/null
 }
 
 #
@@ -1387,6 +1437,7 @@ write_nft_rules
 write_network_config
 write_firewall_config
 write_offload_defaults
+write_bridge_nf_sysctl
 reload_runtime
 
 logger -t internet "Internet configuration applied (mode=$MODE)"

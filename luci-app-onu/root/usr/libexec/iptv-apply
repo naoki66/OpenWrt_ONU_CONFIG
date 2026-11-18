@@ -588,9 +588,14 @@ write_bridge_network() {
 		uci set "network.$BR_MC_VLAN_SEC.ifname"="$UPLINK"
 		uci set "network.$BR_MC_VLAN_SEC.vid"="$MULTICAST_VLAN"
 		uci set "network.$BR_MC_VLAN_SEC.name"='ct-iptv-mc'
-		# A downstream-only bridge port must not move the upstream MAC away
-		# from the service port. Leave shared IGMP and routed links alone.
-		if [ "$PROXY_ACTIVE" -eq 0 ] && [ "$IGMP_PORT" != 'ct-iptv-mc' ]; then
+		# The multicast VLAN port only ever carries downstream multicast, and
+		# the multicast stream source MAC is the operator gateway MAC. The
+		# bridge FDB is not VLAN aware, so learning it here moves the return
+		# unicast path off the service port; the service filter then drops
+		# those frames and the set-top box stalls. Carrying IGMP on the same
+		# VLAN does not need learning either - group traffic is addressed by
+		# multicast MAC and flooded, not looked up.
+		if [ "$PROXY_ACTIVE" -eq 0 ]; then
 			uci set "network.$BR_MC_VLAN_SEC.learning"='0'
 		fi
 	fi
