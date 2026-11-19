@@ -932,9 +932,10 @@ bridge fdb show br br-wanup
 > 保持 HTML 合法：没有任何代码按这个 id 查节点（`option.getUIElement()` 用的是
 > `cbi-<config>-<section>-<option>` 这一级），留下重复 id 只是脏标记。
 
-> **组播转单播（rtp2httpd）已无页面入口。** 中继的实例开关、HTTP 监听、频道列表与
-> `upstream_interface` 可在 rtp2httpd 自己的页面上设置；启用 ONU 托管的中继时，
-> `iptv-apply` 读取 `unicast` 和 `unicast_addr`，并按当前模式设置上游接口。
+> **组播转单播（rtp2httpd）已无页面入口，也不由本页托管。** 中继的实例开关、HTTP 监听、
+> 频道列表与 `upstream_interface` 全部归 luci-app-naoki66-iptvserver 的「服务 → IPTV 转发」页面。
+> 本页对中继的唯一职责是防火墙：`iptv_relay` zone 让本地 join 的组播能进本机协议栈；
+> `iptv-apply` 既不读写 `/etc/config/rtp2httpd`，也不启停 `rtp2httpd`。
 
 > **组播 VLAN 仍紧跟业务 VLAN。** 它与业务 VLAN 是一对：留空就表示"组播也走业务
 > VLAN"（校验器还会拒绝两者填成同一个值），所以两者之间不插任何别的东西，
@@ -1048,19 +1049,18 @@ hook 的后续基链——与本页 `iptv_forward` 白名单并存时两边互�
 
 #### 组播转单播（rtp2httpd）
 
-`iptv-apply` **只写** rtp2httpd 的两件事：实例是否 `enabled`，以及 `upstream_interface` 绑哪个设备
-（发起写操作的是 `write_unicast_config()`，输入来自 `/etc/config/onu-iptv` 的 `unicast*` 选项——
-页面入口已在 PKG_RELEASE 26 删除）。
-监听地址 `list listen`（即 HTTP 端口）、频道列表、FCC（快速切台）、工作线程等参数留在 rtp2httpd
-自己的页面，避免两处写同一个文件互相覆盖；原先页面上的「中继程序设置」一行（rtp2httpd / udpxy /
-msd_lite 三个跳转按钮）已随 tab 一起删除——udpxy 与 msd_lite 是可替换的其它中继程序，各有自己的
-页面、**从来不由此处配置**。
+`iptv-apply` **不写** `/etc/config/rtp2httpd`，也**不启停** `rtp2httpd`：中继实例的开关、监听地址
+（`list listen`）、`upstream_interface`、频道列表、FCC（快速切台）、工作线程全部归
+luci-app-naoki66-iptvserver 的「服务 → IPTV 转发」页面。
 
-> ⚠️ **固件里的 rtp2httpd 配置是匿名 `config instance`（`enabled` / `list listen` /
-> `upstream_interface`），不是早期脚本假设的命名 `main` 段 + `disabled` + `port`。**
-> `write_unicast_config()` 先按类型 `instance`（含 `@instance[0]` 匿名段）查找，再回退旧类型；
-> 找不到就自建一个带默认 listen 的 `iptv` 实例。停用时把 `enabled` 置 0 并删掉 `iptv-apply` 写入的
-> `upstream_interface`（该字段归它托管）。
+早期版本曾由 `write_unicast_config()` 托管 `enabled` 与 `upstream_interface`（输入来自
+`/etc/config/onu-iptv` 的 `unicast*`），结果与应用页的「启用实例」互相覆盖：`unicast=0` 时任何一次
+`reload_config`（保存 rtp2httpd 设置、网络重载都算）都会把实例置 0 并停掉正在跑的中继
+（2026-11 在 XG-040G 真机复现）。该函数与 `restart_daemon "$UNICAST_INIT"` 调用已整体删除，
+`/etc/init.d/iptv` 的 `service_triggers()` 也撤掉了 `rtp2httpd` 触发器。
+
+本页对中继只剩防火墙职责：`write_unicast_firewall_zone()` 恒写 `iptv_relay` zone（理由见下）。
+udpxy 与 msd_lite 是可替换的其它中继程序，各有自己的页面、**从来不由此处配置**。
 
 `upstream_interface` 必须是**能加入组播组的三层接口**；未启用组播代理时使用网桥本身（`br-iptv` 或 `br-mux-1`），
 **绝不能是网桥的成员端口**：作为 bridge slave 的端口收上来的帧不会交给本机协议栈，绑上去收不到组播。
@@ -1095,8 +1095,8 @@ AN7581 的 PPE 兼容接口可维护已绑定的组播二层表项，参考厂�
 L2B 表项的入口和出口 VLAN 与报告所用 VLAN 一致；不会为新频道创建表项，也不会把独立
 光猫组播 VLAN 改写成业务 VLAN。跨 VLAN IPTV 继续由上述软件网桥转发，PPE 需单独上板验收。
 
-两边都要能触发对端重算拓扑：`/etc/init.d/iptv` 的 `service_triggers()` 同时挂了 `iptv` 和 `rtp2httpd`
-两个 reload trigger——任一侧改动都会重新推导一遍网桥/子接口结构。
+`/etc/init.d/iptv` 的 `service_triggers()` 只挂本页自己的 `onu-iptv`：中继的启停与上游接口已不归本页，
+改动 rtp2httpd 不应触发网桥/子接口重算（否则保存中继设置会连带重启 IPTV 拓扑）。
 
 设备名长度受 netifd 与内核限制（≤15 字符）：序号命名后最长情形（4094 个透传 VLAN）
 `br-mux-4094` 10、`mux-up4094` 9，实际透传数量远小于此，均在限制内。
@@ -1119,7 +1119,7 @@ L2B 表项的入口和出口 VLAN 与报告所用 VLAN 一致；不会为新频�
 | `root/etc/init.d/internet` | 新增：`START=18`（早于 network/firewall，与 sibling `iptv` 同构），procd 服务 + `procd_add_reload_trigger "onu-internet"` |
 | `root/usr/share/luci/menu.d/luci-app-onu.json` | 顶层标题 PON → ONU、order 85 → 5（排到「接口」之前）；子页本次新增 `admin/onu/internet`，order **35**（认证配置 30 与 IPTV 40 之间） |
 | `root/usr/share/rpcd/acl.d/luci-app-onu.json` | 并入原 `luci-app-iptv` 的 UCI 与 network.device 权限，并授权 `onu-internet` / `onu-iptv` / `onu-voice` |
-| `root/etc/config/onu-iptv`、`root/etc/init.d/iptv`、`root/usr/libexec/iptv-apply` | 由 `luci-app-iptv` 整包迁入；新增 `mode` / `trunk_port` / `trunk_vlans` / `unicast` / `unicast_port` / `unicast_addr` / `unicast_vlan`，`iptv-apply` 重写为按模式推导拓扑，新增 `resolve_unicast_vlan()` 校验中继 VLAN 在 `TRUNK_VLAN_LIST` 内，并写 `/etc/config/rtp2httpd`。**后已改**：受管段重命名（`luci_iptv*` → `br_iptv*`，trunk 侧 `mux_up/dn/br<n>` / `mux_iptv_<n>`、内核设备 `mux-up/dn<n>` / `br-mux-<n>`，**按透传列表序号命名、不带 VLAN ID**，`mux_index_of_vid()` 做 VLAN→序号映射，firewall/omcproxy 段改名），清扫兼容历史前缀（含中间态 `mux_*<vid>`）；中继 VLAN 留空回退改由 `resolve_relay_vlan()` 四级回落（回落值也要在透传列表内）；修复 rtp2httpd 写入——真机为匿名 `config instance`（`enabled`/`upstream_interface`），旧代码写 `main.disabled` 一直 Invalid argument 且从未生效。**语音三模式加入后**：新增 `load_voice_info()` / `check_voice_port()`（专用口互斥、仅两 trunk 口可共用）/ `check_voice_vlan()`（trunk 列表与 svc/mc/igmp 均不得撞语音 VLAN），detach 保护名单加入 `voice*`。**后已改**：补齐缺失的第三个方向——新增 `load_internet_info()` / `check_internet_port()`，机顶盒口与 trunk 口都不得占用上网网桥的端口（否则 `detach_from_device()` 会把端口从 `luci_wanup_bridge` 里抢走）；`find_old_iptv_port()` 归还时同样跳过上网网桥在用的端口 |**后已改**：`write_unicast_firewall_zone()` **无条件**写 `iptv_relay` zone（不做 relay/模式/proxy 判断）——naoki66-iptvserver 托管的 rtp2httpd 在 `unicast=0` 时 join `br-mux-1`，无 zone 则 fw4 input `policy drop` 静默丢弃本地递交的组播（真机确诊：tcpdump 可见包、MDB 正常、socket 无数据）；relay 关闭时 zone 回落到 `mux_iptv_1`（trunk）或 `br_iptv`（bridge）；测试补齐 relay 开/关与 bridge 模式三种 zone 断言 |
+| `root/etc/config/onu-iptv`、`root/etc/init.d/iptv`、`root/usr/libexec/iptv-apply` | 由 `luci-app-iptv` 整包迁入；新增 `mode` / `trunk_port` / `trunk_vlans` / `unicast` / `unicast_port` / `unicast_addr` / `unicast_vlan`，`iptv-apply` 重写为按模式推导拓扑，新增 `resolve_unicast_vlan()` 校验中继 VLAN 在 `TRUNK_VLAN_LIST` 内，并写 `/etc/config/rtp2httpd`。**后已改**：受管段重命名（`luci_iptv*` → `br_iptv*`，trunk 侧 `mux_up/dn/br<n>` / `mux_iptv_<n>`、内核设备 `mux-up/dn<n>` / `br-mux-<n>`，**按透传列表序号命名、不带 VLAN ID**，`mux_index_of_vid()` 做 VLAN→序号映射，firewall/omcproxy 段改名），清扫兼容历史前缀（含中间态 `mux_*<vid>`）；中继 VLAN 留空回退改由 `resolve_relay_vlan()` 四级回落（回落值也要在透传列表内）；修复 rtp2httpd 写入——真机为匿名 `config instance`（`enabled`/`upstream_interface`），旧代码写 `main.disabled` 一直 Invalid argument 且从未生效。**语音三模式加入后**：新增 `load_voice_info()` / `check_voice_port()`（专用口互斥、仅两 trunk 口可共用）/ `check_voice_vlan()`（trunk 列表与 svc/mc/igmp 均不得撞语音 VLAN），detach 保护名单加入 `voice*`。**后已改**：补齐缺失的第三个方向——新增 `load_internet_info()` / `check_internet_port()`，机顶盒口与 trunk 口都不得占用上网网桥的端口（否则 `detach_from_device()` 会把端口从 `luci_wanup_bridge` 里抢走）；`find_old_iptv_port()` 归还时同样跳过上网网桥在用的端口 |**后已改**：`write_unicast_firewall_zone()` **无条件**写 `iptv_relay` zone（不做 relay/模式/proxy 判断）——naoki66-iptvserver 托管的 rtp2httpd 在 `unicast=0` 时 join `br-mux-1`，无 zone 则 fw4 input `policy drop` 静默丢弃本地递交的组播（真机确诊：tcpdump 可见包、MDB 正常、socket 无数据）；relay 关闭时 zone 回落到 `mux_iptv_1`（trunk）或 `br_iptv`（bridge）；测试补齐 relay 开/关与 bridge 模式三种 zone 断言。**后已改**：`write_unicast_config()` 整体删除——中继启停与 `upstream_interface` 归 luci-app-naoki66-iptvserver，`iptv-apply` 不再读写 `/etc/config/rtp2httpd`、不再重启 `rtp2httpd`；`service_triggers()` 撤掉 `rtp2httpd` 触发器 |
 | `Makefile` | 新增 `+firewall4 +kmod-nft-bridge +omcproxy` 依赖（IPTV 迁入），本次再加 `+kmod-nft-offload +ppp-mod-pppoe`（卸载与拨号），`PKG_RELEASE` 6 → 7 |
 | `po/zh_Hans/onu.po` | 新增与更新译文，并入原 `iptv.po`；补齐单线复用与组播转单播的 27 条译文；本次再补上网业务页约 26 条（上网方式 / 桥接 / 系统拨号 / Internet VLAN / LAN ports / 硬件卸载 / Derived devices 等） |
 | `luci-app-iptv/` | 整包删除 |

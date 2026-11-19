@@ -7,7 +7,6 @@
 ACTION="${1:-reload}"
 NFT_FILE="/etc/iptv.nft"
 PROXY_INIT="/etc/init.d/omcproxy"
-UNICAST_INIT="/etc/init.d/rtp2httpd"
 
 # Gateway metric of every IPTV interface. The IPTV link shares the operator's
 # access network with the voice link, but the internet WAN owns the default
@@ -367,7 +366,6 @@ resolve_unicast() {
 	fi
 
 	[ -n "$UNICAST_PORT" ] || UNICAST_PORT='5140'
-	[ -x "$UNICAST_INIT" ] || warn "rtp2httpd is not installed; the relay settings are stored but not started"
 
 	if [ -z "$UNICAST_ADDR" ]; then
 		warn "The relay has no address on $UNICAST_DEV; without one the ONU cannot join the multicast groups itself"
@@ -716,6 +714,9 @@ write_proxy_firewall_zone() {
 # ACCEPT but no forwarding - unlike the proxy zone, which has to let the
 # kernel route multicast between sides.
 write_unicast_firewall_zone() {
+	# `iptv_relay` is the section key used before the rename to `iptv_relay_zone`;
+	# leaving it behind duplicates the zone name and makes fw4 drop the new one.
+	uci -q delete firewall.iptv_relay
 	uci -q delete firewall.iptv_relay_zone
 	uci -q delete firewall.luci_iptv_relay_zone
 
@@ -750,52 +751,9 @@ write_firewall_config() {
 	uci commit firewall || fail "Cannot save firewall configuration"
 }
 
-# Only the fields owned by this page are written: whether the daemon runs and
-# which device it listens on. The listen sockets (hence the port), playlist,
-# FCC and worker tuning stay on the rtp2httpd page.
-#
-# Current builds ship one anonymous "config instance" section with an
-# "enabled" flag; older builds used a named section carrying "disabled".
-# uci show prints anonymous sections as @instance[0], whose brackets require
-# the broad [^.=]* capture.
-write_unicast_config() {
-	local section type
-
-	[ -x "$UNICAST_INIT" ] || return 0
-
-	section="$(uci -q show rtp2httpd 2>/dev/null | \
-		sed -n "s/^rtp2httpd\.\([^.=]*\)='\?instance'\?$/\1/p" | head -n 1)"
-	if [ -z "$section" ]; then
-		section="$(uci -q show rtp2httpd 2>/dev/null | \
-			sed -n "s/^rtp2httpd\.\([^.=]*\)='\?rtp2httpd'\?$/\1/p" | head -n 1)"
-	fi
-	if [ -z "$section" ]; then
-		section='iptv'
-		uci set "rtp2httpd.$section"='instance'
-		uci add_list "rtp2httpd.$section.listen"='0.0.0.0:5140'
-		uci add_list "rtp2httpd.$section.listen"='[::]:5140'
-	fi
-	type="$(uci -q get "rtp2httpd.$section")"
-
-	if [ "$UNICAST_ACTIVE" -eq 1 ]; then
-		uci set "rtp2httpd.$section.upstream_interface"="$UNICAST_DEV"
-		if [ "$type" = 'instance' ]; then
-			uci set "rtp2httpd.$section.enabled"='1'
-		else
-			uci set "rtp2httpd.$section.disabled"='0'
-		fi
-	else
-		if [ "$type" = 'instance' ]; then
-			uci set "rtp2httpd.$section.enabled"='0'
-		else
-			uci set "rtp2httpd.$section.disabled"='1'
-		fi
-		# This page owns the upstream selection, so it takes it with it.
-		uci -q delete "rtp2httpd.$section.upstream_interface"
-	fi
-
-	uci commit rtp2httpd || fail "Cannot save multicast to unicast configuration"
-}
+# The relay daemon is owned by luci-app-naoki66-iptvserver: this page only
+# writes the firewall zone a local multicast consumer needs and never touches
+# /etc/config/rtp2httpd or the rtp2httpd init script.
 
 restart_daemon() {
 	local init="$1"
@@ -830,9 +788,7 @@ reload_runtime() {
 		fi
 		/etc/init.d/firewall reload || fail "firewall4 reload failed"
 	fi
-
 	restart_daemon "$PROXY_INIT" "$PROXY_ACTIVE"
-	restart_daemon "$UNICAST_INIT" "$UNICAST_ACTIVE"
 }
 
 load_iptv_config
@@ -855,9 +811,7 @@ write_nft_rules
 write_network_config
 write_proxy_config
 write_firewall_config
-write_proxy_firewall_zone
 write_unicast_firewall_zone
-write_unicast_config
 reload_runtime
 
 logger -t iptv "IPTV configuration applied (mode=$MODE)"

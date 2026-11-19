@@ -15,8 +15,7 @@ reload_service() {
 }
 
 service_triggers() {
-	# The IPTV page owns rtp2httpd's upstream interface, so a change on either
-	# side has to re-derive the topology: also fire when rtp2httpd is edited.
+	# Only this page's own settings re-derive the topology: the relay daemon and
+	# its upstream interface belong to luci-app-naoki66-iptvserver.
 	procd_add_reload_trigger "onu-iptv"
-	procd_add_reload_trigger "rtp2httpd"
 }
