@@ -107,6 +107,22 @@ ip -d -o link show dev mux-mc1 | grep -q 'id 2999 '
 run_helper stop
 if (MULTICAST_VLAN=01750; validate_config) 2>/dev/null; then fail 'Accepted equal VLAN IDs'; fi
 
+# Firewall: the zone is always created - an interface without one is dropped
+# by firewall4, so local multicast consumers (the relay, or an rtp2httpd
+# instance owned by the naoki66-iptvserver coordinator with the relay option
+# off) would starve: packets reach the bridge but sockets stay empty.
+uci -q delete firewall.iptv_relay_zone
+UNICAST=0
+resolve_unicast
+write_unicast_firewall_zone
+expect "$(uci get firewall.iptv_relay_zone.network)" mux_iptv_1
+expect "$(uci get firewall.iptv_relay_zone.input)" ACCEPT
+expect "$(uci get firewall.iptv_relay_zone.forward)" REJECT
+UNICAST=1
+resolve_unicast
+write_unicast_firewall_zone
+expect "$(uci get firewall.iptv_relay_zone.network)" mux_iptv_1
+
 MULTICAST_VLAN=''
 resolve_snooping
 expect "$SNOOPING" 0
@@ -125,4 +141,10 @@ nft list chain bridge iptv iptv_forward >"$work/forward"
 grep -q ct-iptv-igmp "$work/forward"
 expect "$(uci get network.br_iptv_dev.ports)" 'lan2 ct-iptv-svc ct-iptv-mc ct-iptv-igmp'
 if nft list chain bridge iptv multicast_forward >/dev/null 2>&1; then fail 'Split VLAN hook remained'; fi
+# Bridge mode: the zone is unconditional too - without the relay option it
+# targets the IPTV bridge itself.
+UNICAST=0
+resolve_unicast
+write_unicast_firewall_zone
+expect "$(uci get firewall.iptv_relay_zone.network)" br_iptv
 echo 'IPTV trunk, dedicated bridge and multicast helper checks passed'

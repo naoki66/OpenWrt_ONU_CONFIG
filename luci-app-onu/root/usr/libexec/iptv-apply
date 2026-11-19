@@ -705,33 +705,37 @@ write_proxy_firewall_zone() {
 	uci commit firewall || fail "Cannot save firewall configuration"
 }
 
-# The relay gets a zone of its own: an interface without one is dropped by
-# firewall4, so the ONU would never receive the multicast it joined. It only
-# consumes the streams locally, hence input ACCEPT but no forwarding - unlike
-# the proxy zone, which has to let the kernel route multicast between sides.
+# The IPTV zone is always created, unconditionally: an interface without a
+# zone is dropped by firewall4, so a local multicast consumer - the relay, or
+# an rtp2httpd instance owned by the naoki66-iptvserver coordinator joining
+# the groups with the relay option off - would never receive the streams.
+# Diagnosed on a real XG-040G deployment (2026-11): packets reach the bridge
+# (tcpdump sees them, the kernel MDB carries the group) while the sockets stay
+# empty, because fw4's input chain has policy drop and an interface without a
+# zone never reaches it. The zone only consumes streams locally, hence input
+# ACCEPT but no forwarding - unlike the proxy zone, which has to let the
+# kernel route multicast between sides.
 write_unicast_firewall_zone() {
 	uci -q delete firewall.iptv_relay_zone
 	uci -q delete firewall.luci_iptv_relay_zone
 
-	RELAY_ZONE=0
-	[ "$UNICAST_ACTIVE" -eq 1 ] && RELAY_ZONE=1
-
-	# With a proxy running the relay listens on the proxy uplink, and the iptv
-	# zone already covers it. An interface must not sit in two zones.
-	if [ "$PROXY_ACTIVE" -eq 1 ]; then
-		case "$UNICAST_IFACE" in
-			"$BR_IFACE"|"$BR_MC_IFACE"|"$BR_IGMP_IFACE") RELAY_ZONE=0 ;;
-		esac
+	# resolve_unicast() leaves UNICAST_IFACE empty when the relay option is
+	# off; the zone then targets the interface a local consumer would join on:
+	# the mux interface in single cable mode, the IPTV bridge otherwise.
+	if [ -z "$UNICAST_IFACE" ]; then
+		if [ "$MODE" = 'trunk' ]; then
+			UNICAST_IFACE=mux_iptv_1
+		else
+			UNICAST_IFACE="$BR_IFACE"
+		fi
 	fi
 
-	if [ "$RELAY_ZONE" -eq 1 ]; then
-		uci set firewall.iptv_relay_zone='zone'
-		uci set firewall.iptv_relay_zone.name='iptv_relay'
-		uci set firewall.iptv_relay_zone.input='ACCEPT'
-		uci set firewall.iptv_relay_zone.output='ACCEPT'
-		uci set firewall.iptv_relay_zone.forward='REJECT'
-		uci add_list firewall.iptv_relay_zone.network="$UNICAST_IFACE"
-	fi
+	uci set firewall.iptv_relay_zone='zone'
+	uci set firewall.iptv_relay_zone.name='iptv_relay'
+	uci set firewall.iptv_relay_zone.input='ACCEPT'
+	uci set firewall.iptv_relay_zone.output='ACCEPT'
+	uci set firewall.iptv_relay_zone.forward='REJECT'
+	uci add_list firewall.iptv_relay_zone.network="$UNICAST_IFACE"
 
 	uci commit firewall || fail "Cannot save firewall configuration"
 }
