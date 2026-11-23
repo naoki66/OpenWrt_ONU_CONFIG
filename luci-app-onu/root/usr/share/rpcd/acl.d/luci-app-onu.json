@@ -20,6 +20,7 @@
 				"/usr/libexec/airoha-pon-data read *": [ "exec" ],
 				"/usr/libexec/onu-vlan-scan status": [ "exec" ],
 				"/usr/libexec/onu-vlan-scan context": [ "exec" ],
+				"/usr/libexec/iptv-status status": [ "exec" ],
 				"/tmp/pon-board-backup.bin": [ "read" ],
 				"/tmp/pon-debug.tar.gz": [ "read" ]
 			}
@@ -37,7 +38,8 @@
 				"/usr/libexec/airoha-pon-debug collect": [ "exec" ],
 				"/usr/libexec/airoha-pon-debug restart": [ "exec" ],
 				"/usr/libexec/onu-vlan-scan start *": [ "exec" ],
-				"/usr/libexec/onu-vlan-scan stop": [ "exec" ]
+				"/usr/libexec/onu-vlan-scan stop": [ "exec" ],
+				"/usr/libexec/iptv-status fix": [ "exec" ]
 			}
 		}
 	}

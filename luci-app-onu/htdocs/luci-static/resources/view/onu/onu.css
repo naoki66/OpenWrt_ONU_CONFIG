@@ -357,6 +357,15 @@
 }
 
 /*
+ * The multicast card hides its rarely used switches behind one toggle. The
+ * class wins over the theme's own row display so a hidden row cannot be
+ * revealed by a depends() refresh; the toggle removes it again.
+ */
+.onu-advanced-hidden {
+	display: none !important;
+}
+
+/*
  * Status indication. Colour is never the only carrier of meaning: the dot is
  * decorative (aria-hidden) and the label beside it always spells the state
  * out in text.

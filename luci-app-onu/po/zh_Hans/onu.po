@@ -34,8 +34,8 @@ msgstr "上游应答"
 msgid "Applied"
 msgstr "已应用"
 
-msgid "Enter the service VLAN for this line. In single cable mode, IPTV traffic and upstream IGMP use this VLAN on the switch uplink."
-msgstr "按本线路填写 IPTV 业务 VLAN。单线复用时，交换机上联的 IPTV 流量和上行 IGMP 都走此 VLAN。"
+msgid "Required. The IPTV service VLAN for this line. In single cable mode, IPTV traffic and upstream IGMP use this VLAN on the switch uplink. There is no default value."
+msgstr "必填。按本线路填写 IPTV 业务 VLAN。单线复用时，交换机上联的 IPTV 流量和上行 IGMP 都走此 VLAN。此值没有默认值，必须按运营商要求填写。"
 
 msgid "Choose the mode according to the carrier's requirements."
 msgstr "请按运营商的要求选择线路模式。"
@@ -190,8 +190,8 @@ msgstr "两种业务共用同一 VLAN 时，请将组播 VLAN 留空。"
 msgid "ONU multicast VLAN"
 msgstr "光猫组播 VLAN"
 
-msgid "Optional. Enter the separate PON multicast VLAN for this line. In single cable mode it only receives IPv4 UDP multicast, and the ONU sends subscribed streams on the IPTV service VLAN. Leave empty if there is no separate VLAN."
-msgstr "可选，按本线路填写独立的 PON 组播 VLAN。单线复用时，光猫从该 VLAN 接收下行 IPv4 UDP 组播，再通过 IPTV 业务 VLAN 送出已订阅的节目流。没有独立组播 VLAN 时留空。"
+msgid "Optional. The separate PON multicast VLAN for this line. In single cable mode it only receives IPv4 UDP multicast, and the ONU forwards the subscribed streams on the IPTV service VLAN. Leave empty when the line carries multicast inside the service VLAN."
+msgstr "可选。按本线路填写独立的 PON 组播 VLAN。单线复用时，光猫只从该 VLAN 接收下行 IPv4 UDP 组播，再通过 IPTV 业务 VLAN 送出已订阅的节目流。组播直接走业务 VLAN 的线路请留空。"
 
 msgid "Optional. Leave empty to use the multicast VLAN, or the service VLAN when no separate multicast VLAN is configured."
 msgstr "可选。留空时使用组播 VLAN；未设置独立组播 VLAN 时使用业务 VLAN。"
@@ -1119,7 +1119,7 @@ msgid "Recommended together with snooping: the bridge sends its own general quer
 msgstr "建议与 snooping 同时开启：网桥自己发送通用查询，避免组成员超时导致组播中断。"
 
 msgid "Enable MLD snooping"
-msgstr "启用 MLD snooping"
+msgstr "启用 MLD 组播侦听"
 
 msgid "Same kernel switch as IGMP snooping: the Linux bridge enables IGMP and MLD snooping together, so turning on either one turns on both."
 msgstr "与 IGMP snooping 共用同一个内核开关：Linux 网桥同时启用 IGMP 与 MLD 侦听，开启其中任一项即两者都开启。"
@@ -1521,10 +1521,10 @@ msgid "Set-top box mode uses a dedicated LAN port. Single cable mode sends IPTV 
 msgstr "机顶盒模式使用专用 LAN 口。单线复用保留端口在 br-lan 中，IPTV 通过带标签的业务 VLAN 交付。"
 
 msgid "Trunk port"
-msgstr "Trunk 端口"
+msgstr "复用端口"
 
-msgid "The port stays in br-lan. Tag the IPTV service VLAN on the switch uplink; on the set-top box port, use it untagged and set it as the PVID."
-msgstr "该端口仍留在 br-lan。交换机上联口将 IPTV 业务 VLAN 设为 Tagged；机顶盒口设为 Untagged，并将 PVID 设为业务 VLAN。"
+msgid "The port stays in br-lan. Tag the IPTV service VLAN on the switch uplink; on the set-top box port, untag the same VLAN and set it as the PVID. The switch does not need the ONU multicast VLAN."
+msgstr "该端口仍留在 br-lan。交换机上联口将 IPTV 业务 VLAN 设为 Tagged；机顶盒口把同一个 VLAN 设为 Untagged，并将 PVID 设为该 VLAN。交换机不需要配置光猫组播 VLAN。"
 
 msgid "The ONU joins the groups on behalf of the set-top box instead of bridging the reports. Set-top box mode only: a proxy has to terminate the VLAN, which single cable mode does not do."
 msgstr "由 ONU 代替机顶盒加入组播组，而不是直接透传成员报告。仅机顶盒模式可用：代理必须终结 VLAN，而单线复用模式不做终结。"
@@ -1967,11 +1967,11 @@ msgstr "模块电压/电流"
 msgid "Hand-over and VLANs"
 msgstr "交接与 VLAN"
 
-msgid "The IPTV VLANs are carried by the PON uplink and handed over to a set-top box or to a downstream router."
-msgstr "IPTV 的 VLAN 由 PON 上联承载，交接给机顶盒或下游路由器。"
+msgid "The IPTV VLANs are carried by the PON uplink and handed over to a set-top box or to a downstream router. Do not power the set-top box before the PON link is up; the line may need up to about five minutes to re-authenticate."
+msgstr "IPTV 的 VLAN 由 PON 上联承载，交接给机顶盒或下游路由器。PON 链路就绪前不要给机顶盒上电；线路重新认证可能需要约五分钟。"
 
 msgid "Enable bridge IGMP snooping"
-msgstr "启用网桥 IGMP snooping"
+msgstr "启用网桥 IGMP 组播侦听"
 
 msgid "Scan stopped: %s"
 msgstr "探测已停止：%s"
@@ -2240,3 +2240,240 @@ msgstr "G.722"
 
 msgid "G.729"
 msgstr "G.729"
+
+msgid "This VLAN already carries the voice service; pick a different one."
+msgstr "该 VLAN 已承载语音业务，请换一个。"
+
+msgid "Configuration"
+msgstr "配置"
+
+msgid "Uplink VLAN device"
+msgstr "上联 VLAN 设备"
+
+msgid "Service bridge"
+msgstr "业务网桥"
+
+msgid "Downstream port"
+msgstr "下联端口"
+
+msgid "Multicast filter"
+msgstr "组播过滤器"
+
+msgid "Multicast input"
+msgstr "组播输入"
+
+msgid "Relay firewall zone"
+msgstr "中继防火墙区域"
+
+msgid "Downstream devices"
+msgstr "下联设备"
+
+msgid "Ready"
+msgstr "正常"
+
+msgid "Needs attention"
+msgstr "需要关注"
+
+msgid "Failed"
+msgstr "失败"
+
+msgid "Disabled"
+msgstr "已停用"
+
+msgid "Detail"
+msgstr "详情"
+
+msgid "MB/s"
+msgstr "MB/s"
+
+msgid "KB/s"
+msgstr "KB/s"
+
+msgid "B/s"
+msgstr "B/s"
+
+msgid "Refresh"
+msgstr "刷新"
+
+msgid "Re-apply hand-off"
+msgstr "重新应用交接"
+
+msgid "Cannot read the IPTV link: %s"
+msgstr "无法读取 IPTV 链路状态：%s"
+
+msgid "Hand-over"
+msgstr "交接状态"
+
+msgid "Downstream rate"
+msgstr "下联速率"
+
+msgid "Filter hits"
+msgstr "过滤器命中"
+
+msgid "Bridge address: %s"
+msgstr "网桥地址：%s"
+
+msgid "First downstream MAC: %s"
+msgstr "首个下联 MAC：%s"
+
+msgid "The status helper returned unreadable output."
+msgstr "状态脚本返回了无法解析的内容。"
+
+msgid "Re-run the multicast hand-off setup now?"
+msgstr "现在重新执行组播交接设置？"
+
+msgid "IPTV link"
+msgstr "IPTV 链路"
+
+msgid "The multicast hand-off was re-applied."
+msgstr "已重新应用组播交接设置。"
+
+msgid "The repair failed."
+msgstr "修复失败。"
+
+msgid "IPTV link health"
+msgstr "IPTV 链路健康"
+
+msgid "PON uplink"
+msgstr "PON 上联"
+
+msgid "Read-only. The PON line device reported by the driver; the IPTV VLANs are built on top of it."
+msgstr "只读。由驱动报告的 PON 线路设备；IPTV 的 VLAN 建立在其之上。"
+
+msgid "Quick setup"
+msgstr "快速设置"
+
+msgid "Pick a topology to fill the matching mode and switches. VLAN numbers stay manual and are never preset."
+msgstr "选择一种拓扑，自动填入对应的模式和开关。VLAN 号仍需手动填写，预设不会写入任何 VLAN 号。"
+
+msgid "Single cable without a separate multicast VLAN"
+msgstr "单线复用（无独立组播 VLAN）"
+
+msgid "Single cable with a separate multicast VLAN"
+msgstr "单线复用（独立组播 VLAN）"
+
+msgid "Flood unknown multicast to the set-top box"
+msgstr "向机顶盒泛洪未知组播"
+
+msgid "Single cable mode with a separate ONU multicast VLAN only. Enable it when live TV stops after about four minutes: the ONU then floods multicast to the downstream port instead of relying on snooping."
+msgstr "仅用于带独立光猫组播 VLAN 的单线复用。直播约四分钟后中断时可打开：光猫将不再依赖 snooping，而是直接把组播泛洪到下联端口。"
+
+msgid "Advanced multicast"
+msgstr "高级组播"
+
+msgid "Show IGMP/MLD proxy and MLD snooping"
+msgstr "显示 IGMP/MLD 代理与 MLD 组播侦听"
+
+msgid "Snooping without a querier: group memberships time out and the stream may stop."
+msgstr "启用组播侦听但没有查询器：组成员关系会超时，直播可能中断。"
+
+msgid "Link up"
+msgstr "链路已连接"
+
+msgid "Link down"
+msgstr "链路未连接"
+
+msgid "Lower-layer link down"
+msgstr "底层链路未连接"
+
+msgid "Waiting for link"
+msgstr "等待链路就绪"
+
+msgid "Device absent"
+msgstr "设备不存在"
+
+msgid "Link testing"
+msgstr "链路测试中"
+
+msgid "IPTV hand-over is disabled"
+msgstr "IPTV 交接尚未启用"
+
+msgid "The service VLAN is missing or out of range"
+msgstr "业务 VLAN 未填写或超出有效范围（1–4094）"
+
+msgid "The hand-over mode is invalid"
+msgstr "交接方式无效"
+
+msgid "The multicast VLAN must be valid and different from the service VLAN"
+msgstr "组播 VLAN 必须在 1–4094 范围内，且不能与业务 VLAN 相同"
+
+msgid "Single cable mode has no trunk port"
+msgstr "单线复用模式尚未选择复用端口"
+
+msgid "Dedicated-port mode has no set-top box port"
+msgstr "专用端口模式尚未选择机顶盒端口"
+
+msgid "%s is missing on uplink %s"
+msgstr "%s 不存在（上联：%s）"
+
+msgid "Bridge %s is missing"
+msgstr "业务网桥 %s 不存在"
+
+msgid "%s is not bridged into %s"
+msgstr "%s 尚未加入网桥 %s"
+
+msgid "No split multicast filter is needed for this topology"
+msgstr "此拓扑无需独立组播分流过滤器"
+
+msgid "The nft command is not available"
+msgstr "nft 命令不可用，无法检查组播过滤规则"
+
+msgid "The bridge multicast filter is loaded"
+msgstr "网桥组播过滤规则已加载"
+
+msgid "The bridge multicast filter is missing"
+msgstr "网桥组播过滤规则尚未加载"
+
+msgid "Dedicated-port mode carries multicast on br-iptv"
+msgstr "专用端口模式通过 br-iptv 承载组播"
+
+msgid "No separate multicast VLAN is configured"
+msgstr "未配置独立组播 VLAN，组播与业务共用 VLAN"
+
+msgid "mux-mc1 receives multicast on VLAN %s"
+msgstr "mux-mc1 通过 VLAN %s 接收组播"
+
+msgid "The multicast input mux-mc1 is not attached yet"
+msgstr "组播输入 mux-mc1 尚未接入"
+
+msgid "The iptv_relay firewall zone covers: %s"
+msgstr "iptv_relay 防火墙区域已关联：%s"
+
+msgid "The iptv_relay firewall zone is missing"
+msgstr "iptv_relay 防火墙区域尚未创建"
+
+msgid "Learned %s downstream MAC address(es)"
+msgstr "已学习到 %s 个下联 MAC 地址"
+
+msgid "No downstream MAC learned yet"
+msgstr "尚未学习到下联 MAC 地址，请检查机顶盒或下游设备连接"
+
+msgid "Mode: %s; service VLAN: %s; multicast VLAN: %s"
+msgstr "交接方式：%s；业务 VLAN：%s；组播 VLAN：%s"
+
+msgid "Single cable"
+msgstr "单线复用"
+
+msgid "Dedicated port"
+msgstr "专用端口"
+
+msgid "Same as service VLAN"
+msgstr "与业务 VLAN 相同"
+
+msgid "%s on uplink %s (%s)"
+msgstr "%s 位于上联 %s（%s）"
+
+msgid "%s (%s)"
+msgstr "%s（%s）"
+
+msgid "%s (%s); multicast flooding: %s; multicast router: %s"
+msgstr "%s（%s）；组播泛洪：%s；组播路由端口标志：%s"
+
+msgid "The multicast helper is missing"
+msgstr "组播交接脚本不存在或不可执行"
+
+msgid "Technical details: %s"
+msgstr "技术详情：%s"
+
+msgid "Enabled"
+msgstr "已启用"

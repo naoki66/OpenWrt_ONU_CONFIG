@@ -1,0 +1,258 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+#
+# Read-only IPTV link diagnostics for the LuCI page. "status" prints one JSON
+# line; "fix" re-runs the multicast hand-off helper. The check ids are stable
+# slots (mux-up1, br-mux-1, mux-dn1, mux-mc1) even in dedicated-port mode,
+# where they describe br-iptv and the set-top box port instead.
+
+. /lib/functions.sh
+
+ACTION="${1:-status}"
+HELPER='/usr/libexec/iptv-trunk-multicast'
+
+json_escape() {
+	printf '%s' "$1" | tr -d '\r\n\t' | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+
+json_string() {
+	printf '"%s"' "$(json_escape "$1")"
+}
+
+CHECKS=''
+FAILED=0
+WARNED=0
+
+add_check() {
+	local id="$1" state="$2" detail="$3" code="$4" args='' separator='' arg
+	shift 4
+
+	# Keep the CLI detail while giving LuCI stable, language-neutral messages.
+	for arg in "$@"; do
+		args="$args$separator$(json_string "$arg")"
+		separator=','
+	done
+
+	case "$state" in
+		error) FAILED=1 ;;
+		pending) WARNED=1 ;;
+	esac
+
+	[ -n "$CHECKS" ] && CHECKS="$CHECKS,"
+	CHECKS="$CHECKS{\"id\":$(json_string "$id"),\"state\":$(json_string "$state"),\"detail\":$(json_string "$detail"),\"code\":$(json_string "$code"),\"args\":[$args]}"
+}
+
+valid_vlan() {
+	case "$1" in
+		''|*[!0-9]*) return 1 ;;
+	esac
+	[ "$1" -ge 1 ] && [ "$1" -le 4094 ]
+}
+
+link_state() {
+	cat "/sys/class/net/$1/operstate" 2>/dev/null || echo unknown
+}
+
+report_status() {
+	local enabled mode service_vlan multicast_vlan lan_port trunk_port uplink
+	local health_br health_up health_dn vlan_label
+	local detail flood router relay_network operstate master
+	local rx_bytes tx_bytes filter_packets stb_macs stb_mac address macs
+	local ok state fix_available
+
+	config_load onu-iptv
+	config_get_bool enabled config enabled 0
+	config_get mode config mode bridge
+	config_get service_vlan config service_vlan
+	config_get multicast_vlan config multicast_vlan
+	config_get lan_port config lan_port
+	config_get trunk_port config trunk_port
+	config_get uplink config uplink pon0
+
+	if [ "$mode" = 'trunk' ]; then
+		health_br='br-mux-1'
+		health_up='mux-up1'
+		health_dn='mux-dn1'
+		vlan_label="$trunk_port"
+	else
+		health_br='br-iptv'
+		health_up='ct-iptv-svc'
+		health_dn="$lan_port"
+		vlan_label="$lan_port"
+	fi
+
+	# Configuration: the page refuses to save an incomplete set, but a section
+	# edited by hand can still reach the helper.
+	if [ "$enabled" -ne 1 ]; then
+		add_check config pending 'IPTV hand-over is disabled' disabled
+	elif ! valid_vlan "$service_vlan"; then
+		add_check config error 'The service VLAN is missing or out of range' invalid-service-vlan
+	elif [ "$mode" != bridge ] && [ "$mode" != trunk ]; then
+		add_check config error 'The hand-over mode is invalid' invalid-mode
+	elif [ -n "$multicast_vlan" ] && { ! valid_vlan "$multicast_vlan" || [ "$multicast_vlan" -eq "$service_vlan" ]; }; then
+		add_check config error 'The multicast VLAN must be valid and different from the service VLAN' invalid-multicast-vlan
+	elif [ "$mode" = 'trunk' ] && [ -z "$trunk_port" ]; then
+		add_check config error 'Single cable mode has no trunk port' missing-trunk-port
+	elif [ "$mode" != 'trunk' ] && [ -z "$lan_port" ]; then
+		add_check config error 'Dedicated-port mode has no set-top box port' missing-stb-port
+	else
+		detail="mode=$mode service_vlan=$service_vlan"
+		[ -n "$multicast_vlan" ] && detail="$detail multicast_vlan=$multicast_vlan"
+		add_check config ok "$detail" config "$mode" "$service_vlan" "$multicast_vlan"
+	fi
+
+	# Uplink: mux-up1 in single cable mode, the service VLAN device otherwise.
+	if [ "$enabled" -eq 1 ] && [ -e "/sys/class/net/$health_up" ]; then
+		operstate="$(link_state "$health_up")"
+		state=pending
+		[ "$operstate" = up ] && state=ok
+		add_check mux-up1 "$state" "$health_up on $uplink ($operstate)" uplink "$health_up" "$uplink" "$operstate"
+	elif [ "$enabled" -eq 1 ]; then
+		add_check mux-up1 error "$health_up is missing on $uplink" uplink-missing "$health_up" "$uplink"
+	fi
+
+	# Service bridge.
+	if [ "$enabled" -eq 1 ] && [ -d "/sys/class/net/$health_br/bridge" ]; then
+		operstate="$(link_state "$health_br")"
+		state=pending
+		[ "$operstate" = up ] && state=ok
+		add_check br-mux-1 "$state" "$health_br ($operstate)" bridge "$health_br" "$operstate"
+	elif [ "$enabled" -eq 1 ]; then
+		add_check br-mux-1 error "$health_br is missing" bridge-missing "$health_br"
+	fi
+
+	# Downstream port: the flood and router flags decide whether unknown
+	# multicast reaches the set-top box.
+	master="$(readlink "/sys/class/net/$health_dn/master" 2>/dev/null)"
+	if [ "$enabled" -eq 1 ] && [ "${master##*/}" = "$health_br" ]; then
+		flood="$(cat "/sys/class/net/$health_dn/brport/multicast_flood" 2>/dev/null)"
+		router="$(cat "/sys/class/net/$health_dn/brport/multicast_router" 2>/dev/null)"
+		operstate="$(link_state "$health_dn")"
+		state=pending
+		[ "$operstate" = up ] && state=ok
+		add_check mux-dn1 "$state" "$health_dn ($operstate) mcast_flood=${flood:-?} mcast_router=${router:-?}" \
+			downstream "$health_dn" "$operstate" "${flood:-?}" "${router:-?}"
+	elif [ "$enabled" -eq 1 ]; then
+		add_check mux-dn1 error "$health_dn is not bridged into $health_br" downstream-unbridged "$health_dn" "$health_br"
+	fi
+
+	# Multicast filter table and the hand-off input.
+	if [ "$enabled" -ne 1 ]; then
+		:
+	elif [ "$mode" = trunk ] && [ -z "$multicast_vlan" ]; then
+		add_check filter info 'No split multicast filter is needed for this topology' filter-unneeded
+	elif ! command -v nft >/dev/null 2>&1; then
+		add_check filter error 'nft is not available' nft-missing
+	elif nft list table bridge iptv >/dev/null 2>&1; then
+		add_check filter ok 'The bridge multicast filter is loaded' filter-loaded
+	elif [ "$enabled" -eq 1 ]; then
+		add_check filter error 'The bridge multicast filter is missing' filter-missing
+	fi
+
+	if [ "$mode" != 'trunk' ]; then
+		add_check mux-mc1 info 'Dedicated-port mode carries multicast on br-iptv' multicast-dedicated
+	elif [ -z "$multicast_vlan" ]; then
+		add_check mux-mc1 info 'No separate multicast VLAN is configured' multicast-unconfigured
+	elif [ -e '/sys/class/net/mux-mc1' ]; then
+		add_check mux-mc1 ok "mux-mc1 carries VLAN $multicast_vlan" multicast "$multicast_vlan"
+	elif [ "$enabled" -eq 1 ]; then
+		add_check mux-mc1 pending 'mux-mc1 is not attached yet' multicast-pending
+	fi
+
+	# Local multicast consumers need a firewall zone; without one firewall4
+	# drops the traffic before it reaches their sockets.
+	relay_network="$(uci -q get firewall.iptv_relay_zone.network)"
+	if [ -n "$relay_network" ]; then
+		add_check relay-zone ok "iptv_relay zone: $relay_network" relay "$relay_network"
+	elif [ "$enabled" -eq 1 ]; then
+		add_check relay-zone pending 'The iptv_relay firewall zone is missing' relay-missing
+	fi
+
+	# Downstream devices: learned MACs are the only proof that the set-top box
+	# is talking to the bridge at all.
+	stb_macs=0
+	stb_mac=''
+	if command -v bridge >/dev/null 2>&1 && [ -d "/sys/class/net/$health_dn/brport" ]; then
+		macs="$(bridge fdb show brport "$health_dn" 2>/dev/null | \
+			grep -v ' permanent' | awk '{ print $1 }' | \
+			grep -E '^[0-9a-fA-F:]{17}$' | sort -u)"
+		stb_macs="$(printf '%s\n' "$macs" | grep -c . || true)"
+		stb_mac="$(printf '%s\n' "$macs" | head -n 1)"
+	fi
+	if [ "$stb_macs" -gt 0 ]; then
+		add_check fdb ok "$stb_macs downstream MAC(s)" fdb "$stb_macs"
+	elif [ "$enabled" -eq 1 ] && [ -n "$vlan_label" ]; then
+		add_check fdb pending 'No downstream MAC learned yet' fdb-empty
+	fi
+
+	# The bridge's local RX counter does not measure forwarded STB traffic.
+	# RX on the downstream port is STB activity, TX is the delivered stream.
+	rx_bytes="$(cat "/sys/class/net/$health_dn/statistics/rx_bytes" 2>/dev/null || echo 0)"
+	tx_bytes="$(cat "/sys/class/net/$health_dn/statistics/tx_bytes" 2>/dev/null || echo 0)"
+	filter_packets=0
+	if command -v nft >/dev/null 2>&1; then
+		filter_packets="$(nft list table bridge iptv 2>/dev/null | \
+			awk '/counter packets/ { for (i = 1; i < NF; i++) if ($i == "packets") s += $(i + 1) } END { print s + 0 }')"
+	fi
+
+	address=''
+	if command -v ip >/dev/null 2>&1; then
+		address="$(ip -4 -o addr show dev "$health_br" 2>/dev/null | awk '{ print $4; exit }')"
+	fi
+	if [ -z "$address" ]; then
+		if [ "$mode" = 'trunk' ]; then
+			address="$(uci -q get network.mux_iptv_1.ipaddr)"
+		else
+			address="$(uci -q get network.br_iptv.ipaddr)"
+		fi
+	fi
+
+	fix_available=false
+	if [ "$enabled" -eq 1 ] && [ "$mode" = 'trunk' ] && \
+		[ -n "$multicast_vlan" ] && [ -x "$HELPER" ]; then
+		fix_available=true
+	fi
+
+	if [ "$enabled" -ne 1 ]; then
+		ok=true
+		state=off
+	elif [ "$FAILED" -eq 1 ]; then
+		ok=false
+		state=error
+	elif [ "$WARNED" -eq 1 ]; then
+		ok=true
+		state=pending
+	else
+		ok=true
+		state=ok
+	fi
+
+	printf '{"ok":%s,"state":%s,"enabled":%s,"mode":%s,"checks":[%s],' \
+		"$ok" "$(json_string "$state")" "$enabled" "$(json_string "$mode")" "$CHECKS"
+	printf '"metrics":{"rx_bytes":%s,"tx_bytes":%s,"filter_packets":%s,"stb_macs":%s,"stb_mac":%s,"address":%s},' \
+		"${rx_bytes:-0}" "${tx_bytes:-0}" "${filter_packets:-0}" "${stb_macs:-0}" \
+		"$(json_string "$stb_mac")" "$(json_string "$address")"
+	printf '"fix":{"available":%s}}\n' "$fix_available"
+}
+
+report_fix() {
+	local out
+
+	if [ ! -x "$HELPER" ]; then
+		printf '{"ok":false,"error_code":"helper-missing","error":"%s"}\n' "$(json_escape 'The multicast helper is missing')"
+		exit 1
+	fi
+
+	if out="$(sh "$HELPER" sync 2>&1)"; then
+		printf '{"ok":true}\n'
+	else
+		printf '{"ok":false,"error":%s}\n' "$(json_string "$out")"
+		exit 1
+	fi
+}
+
+case "$ACTION" in
+	status) report_status ;;
+	fix) report_fix ;;
+	*) exit 2 ;;
+esac

@@ -511,6 +511,36 @@ prefix_to_netmask() {
 	printf '%s' "$mask"
 }
 
+# write_network_config() deletes every managed section before rewriting it, so
+# an address the user typed into the relay interface would be lost. Remember a
+# static address first and restore it when no unicast address overrides it.
+capture_static_address() {
+	STATIC_SECTION=''
+	STATIC_IPADDR=''
+	STATIC_NETMASK=''
+
+	[ "$ENABLED" -eq 1 ] || return 0
+
+	if [ "$MODE" = 'trunk' ]; then
+		STATIC_SECTION='mux_iptv_1'
+	else
+		STATIC_SECTION="$BR_IFACE"
+	fi
+
+	[ "$(uci -q get "network.$STATIC_SECTION.proto")" = 'static' ] || {
+		STATIC_SECTION=''
+		return 0
+	}
+
+	STATIC_IPADDR="$(uci -q get "network.$STATIC_SECTION.ipaddr")"
+	STATIC_NETMASK="$(uci -q get "network.$STATIC_SECTION.netmask")"
+
+	if [ -z "$STATIC_IPADDR" ]; then
+		STATIC_SECTION=''
+		STATIC_NETMASK=''
+	fi
+}
+
 # The relay needs an address to join the groups itself; without one the bridge
 # stays unaddressed and the relay has to rely on the interface index.
 configure_interface_address() {
@@ -541,6 +571,10 @@ configure_interface_address() {
 		uci set "network.$section.proto"='static'
 		uci set "network.$section.ipaddr"="$ip"
 		uci set "network.$section.netmask"="$mask"
+	elif [ "${STATIC_SECTION:-}" = "$section" ] && [ -n "${STATIC_IPADDR:-}" ]; then
+		uci set "network.$section.proto"='static'
+		uci set "network.$section.ipaddr"="$STATIC_IPADDR"
+		[ -n "${STATIC_NETMASK:-}" ] && uci set "network.$section.netmask"="$STATIC_NETMASK"
 	else
 		uci set "network.$section.proto"='none'
 	fi
@@ -716,9 +750,9 @@ write_proxy_firewall_zone() {
 write_unicast_firewall_zone() {
 	# `iptv_relay` is the section key used before the rename to `iptv_relay_zone`;
 	# leaving it behind duplicates the zone name and makes fw4 drop the new one.
-	uci -q delete firewall.iptv_relay
-	uci -q delete firewall.iptv_relay_zone
-	uci -q delete firewall.luci_iptv_relay_zone
+	uci -q delete firewall.iptv_relay || :
+	uci -q delete firewall.iptv_relay_zone || :
+	uci -q delete firewall.luci_iptv_relay_zone || :
 
 	# resolve_unicast() leaves UNICAST_IFACE empty when the relay option is
 	# off; the zone then targets the interface a local consumer would join on:
@@ -804,6 +838,7 @@ resolve_igmp_port
 resolve_proxy
 resolve_snooping
 resolve_unicast
+capture_static_address
 if [ "$ACTION" != boot ]; then
 	sh "$TRUNK_MC_HELPER" stop || fail "Cannot detach the old IPTV multicast input"
 fi

@@ -913,12 +913,33 @@ bridge fdb show br br-wanup
 
 ### IPTV 页
 
-两张卡片：`form.Map('onu-iptv')` → 两个 `NamedSection('config')`，**没有任何 tab**：
+表单仍是 `form.Map('onu-iptv')` → 两个 `NamedSection('config')`，**没有任何 tab**；`renderContents()` 之后在表单上方插入一张只读的链路健康卡片，所以页面上是三张卡片。这是对「两卡」约定的有意偏离：健康卡片只读、不写 UCI，回答的是「现在通不通」，与两张配置卡片不构成第三个编辑板块。
 
 | 卡片 | 内容 |
 | --- | --- |
-| 「交接与 VLAN」（`Hand-over and VLANs`） | PON interfaces（只读）、启用、透传方式、IPTV LAN 口 / Trunk 端口、上联设备、**IPTV 业务 VLAN、光猫组播 VLAN、IGMP 上行 VLAN（仅专用口）** |
-| 「IPv4 / IPv6 组播」 | 网桥 IGMP snooping / IGMP proxy / 组播查询器、网桥 MLD snooping / MLD proxy |
+| 「IPTV 链路健康」（`IPTV link health`，渲染后插入） | 三个指标瓦片（交接状态、下联 TX 速率、过滤器命中）+ 检查项键值列表 + 刷新 / 重新应用交接；数据来自 `/usr/libexec/iptv-status status`，每 10 秒轮询，页面隐藏时跳过 |
+| 「交接与 VLAN」（`Hand-over and VLANs`） | PON 上联（只读）、快速设置、启用、透传方式、IPTV LAN 口 / Trunk 端口、**IPTV 业务 VLAN、光猫组播 VLAN、IGMP 上行 VLAN（仅专用口）** |
+| 「IPv4 / IPv6 组播」 | 网桥 IGMP snooping / 组播泛洪 / IGMP proxy / 组播查询器；MLD snooping / MLD proxy 收进「高级组播」折叠 |
+
+> **PKG_RELEASE 52 起的页面补充。** 「快速设置」只切换透传方式与组播查询器，不写入任何 VLAN 号；
+> VLAN 仍按运营商要求手填。`mcast_flood` 默认关闭，只在单线复用且配置了独立光猫组播 VLAN 时出现，
+> 打开后 `iptv-trunk-multicast` 把下联口设为 `mcast_flood on mcast_router 1`，用于直播约四分钟后
+> 中断的线路。健康卡片的检查项 id 固定为 `config` / `mux-up1` / `br-mux-1` / `mux-dn1` / `filter` /
+> `mux-mc1` / `relay-zone` / `fdb`；专用口模式下同一组 id 描述 `br-iptv` 与该模式的下联口。
+> 三个 VLAN 字段与语音 VLAN 的冲突在页面保存前就会拦下（后端 `check_voice_vlan()` 仍是最后一道）。
+
+> **2026-11-24 XG2010G 实机复验。** `rc.common` 的实际入口是 `restart()`，没有
+> `restart_service()` 钩子；已验证删除 nft 表与 `mux-mc1` 后 restart 能恢复交接。
+> 健康脚本读取 `brport/multicast_flood`，下联 RX 表示机顶盒发来的流量，TX 用于页面下联速率；
+> 无载波显示待检查，端口必须属于目标网桥，无独立组播 VLAN 的 trunk 不要求分流过滤表。
+> 页面在 `renderContents()` 后重建附加控件，保存与重置保留健康卡片；隐藏字段使用 `retain`
+> 保留原配置。实机未接光纤，未覆盖运营商 A/B 认证、真实节目流及长时间播放。
+>
+> 健康脚本为每条检查补充稳定的 `code` 与 `args`，LuCI 使用中文翻译模板格式化；
+> `detail` 保留原始诊断文字，供命令行和未知消息回退使用。链路状态、配置错误、
+> 过滤器与下联设备详情均由页面翻译，接口名、VLAN 号和 MAC 地址保持原值。
+> `node tests/iptv-i18n.js` 检查本页译文覆盖与诊断格式；`tests/iptv-status.sh`
+> 在空网络命名空间中检查状态码、参数和 JSON 转义。
 
 > **PKG_RELEASE 29 起拆成两张卡片。** 26 起是一个平铺卡片、中间夹一行 `IPv4 / IPv6 multicast`
 > （`form.DummyValue`，`cfgvalue` 返回空串，只看标签）作分隔。那行只是标签列的一行文字，读起来
@@ -1123,6 +1144,7 @@ L2B 表项的入口和出口 VLAN 与报告所用 VLAN 一致；不会为新频�
 | `Makefile` | 新增 `+firewall4 +kmod-nft-bridge +omcproxy` 依赖（IPTV 迁入），本次再加 `+kmod-nft-offload +ppp-mod-pppoe`（卸载与拨号），`PKG_RELEASE` 6 → 7 |
 | `po/zh_Hans/onu.po` | 新增与更新译文，并入原 `iptv.po`；补齐单线复用与组播转单播的 27 条译文；本次再补上网业务页约 26 条（上网方式 / 桥接 / 系统拨号 / Internet VLAN / LAN ports / 硬件卸载 / Derived devices 等） |
 | `luci-app-iptv/` | 整包删除 |
+| `root/usr/libexec/iptv-status`、`root/usr/libexec/iptv-trunk-multicast`、`root/etc/init.d/iptv`、`view/onu/iptv.js`、`view/onu/onu.css`、`root/etc/config/onu-iptv` | **PKG_RELEASE 52**：新增链路健康脚本（`status` 只读 / `fix` 重新同步交接，输出单行 JSON，ACL 只授权这两个子命令）；`iptv.js` 增加 PON 上联只读行、跨页语音 VLAN 校验、快速拓扑预设、高级组播折叠与健康卡片；`mcast_flood`（默认 0）由 `iptv-trunk-multicast` 落实为下联口 `mcast_flood on mcast_router 1`；`init.d/iptv` 覆盖 `restart()` 走 `iptv-apply restart`，避免 `rc.common` 的 restart 落到 boot 路径；`iptv-apply` 新增 `capture_static_address()`，重写受管段前保留用户手填的静态地址 |
 
 > 硬件身份页的依赖条件从「存在 `/tmp/pon-board-identity.available`」放宽为「存在 `pon` 配置」，
 > 否则合并后没有板级身份的机型会整个丢掉 ONU 身份入口。板级身份与校准数据各自独立降级：

@@ -8,7 +8,7 @@
 'require view';
 
 var STYLESHEET = 'view/onu/onu.css';
-var STYLESHEET_REV = '20261118e';
+var STYLESHEET_REV = '20261122a';
 
 /*
  * The PON views follow luci-theme-argon: cards, tables, buttons and the type

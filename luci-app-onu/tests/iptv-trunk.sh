@@ -3,10 +3,12 @@
 # Requires iproute2, nft, OpenWrt uci and unprivileged user namespaces.
 set -eo pipefail
 
-if [ "${1:-}" != isolated ]; then
-	exec unshare -Urnm bash "$0" isolated
-fi
-mount -t sysfs sysfs /sys
+case "${1:-}" in
+	isolated) mount -t sysfs sysfs /sys ;;
+	# ip netns exec already supplies a private network and sysfs mount.
+	netns) ;;
+	*) exec unshare -Urnm bash "$0" isolated ;;
+esac
 if ! nft add table bridge iptv_probe; then
 	echo 'Kernel does not support the nftables bridge family' >&2
 	exit 77
@@ -26,7 +28,7 @@ check_voice_port() { :; }
 
 uci_bin=$(command -v uci)
 mkdir "$work/delta"
-touch "$work/network" "$work/onu-iptv"
+touch "$work/network" "$work/onu-iptv" "$work/firewall"
 # Also make this function available to the helper's shell.
 export work uci_bin
 uci() { "$uci_bin" -c "$work" -C "$work" -t "$work/delta" "$@"; }
@@ -43,7 +45,9 @@ SERVICE_VLAN=0297 MULTICAST_VLAN=04035 IGMP_VLAN=stale
 IGMP_SNOOPING=0 MLD_SNOOPING=0 MULTICAST_QUERIER=0 PROXY_ACTIVE=0
 UNICAST=1 UNICAST_ADDR=''
 for dev in "$UPLINK" "$TRUNK_PORT" "$LAN_PORT"; do
-	ip link add "$dev" type dummy
+	# Stripped device images may omit kmod-dummy; an empty bridge also works
+	# as an isolated VLAN parent (IPTV_TEST_LINK_TYPE=bridge).
+	ip link add "$dev" type "${IPTV_TEST_LINK_TYPE:-dummy}"
 	ip link set "$dev" up
 done
 validate_config
@@ -67,6 +71,21 @@ expect "$(uci get network.mux_br1.ports)" 'mux-up1 mux-dn1'
 expect_missing network.mux_up2
 expect_missing network.mux_iptv_2
 
+# A static address on the relay interface is user input: it must survive the
+# managed-section sweep when no unicast address overrides it.
+uci set network.mux_iptv_1=interface
+uci set network.mux_iptv_1.proto=static
+uci set network.mux_iptv_1.ipaddr=10.10.30.2
+uci set network.mux_iptv_1.netmask=255.255.255.0
+UNICAST_ADDR=''
+capture_static_address
+remove_managed_network
+write_trunk_network
+expect "$(uci get network.mux_iptv_1.proto)" static
+expect "$(uci get network.mux_iptv_1.ipaddr)" 10.10.30.2
+expect "$(uci get network.mux_iptv_1.netmask)" 255.255.255.0
+STATIC_SECTION='' STATIC_IPADDR='' STATIC_NETMASK=''
+
 uci set onu-iptv.config=iptv
 uci set onu-iptv.config.enabled=1
 uci set onu-iptv.config.mode=trunk
@@ -85,6 +104,15 @@ run_helper sync
 test -e /sys/class/net/br-mux-1/brif/mux-mc1
 ip -d -o link show dev mux-mc1 | grep -q 'id 4035 '
 expect "$(cat /sys/class/net/mux-dn1/brport/multicast_router)" 0
+expect "$(cat /sys/class/net/mux-dn1/brport/multicast_flood)" 0
+
+# The page switch turns the downstream port into a multicast router port.
+uci set onu-iptv.config.mcast_flood=1
+run_helper sync
+expect "$(cat /sys/class/net/mux-dn1/brport/multicast_flood)" 1
+expect "$(cat /sys/class/net/mux-dn1/brport/multicast_router)" 1
+uci set onu-iptv.config.mcast_flood=0
+
 nft delete table bridge iptv
 if run_helper sync 2>/dev/null; then fail 'Attached without the firewall filter'; fi
 test ! -e /sys/class/net/mux-mc1
@@ -100,7 +128,13 @@ remove_managed_network
 write_trunk_network
 expect "$(uci get network.mux_dn1.vid)" 1750
 expect "$(uci get network.mux_up1.vid)" 1750
+uci set onu-iptv.config.service_vlan=1750
 uci set onu-iptv.config.multicast_vlan=2999
+ip link del mux-up1
+ip link del mux-dn1
+ip link add link pon0 name mux-up1 type vlan id 1750
+ip link add link lan1 name mux-dn1 type vlan id 1750
+for dev in mux-up1 mux-dn1; do ip link set "$dev" master br-mux-1 up; done
 run_helper sync
 test -e /sys/class/net/br-mux-1/brif/mux-mc1
 ip -d -o link show dev mux-mc1 | grep -q 'id 2999 '
@@ -111,7 +145,7 @@ if (MULTICAST_VLAN=01750; validate_config) 2>/dev/null; then fail 'Accepted equa
 # by firewall4, so local multicast consumers (the relay, or an rtp2httpd
 # instance owned by the naoki66-iptvserver coordinator with the relay option
 # off) would starve: packets reach the bridge but sockets stay empty.
-uci -q delete firewall.iptv_relay_zone
+uci -q delete firewall.iptv_relay_zone || :
 UNICAST=0
 resolve_unicast
 write_unicast_firewall_zone

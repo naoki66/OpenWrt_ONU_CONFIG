@@ -198,7 +198,10 @@ PKG_VERSION:=0.1.0
 # 48: add a read-only PPPoE diagnosis card with manual refresh.
 # 49: enable bridge-nf-filter-pppoe-tagged while bridging (PPPoE offload) and
 #     disable MAC learning on every downstream multicast VLAN port.
-PKG_RELEASE:=51
+# 52: add a link health card, cross-page VLAN checks and a quick setup; keep a
+#     user static relay address and make the downstream multicast flood opt-in.
+#     Translate health details using stable status codes and format arguments.
+PKG_RELEASE:=52
 
 PKG_LICENSE:=Apache-2.0 GPL-2.0-only
 
