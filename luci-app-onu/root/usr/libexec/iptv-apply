@@ -2,11 +2,17 @@
 # SPDX-License-Identifier: Apache-2.0
 
 . /lib/functions.sh
+. /usr/libexec/onu-lan-ownership.sh
 
 ACTION="${1:-reload}"
 NFT_FILE="/etc/iptv.nft"
 PROXY_INIT="/etc/init.d/omcproxy"
-UNICAST_INIT="/etc/init.d/rtp2httpd"
+
+# Gateway metric of every IPTV interface. The IPTV link shares the operator's
+# access network with the voice link, but the internet WAN owns the default
+# route: no IPTV interface may publish its own gateway as the default one, and
+# the high metric keeps everything this link does install behind the WAN.
+IPTV_METRIC='2000'
 
 # Managed section/device naming. UCI section names accept [A-Za-z0-9_] only
 # (no hyphens - uci rejects them), while kernel device names may carry them.
@@ -21,14 +27,9 @@ BR_DEV_SEC='br_iptv_dev'
 BR_IFACE='br_iptv'
 BR_MC_IFACE='br_iptv_mc'
 BR_IGMP_IFACE='br_iptv_igmp'
-# Single cable (trunk) mode = MUX-IPTV. Per handed-over VLAN, named by its
-# 1-based position <n> in the handed-over list instead of by VLAN ID, so the
-# interface page never exposes operator VLAN numbers:
-#   sections: mux_up<n> / mux_dn<n> / mux_br<n>, interface mux_iptv_<n>
-#   devices:  mux-up<n> / mux-dn<n>, bridge br-mux-<n>
-# The VLAN ID stays only in the .vid option of the 8021q device section and in
-# onu-iptv's unicast_vlan; indices are re-derived on every apply and the whole
-# managed set is swept first, so list edits never leave stale sections.
+# Single cable mode hands over only the service VID on the LAN trunk. Keep
+# the existing mux-1 names; a separate multicast VID is a PON-only input.
+TRUNK_MC_HELPER='/usr/libexec/iptv-trunk-multicast'
 
 fail() {
 	logger -t iptv "$*"
@@ -69,16 +70,11 @@ load_iptv_config() {
 	config_get MODE config mode bridge
 	config_get LAN_PORT config lan_port
 	config_get TRUNK_PORT config trunk_port
-	config_get TRUNK_VLANS config trunk_vlans
 	config_get UPLINK config uplink pon0
 	config_get SERVICE_VLAN config service_vlan
 	config_get MULTICAST_VLAN config multicast_vlan
 	config_get IGMP_VLAN config igmp_vlan
 	config_get_bool IGMP_SNOOPING config igmp_snooping 1
-	config_get_bool XPON_SNOOPING config xpon_snooping 0
-	config_get_bool XPON_FAST_LEAVE config xpon_fast_leave 0
-	config_get_bool XPON_MVLAN config xpon_mvlan 0
-	config_get XPON_MVLAN_LIST config xpon_mvlan_list
 	config_get_bool MLD_SNOOPING config mld_snooping 0
 	config_get_bool IGMP_PROXY config igmp_proxy 0
 	config_get_bool MLD_PROXY config mld_proxy 0
@@ -86,7 +82,6 @@ load_iptv_config() {
 	config_get_bool UNICAST config unicast 0
 	config_get UNICAST_PORT config unicast_port 5140
 	config_get UNICAST_ADDR config unicast_addr
-	config_get UNICAST_VLAN_OVERRIDE config unicast_vlan
 }
 
 # The internet page owns every port of its bridge in bridged mode; in the
@@ -157,43 +152,20 @@ check_internet_port() {
 	done
 }
 
-# True when the internet bridge owns the port. find_old_iptv_port() uses it so
-# a port the internet page took over is not handed back to br-lan behind its
-# back.
-internet_owns_port() {
-	local port
-
-	[ -n "$1" ] || return 1
-	[ "$NET_ENABLED" -eq 1 ] || return 1
-	[ "$NET_MODE" = 'bridge' ] || return 1
-
-	for port in $NET_PORTS; do
-		[ "$1" = "$port" ] && return 0
-	done
-
-	return 1
-}
-
-# A VLAN handed over by both pages would be bridged twice on (possibly) the
-# same wire; the voice VLAN must stay unique. In trunk mode every handed-over
-# VLAN counts, hence the check runs after resolve_trunk_vlans().
+# A PON VLAN must not be attached to two different services.
 check_voice_vlan() {
 	local vid
 
+	[ "$ENABLED" -eq 1 ] || return 0
 	[ "$VOICE_ENABLED" -eq 1 ] || return 0
 	[ -n "$VOICE_VLAN" ] || return 0
 
-	if [ "$MODE" = 'trunk' ]; then
-		for vid in $TRUNK_VLAN_LIST; do
-			[ "$vid" != "$VOICE_VLAN" ] ||
-				fail "VLAN $vid already carries the voice service"
-		done
-	else
-		for vid in "$SERVICE_VLAN" "$MULTICAST_VLAN" "$IGMP_VLAN"; do
-			[ -n "$vid" ] || continue
-			[ "$vid" != "$VOICE_VLAN" ] ||
-				fail "VLAN $vid already carries the voice service"
-		done
+	for vid in "$SERVICE_VLAN" "$MULTICAST_VLAN"; do
+		[ -n "$vid" ] && [ "$vid" -eq "$VOICE_VLAN" ] &&
+			fail "VLAN $vid already carries the voice service"
+	done
+	if [ "$MODE" = 'bridge' ] && [ -n "$IGMP_VLAN" ] && [ "$IGMP_VLAN" -eq "$VOICE_VLAN" ]; then
+		fail "VLAN $IGMP_VLAN already carries the voice service"
 	fi
 }
 
@@ -205,23 +177,6 @@ find_br_lan() {
 	[ "$name" = "br-lan" ] && BR_LAN_SECTION="$section"
 }
 
-find_old_iptv_port() {
-	local port
-	local ports
-
-	# Current name first, then the pre-rename luci_iptv_bridge of older builds,
-	# so upgrading restores the STB port back into br-lan on the first apply.
-	config_get ports "$BR_DEV_SEC" ports
-	[ -z "$ports" ] && config_get ports luci_iptv_bridge ports
-	for port in $ports; do
-		case "$port" in
-			ct-iptv-svc|ct-iptv-mc|ct-iptv-igmp) continue ;;
-		esac
-		# A port the internet bridge took over is not ours to hand back.
-		internet_owns_port "$port" && continue
-		OLD_LAN_PORT="$port"
-	done
-}
 
 detach_from_device() {
 	local section="$1"
@@ -229,7 +184,11 @@ detach_from_device() {
 
 	config_get ports "$section" ports
 	for port in $ports; do
-		[ "$port" = "$LAN_PORT" ] && uci -q del_list "network.$section.ports=$port"
+		[ "$port" = "$LAN_PORT" ] || continue
+		if [ "$section" = "$BR_LAN_SECTION" ]; then
+			onu_lan_remember "$section" "$port"
+		fi
+		uci -q del_list "network.$section.ports=$port"
 	done
 }
 
@@ -244,6 +203,8 @@ detach_from_interface() {
 	esac
 
 	config_get device "$section" device
+	# Keep the device reference until the new bridge can reclaim this helper.
+	[ "$(uci -q get "network.$section.onu_orphan")" != '1' ] || return 0
 	config_get ifnames "$section" ifname
 	[ "$device" = "$LAN_PORT" ] && uci -q delete "network.$section.device"
 
@@ -255,24 +216,29 @@ detach_from_interface() {
 
 detach_from_bridge_vlan() {
 	local section="$1"
-	local ports token base
+	local ports token base bridge
 
 	config_get ports "$section" ports
+	config_get bridge "$section" device
 	for token in $ports; do
 		base="${token%%:*}"
-		[ "$base" = "$LAN_PORT" ] && uci -q del_list "network.$section.ports=$token"
+		[ "$base" = "$LAN_PORT" ] || continue
+		if [ "$bridge" = br-lan ]; then
+			onu_lan_remember "$section" "$token"
+		fi
+		uci -q del_list "network.$section.ports=$token"
 	done
 }
 
-# Single cable mode hands the VLANs over tagged, so it never owns a LAN port.
+# Single cable mode hands the service VLAN over tagged, leaving the LAN port in br-lan.
 detach_lan_port() {
 	[ "$MODE" = 'bridge' ] || return 0
 	[ -n "$LAN_PORT" ] || return 0
+	onu_lan_track "$LAN_PORT"
 
 	config_foreach detach_from_device device
 	config_foreach detach_from_interface interface
 	config_foreach detach_from_bridge_vlan bridge-vlan
-	remove_selected_port_from_br_lan
 }
 
 validate_config() {
@@ -281,14 +247,19 @@ validate_config() {
 	validate_ifname "$UPLINK" || fail "Invalid uplink device name"
 	[ -e "/sys/class/net/$UPLINK" ] || fail "Uplink device $UPLINK was not found"
 	validate_vlan "$SERVICE_VLAN" || fail "Service VLAN must be between 1 and 4094"
+	SERVICE_VLAN="${SERVICE_VLAN#"${SERVICE_VLAN%%[!0]*}"}"
 
 	if [ -n "$MULTICAST_VLAN" ]; then
 		validate_vlan "$MULTICAST_VLAN" || fail "Multicast VLAN must be between 1 and 4094"
-		[ "$MULTICAST_VLAN" != "$SERVICE_VLAN" ] || fail "Leave the multicast VLAN empty when it matches the service VLAN"
+		[ "$MULTICAST_VLAN" -ne "$SERVICE_VLAN" ] || fail "Leave the multicast VLAN empty when it matches the service VLAN"
+		MULTICAST_VLAN="${MULTICAST_VLAN#"${MULTICAST_VLAN%%[!0]*}"}"
 	fi
-	[ -z "$IGMP_VLAN" ] || validate_vlan "$IGMP_VLAN" || fail "IGMP upstream VLAN must be between 1 and 4094"
 
 	if [ "$MODE" = 'bridge' ]; then
+		if [ -n "$IGMP_VLAN" ]; then
+			validate_vlan "$IGMP_VLAN" || fail "IGMP upstream VLAN must be between 1 and 4094"
+			IGMP_VLAN="${IGMP_VLAN#"${IGMP_VLAN%%[!0]*}"}"
+		fi
 		validate_ifname "$LAN_PORT" || fail "Invalid LAN port name"
 		[ "$LAN_PORT" != "$UPLINK" ] || fail "The LAN port and uplink must be different devices"
 		[ -e "/sys/class/net/$LAN_PORT" ] || fail "LAN port $LAN_PORT was not found"
@@ -303,49 +274,9 @@ validate_config() {
 	fi
 }
 
-# An empty list falls back to the VLANs configured on the other tabs, so the
-# single cable mode works without repeating them.
-resolve_trunk_vlans() {
-	local vid seen
-
-	TRUNK_VLAN_LIST=''
-	[ "$MODE" = 'trunk' ] || return 0
-
-	if [ -z "$TRUNK_VLANS" ]; then
-		TRUNK_VLANS="$SERVICE_VLAN"
-		[ -n "$MULTICAST_VLAN" ] && TRUNK_VLANS="$TRUNK_VLANS $MULTICAST_VLAN"
-		if [ -n "$IGMP_VLAN" ] && [ "$IGMP_VLAN" != "$SERVICE_VLAN" ] && [ "$IGMP_VLAN" != "$MULTICAST_VLAN" ]; then
-			TRUNK_VLANS="$TRUNK_VLANS $IGMP_VLAN"
-		fi
-	fi
-
-	for vid in $TRUNK_VLANS; do
-		validate_vlan "$vid" || fail "VLAN $vid must be between 1 and 4094"
-		for seen in $TRUNK_VLAN_LIST; do
-			[ "$seen" = "$vid" ] && continue 2
-		done
-		TRUNK_VLAN_LIST="${TRUNK_VLAN_LIST:+$TRUNK_VLAN_LIST }$vid"
-	done
-
-	[ -n "$TRUNK_VLAN_LIST" ] || fail "The trunk needs at least one VLAN"
-}
-
-# 1-based position of a VLAN ID in the handed-over list, used to derive the
-# VLAN-free mux-* names. Empty when the VLAN is not handed over.
-mux_index_of_vid() {
-	local want="$1"
-	local vid idx=0
-
-	for vid in $TRUNK_VLAN_LIST; do
-		idx=$((idx + 1))
-		[ "$vid" = "$want" ] && { echo "$idx"; return 0; }
-	done
-
-	return 1
-}
-
 resolve_igmp_port() {
 	IGMP_PORT='ct-iptv-svc'
+	[ "$MODE" = 'bridge' ] || return 0
 	[ -n "$MULTICAST_VLAN" ] && IGMP_PORT='ct-iptv-mc'
 
 	[ -n "$IGMP_VLAN" ] || return
@@ -371,7 +302,7 @@ resolve_proxy() {
 
 	if [ "$MODE" = 'trunk' ]; then
 		[ "$IGMP_PROXY" -eq 1 ] || [ "$MLD_PROXY" -eq 1 ] || return 0
-		warn "The multicast proxy cannot run in single cable mode; the VLANs are handed over unmodified"
+		warn "The multicast proxy cannot run in single cable mode; IGMP stays on the service VLAN"
 		return 0
 	fi
 
@@ -402,6 +333,9 @@ resolve_snooping() {
 	SNOOPING=0
 	[ "$IGMP_SNOOPING" -eq 1 ] && SNOOPING=1
 	[ "$MLD_SNOOPING" -eq 1 ] && SNOOPING=1
+	if [ "$MODE" = 'trunk' ] && [ -n "$MULTICAST_VLAN" ]; then
+		SNOOPING=1
+	fi
 
 	if [ "$SNOOPING" -eq 1 ] && [ "$MULTICAST_QUERIER" -ne 1 ]; then
 		warn "Multicast snooping is on without a querier; group memberships time out and the stream may stop"
@@ -412,92 +346,17 @@ resolve_snooping() {
 	fi
 }
 
-# Single cable mode builds one bridge per handed-over VLAN, so the relay can be
-# pointed at a VLAN of its own instead of following the multicast VLAN. Only the
-# VLANs actually handed over on the trunk get a bridge, so the override is
-# checked against the trunk list rather than trusted: a relay bound to a bridge
-# that does not exist never receives a single packet.
-#
-# Outside single cable mode there is no per-VLAN bridge to pick from, so the
-# setting cannot apply. It is ignored with a warning instead of failing the
-# apply: the value stays valid for whenever the mode is switched back.
-resolve_unicast_vlan() {
-	local vid
-
-	[ -n "$UNICAST_VLAN_OVERRIDE" ] || return 0
-
-	if [ "$MODE" != 'trunk' ]; then
-		warn "unicast_vlan needs single cable mode; the relay VLAN follows the bridge"
-		UNICAST_VLAN_OVERRIDE=''
-		return 0
-	fi
-
-	validate_vlan "$UNICAST_VLAN_OVERRIDE" ||
-		fail "unicast_vlan must be a VLAN ID between 1 and 4094"
-
-	for vid in $TRUNK_VLAN_LIST; do
-		[ "$vid" = "$UNICAST_VLAN_OVERRIDE" ] && return 0
-	done
-
-	fail "VLAN $UNICAST_VLAN_OVERRIDE is not handed over on the trunk; add it to the handed over VLANs or clear unicast_vlan"
-}
-
-# The relay has to listen on a bridge, never on one of its member ports: frames
-# reaching a bridge port are handled by the bridge and never hit the local
-# stack on that port.
-#
-# Relay VLAN resolution in single cable mode, in order:
-#   1. explicit unicast_vlan (validated by resolve_unicast_vlan() to be one of
-#      the handed-over VLANs);
-#   2. the multicast VLAN, when it is handed over;
-#   3. the service VLAN, when it is handed over;
-#   4. the first handed-over VLAN (only reachable with a custom trunk list
-#      that excludes both defaults), with a warning.
-# Steps 2/3 must be checked against the trunk list: only handed-over VLANs get
-# a br-mux-<n> bridge, so binding anything else would leave the relay deaf.
-resolve_relay_vlan() {
-	local cand vid
-
-	[ "$MODE" = 'trunk' ] || return 0
-
-	UNICAST_VLAN="$UNICAST_VLAN_OVERRIDE"
-	[ -n "$UNICAST_VLAN" ] && return 0
-
-	for cand in "$MULTICAST_VLAN" "$SERVICE_VLAN"; do
-		[ -n "$cand" ] || continue
-		for vid in $TRUNK_VLAN_LIST; do
-			if [ "$vid" = "$cand" ]; then
-				UNICAST_VLAN="$cand"
-				return 0
-			fi
-		done
-		warn "Relay VLAN default '$cand' is not handed over on the trunk"
-	done
-
-	# TRUNK_VLAN_LIST is guaranteed non-empty by resolve_trunk_vlans().
-	UNICAST_VLAN="${TRUNK_VLAN_LIST%% *}"
-	warn "Neither the multicast nor the service VLAN is handed over; the relay listens on VLAN $UNICAST_VLAN instead"
-}
-
 resolve_unicast() {
 	UNICAST_ACTIVE=0
 	UNICAST_DEV=''
 	UNICAST_IFACE=''
-	UNICAST_VLAN=''
 
 	[ "$ENABLED" -eq 1 ] || return 0
 	[ "$UNICAST" -eq 1 ] || return 0
 
-	resolve_unicast_vlan
-
 	if [ "$MODE" = 'trunk' ]; then
-		local mux_idx
-
-		resolve_relay_vlan
-		mux_idx="$(mux_index_of_vid "$UNICAST_VLAN")" ||
-			fail "Relay VLAN $UNICAST_VLAN has no mux bridge"
-		UNICAST_DEV="br-mux-$mux_idx"
-		UNICAST_IFACE="mux_iptv_$mux_idx"
+		UNICAST_DEV='br-mux-1'
+		UNICAST_IFACE='mux_iptv_1'
 	elif [ "$PROXY_ACTIVE" -eq 1 ]; then
 		UNICAST_DEV="$PROXY_UPLINK_DEV"
 		UNICAST_IFACE="$PROXY_UPLINK_IFACE"
@@ -507,7 +366,6 @@ resolve_unicast() {
 	fi
 
 	[ -n "$UNICAST_PORT" ] || UNICAST_PORT='5140'
-	[ -x "$UNICAST_INIT" ] || warn "rtp2httpd is not installed; the relay settings are stored but not started"
 
 	if [ -z "$UNICAST_ADDR" ]; then
 		warn "The relay has no address on $UNICAST_DEV; without one the ONU cannot join the multicast groups itself"
@@ -519,23 +377,48 @@ resolve_unicast() {
 write_nft_rules() {
 	local tmp
 
-	tmp="$(mktemp /etc/iptv.nft.XXXXXX)" || fail "Cannot create nftables staging file"
+	tmp="$(mktemp "$NFT_FILE.XXXXXX")" || fail "Cannot create nftables staging file"
 
 	if [ "$ENABLED" -ne 1 ]; then
 		cat >"$tmp" <<'EOF'
 # IPTV bridge inactive.
 EOF
-	elif [ "$MODE" = 'trunk' ]; then
-		# One bridge per VLAN already isolates the services, there is nothing
-		# left to filter between them.
+	elif [ "$MODE" = 'trunk' ] && [ -z "$MULTICAST_VLAN" ]; then
 		cat >"$tmp" <<'EOF'
-# Single cable mode: every VLAN got its own bridge, no service filter needed.
+# Single cable mode with no separate PON multicast VLAN.
+table bridge iptv
+delete table bridge iptv
+EOF
+	elif [ "$MODE" = 'trunk' ]; then
+		cat >"$tmp" <<'EOF'
+table bridge iptv
+delete table bridge iptv
+
+table bridge iptv {
+	chain multicast_ingress {
+		type filter hook prerouting priority -200; policy accept;
+		iifname "mux-mc1" ether type ip ip daddr 224.0.0.0/4 ip protocol udp counter accept
+		iifname "mux-mc1" counter drop
+	}
+
+	chain multicast_forward {
+		type filter hook forward priority filter; policy accept;
+		oifname "mux-mc1" counter drop
+		iifname "mux-mc1" oifname "mux-dn1" ether type ip ip daddr 224.0.0.0/4 ip protocol udp counter accept
+		iifname "mux-mc1" counter drop
+	}
+
+	chain multicast_output {
+		type filter hook output priority filter; policy accept;
+		oifname "mux-mc1" counter drop
+	}
+}
 EOF
 	else
 		cat >"$tmp" <<EOF
-# Flush the table so repeated firewall reloads use the current rules.
+# Replace the table so switching modes removes the previous hooks as well.
 table bridge iptv
-flush table bridge iptv
+delete table bridge iptv
 
 table bridge iptv {
 	chain iptv_forward {
@@ -587,18 +470,7 @@ EOF
 	mv -f "$tmp" "$NFT_FILE"
 }
 
-restore_old_lan_port() {
-	[ -n "$OLD_LAN_PORT" ] || return
-	[ -n "$BR_LAN_SECTION" ] || return
 
-	uci -q del_list "network.$BR_LAN_SECTION.ports=$OLD_LAN_PORT"
-	uci -q add_list "network.$BR_LAN_SECTION.ports=$OLD_LAN_PORT"
-}
-
-remove_selected_port_from_br_lan() {
-	[ -n "$BR_LAN_SECTION" ] || return
-	uci -q del_list "network.$BR_LAN_SECTION.ports=$LAN_PORT"
-}
 
 # Every managed section is prefixed, so a single sweep drops both the current
 # br_iptv* / mux_* sections and the per VLAN sections of a previous single
@@ -648,6 +520,12 @@ configure_interface_address() {
 
 	uci set "network.$section.auto"='1'
 	uci set "network.$section.delegate"='0'
+	# defaultroute=0 keeps the interface gateway out of the default route, and
+	# the high metric deprioritises every route this link does install: the
+	# internet WAN must stay the default path even when the relay address makes
+	# the IPTV link look like a routed uplink.
+	uci set "network.$section.defaultroute"='0'
+	uci set "network.$section.metric"="$IPTV_METRIC"
 
 	if [ "$UNICAST_ACTIVE" -eq 1 ] && [ "$UNICAST_DEV" = "$device" ] && [ -n "$UNICAST_ADDR" ]; then
 		ip="${UNICAST_ADDR%%/*}"
@@ -669,36 +547,30 @@ configure_interface_address() {
 }
 
 write_trunk_network() {
-	local vid idx=0
+	uci set network.mux_up1='device'
+	uci set network.mux_up1.type='8021q'
+	uci set network.mux_up1.ifname="$UPLINK"
+	uci set network.mux_up1.vid="$SERVICE_VLAN"
+	uci set network.mux_up1.name='mux-up1'
 
-	for vid in $TRUNK_VLAN_LIST; do
-		idx=$((idx + 1))
+	uci set network.mux_dn1='device'
+	uci set network.mux_dn1.type='8021q'
+	uci set network.mux_dn1.ifname="$TRUNK_PORT"
+	uci set network.mux_dn1.vid="$SERVICE_VLAN"
+	uci set network.mux_dn1.name='mux-dn1'
 
-		uci set "network.mux_up$idx"='device'
-		uci set "network.mux_up$idx.type"='8021q'
-		uci set "network.mux_up$idx.ifname"="$UPLINK"
-		uci set "network.mux_up$idx.vid"="$vid"
-		uci set "network.mux_up$idx.name"="mux-up$idx"
+	uci set network.mux_br1='device'
+	uci set network.mux_br1.type='bridge'
+	uci set network.mux_br1.name='br-mux-1'
+	uci set network.mux_br1.stp='0'
+	uci set network.mux_br1.igmp_snooping="$SNOOPING"
+	uci set network.mux_br1.multicast_querier="$MULTICAST_QUERIER"
+	uci add_list network.mux_br1.ports='mux-up1'
+	uci add_list network.mux_br1.ports='mux-dn1'
 
-		uci set "network.mux_dn$idx"='device'
-		uci set "network.mux_dn$idx.type"='8021q'
-		uci set "network.mux_dn$idx.ifname"="$TRUNK_PORT"
-		uci set "network.mux_dn$idx.vid"="$vid"
-		uci set "network.mux_dn$idx.name"="mux-dn$idx"
-
-		uci set "network.mux_br$idx"='device'
-		uci set "network.mux_br$idx.type"='bridge'
-		uci set "network.mux_br$idx.name"="br-mux-$idx"
-		uci set "network.mux_br$idx.stp"='0'
-		uci set "network.mux_br$idx.igmp_snooping"="$SNOOPING"
-		uci set "network.mux_br$idx.multicast_querier"="$MULTICAST_QUERIER"
-		uci add_list "network.mux_br$idx.ports"="mux-up$idx"
-		uci add_list "network.mux_br$idx.ports"="mux-dn$idx"
-
-		uci set "network.mux_iptv_$idx"='interface'
-		uci set "network.mux_iptv_$idx.device"="br-mux-$idx"
-		configure_interface_address "mux_iptv_$idx" "br-mux-$idx"
-	done
+	uci set network.mux_iptv_1='interface'
+	uci set network.mux_iptv_1.device='br-mux-1'
+	configure_interface_address mux_iptv_1 br-mux-1
 }
 
 write_bridge_network() {
@@ -714,6 +586,16 @@ write_bridge_network() {
 		uci set "network.$BR_MC_VLAN_SEC.ifname"="$UPLINK"
 		uci set "network.$BR_MC_VLAN_SEC.vid"="$MULTICAST_VLAN"
 		uci set "network.$BR_MC_VLAN_SEC.name"='ct-iptv-mc'
+		# The multicast VLAN port only ever carries downstream multicast, and
+		# the multicast stream source MAC is the operator gateway MAC. The
+		# bridge FDB is not VLAN aware, so learning it here moves the return
+		# unicast path off the service port; the service filter then drops
+		# those frames and the set-top box stalls. Carrying IGMP on the same
+		# VLAN does not need learning either - group traffic is addressed by
+		# multicast MAC and flooded, not looked up.
+		if [ "$PROXY_ACTIVE" -eq 0 ]; then
+			uci set "network.$BR_MC_VLAN_SEC.learning"='0'
+		fi
 	fi
 
 	if [ "$IGMP_PORT" = 'ct-iptv-igmp' ]; then
@@ -760,10 +642,14 @@ write_bridge_network() {
 }
 
 write_network_config() {
-	restore_old_lan_port
+	onu_lan_track_bridge "$BR_DEV_SEC"
+	onu_lan_track_bridge luci_iptv_bridge
 	remove_managed_network
 
 	if [ "$ENABLED" -eq 1 ]; then
+		if [ "$MODE" = trunk ]; then
+			onu_lan_return_released "$TRUNK_PORT"
+		fi
 		# A dedicated STB port needs exclusive netifd ownership.
 		detach_lan_port
 
@@ -774,6 +660,8 @@ write_network_config() {
 		fi
 	fi
 
+	onu_lan_return_released
+	onu_lan_cleanup_helpers
 	uci commit network || fail "Cannot save network configuration"
 }
 
@@ -815,33 +703,40 @@ write_proxy_firewall_zone() {
 	uci commit firewall || fail "Cannot save firewall configuration"
 }
 
-# The relay gets a zone of its own: an interface without one is dropped by
-# firewall4, so the ONU would never receive the multicast it joined. It only
-# consumes the streams locally, hence input ACCEPT but no forwarding - unlike
-# the proxy zone, which has to let the kernel route multicast between sides.
+# The IPTV zone is always created, unconditionally: an interface without a
+# zone is dropped by firewall4, so a local multicast consumer - the relay, or
+# an rtp2httpd instance owned by the naoki66-iptvserver coordinator joining
+# the groups with the relay option off - would never receive the streams.
+# Diagnosed on a real XG-040G deployment (2026-11): packets reach the bridge
+# (tcpdump sees them, the kernel MDB carries the group) while the sockets stay
+# empty, because fw4's input chain has policy drop and an interface without a
+# zone never reaches it. The zone only consumes streams locally, hence input
+# ACCEPT but no forwarding - unlike the proxy zone, which has to let the
+# kernel route multicast between sides.
 write_unicast_firewall_zone() {
+	# `iptv_relay` is the section key used before the rename to `iptv_relay_zone`;
+	# leaving it behind duplicates the zone name and makes fw4 drop the new one.
+	uci -q delete firewall.iptv_relay
 	uci -q delete firewall.iptv_relay_zone
 	uci -q delete firewall.luci_iptv_relay_zone
 
-	RELAY_ZONE=0
-	[ "$UNICAST_ACTIVE" -eq 1 ] && RELAY_ZONE=1
-
-	# With a proxy running the relay listens on the proxy uplink, and the iptv
-	# zone already covers it. An interface must not sit in two zones.
-	if [ "$PROXY_ACTIVE" -eq 1 ]; then
-		case "$UNICAST_IFACE" in
-			"$BR_IFACE"|"$BR_MC_IFACE"|"$BR_IGMP_IFACE") RELAY_ZONE=0 ;;
-		esac
+	# resolve_unicast() leaves UNICAST_IFACE empty when the relay option is
+	# off; the zone then targets the interface a local consumer would join on:
+	# the mux interface in single cable mode, the IPTV bridge otherwise.
+	if [ -z "$UNICAST_IFACE" ]; then
+		if [ "$MODE" = 'trunk' ]; then
+			UNICAST_IFACE=mux_iptv_1
+		else
+			UNICAST_IFACE="$BR_IFACE"
+		fi
 	fi
 
-	if [ "$RELAY_ZONE" -eq 1 ]; then
-		uci set firewall.iptv_relay_zone='zone'
-		uci set firewall.iptv_relay_zone.name='iptv_relay'
-		uci set firewall.iptv_relay_zone.input='ACCEPT'
-		uci set firewall.iptv_relay_zone.output='ACCEPT'
-		uci set firewall.iptv_relay_zone.forward='REJECT'
-		uci add_list firewall.iptv_relay_zone.network="$UNICAST_IFACE"
-	fi
+	uci set firewall.iptv_relay_zone='zone'
+	uci set firewall.iptv_relay_zone.name='iptv_relay'
+	uci set firewall.iptv_relay_zone.input='ACCEPT'
+	uci set firewall.iptv_relay_zone.output='ACCEPT'
+	uci set firewall.iptv_relay_zone.forward='REJECT'
+	uci add_list firewall.iptv_relay_zone.network="$UNICAST_IFACE"
 
 	uci commit firewall || fail "Cannot save firewall configuration"
 }
@@ -856,52 +751,9 @@ write_firewall_config() {
 	uci commit firewall || fail "Cannot save firewall configuration"
 }
 
-# Only the fields owned by this page are written: whether the daemon runs and
-# which device it listens on. The listen sockets (hence the port), playlist,
-# FCC and worker tuning stay on the rtp2httpd page.
-#
-# Current builds ship one anonymous "config instance" section with an
-# "enabled" flag; older builds used a named section carrying "disabled".
-# uci show prints anonymous sections as @instance[0], whose brackets require
-# the broad [^.=]* capture.
-write_unicast_config() {
-	local section type
-
-	[ -x "$UNICAST_INIT" ] || return 0
-
-	section="$(uci -q show rtp2httpd 2>/dev/null | \
-		sed -n "s/^rtp2httpd\.\([^.=]*\)='\?instance'\?$/\1/p" | head -n 1)"
-	if [ -z "$section" ]; then
-		section="$(uci -q show rtp2httpd 2>/dev/null | \
-			sed -n "s/^rtp2httpd\.\([^.=]*\)='\?rtp2httpd'\?$/\1/p" | head -n 1)"
-	fi
-	if [ -z "$section" ]; then
-		section='iptv'
-		uci set "rtp2httpd.$section"='instance'
-		uci add_list "rtp2httpd.$section.listen"='0.0.0.0:5140'
-		uci add_list "rtp2httpd.$section.listen"='[::]:5140'
-	fi
-	type="$(uci -q get "rtp2httpd.$section")"
-
-	if [ "$UNICAST_ACTIVE" -eq 1 ]; then
-		uci set "rtp2httpd.$section.upstream_interface"="$UNICAST_DEV"
-		if [ "$type" = 'instance' ]; then
-			uci set "rtp2httpd.$section.enabled"='1'
-		else
-			uci set "rtp2httpd.$section.disabled"='0'
-		fi
-	else
-		if [ "$type" = 'instance' ]; then
-			uci set "rtp2httpd.$section.enabled"='0'
-		else
-			uci set "rtp2httpd.$section.disabled"='1'
-		fi
-		# This page owns the upstream selection, so it takes it with it.
-		uci -q delete "rtp2httpd.$section.upstream_interface"
-	fi
-
-	uci commit rtp2httpd || fail "Cannot save multicast to unicast configuration"
-}
+# The relay daemon is owned by luci-app-naoki66-iptvserver: this page only
+# writes the firewall zone a local multicast consumer needs and never touches
+# /etc/config/rtp2httpd or the rtp2httpd init script.
 
 restart_daemon() {
 	local init="$1"
@@ -926,6 +778,8 @@ reload_runtime() {
 		# The bridge must be filtered from its first forwarded frame.
 		/etc/init.d/firewall reload || fail "firewall4 reload failed"
 		ubus call network reload >/dev/null || fail "netifd reload failed"
+		# netifd may keep an unchanged service bridge without emitting ifup.
+		sh "$TRUNK_MC_HELPER" sync || fail "Cannot set up IPTV multicast handoff"
 	else
 		# The filter remains active throughout bridge teardown.
 		ubus call network reload >/dev/null || fail "netifd reload failed"
@@ -934,65 +788,7 @@ reload_runtime() {
 		fi
 		/etc/init.d/firewall reload || fail "firewall4 reload failed"
 	fi
-
 	restart_daemon "$PROXY_INIT" "$PROXY_ACTIVE"
-	restart_daemon "$UNICAST_INIT" "$UNICAST_ACTIVE"
-
-	# PON MAC-level IGMP/MLD snooping (kmod-airoha-xpon netfilter hook + PPE
-	# multicast flow).  Runs in parallel with bridge snooping; does not steal
-	# IGMP reports from the proxy (hook returns NF_ACCEPT).
-	if [ -x /usr/sbin/airoha-ponctl ]; then
-		if [ "$ENABLED" -eq 1 ] && [ "$XPON_SNOOPING" -eq 1 ]; then
-			airoha-ponctl igmp set --enable 1 --snooping 1 \
-				$([ "$MLD_SNOOPING" -eq 1 ] && echo '--mld 1') \
-				$([ "$XPON_FAST_LEAVE" -eq 1 ] && echo '--fast-leave 1') \
-				$([ "$XPON_MVLAN" -eq 1 ] && echo '--mvlan 1') \
-				>/dev/null 2>&1 || warn "PON IGMP snooping enable failed"
-			apply_mvlan_entries
-		else
-			airoha-ponctl igmp set --enable 0 >/dev/null 2>&1 || true
-		fi
-	fi
-}
-
-# The MVLAN table is a plain list, so a change is a replacement, not a patch.
-# Everything goes out as one atomic commit: the kernel fills the table and
-# only then raises the enable flag, so no window exists where the flag is on
-# but the table is still empty (which would let every VLAN through) or the
-# table is filled but the flag is off (no filter at all).
-#
-# Sending the list also covers the delete side, which a naive "add the
-# configured vids" loop would miss: a VLAN the operator removed from the UI
-# would otherwise keep passing multicast.
-#
-# VID 0 is legal and meaningful: an enabled multicast proxy terminates the
-# multicast VLAN and hands the groups to the LAN untagged, which the driver
-# reports as VID 0. When the proxy runs and the operator listed no VLAN, that
-# untagged delivery is what the whitelist has to allow, so 0 is filled in
-# rather than left to fail the filter closed.
-apply_mvlan_entries() {
-	local vids=""
-	local vid
-
-	if [ "$XPON_MVLAN" -eq 1 ]; then
-		vids="$XPON_MVLAN_LIST"
-
-		if [ -z "$vids" ] && { [ "$IGMP_PROXY" -eq 1 ] || [ "$MLD_PROXY" -eq 1 ]; }; then
-			vids='0'
-		fi
-
-		for vid in $vids; do
-			case "$vid" in
-				''|*[!0-9]*) fail "MVLAN entry '$vid' is not a VLAN ID" ;;
-			esac
-			[ "$vid" -eq 0 ] || [ "$vid" -le 4094 ] ||
-				fail "MVLAN entry $vid is out of range (0 for untagged, else 1-4094)"
-		done
-	fi
-
-	# shellcheck disable=SC2086
-	airoha-ponctl igmp mvlan commit --enable "$XPON_MVLAN" $vids \
-		>/dev/null 2>&1 || warn "PON MVLAN commit failed"
 }
 
 load_iptv_config
@@ -1000,24 +796,22 @@ load_internet_info
 load_voice_info
 config_load network
 BR_LAN_SECTION=""
-OLD_LAN_PORT=""
 config_foreach find_br_lan device
-find_old_iptv_port
 
 validate_config
-resolve_trunk_vlans
 check_voice_vlan
 resolve_igmp_port
 resolve_proxy
 resolve_snooping
 resolve_unicast
+if [ "$ACTION" != boot ]; then
+	sh "$TRUNK_MC_HELPER" stop || fail "Cannot detach the old IPTV multicast input"
+fi
 write_nft_rules
 write_network_config
 write_proxy_config
 write_firewall_config
-write_proxy_firewall_zone
 write_unicast_firewall_zone
-write_unicast_config
 reload_runtime
 
 logger -t iptv "IPTV configuration applied (mode=$MODE)"

@@ -9,6 +9,7 @@
 'require view';
 
 var STYLESHEET = 'view/onu/onu.css';
+var STYLESHEET_REV = '20261118e';
 
 /*
  * A backup leaves the device the way the diagnostic package does: the helper
@@ -55,7 +56,7 @@ var boardLabels = {
 function ensureStylesheet() {
 	var href;
 
-	if (document.querySelector('link[data-pon-stylesheet]'))
+	if (document.querySelector('link[data-onu-stylesheet]'))
 		return;
 
 	href = (typeof L.resource == 'function') ? L.resource(STYLESHEET) : null;
@@ -63,10 +64,11 @@ function ensureStylesheet() {
 	if (!href)
 		href = ((L.env && L.env.base_url) || '/luci-static/resources') + '/' + STYLESHEET;
 
+	/* Same cache key in every PON view: bump it whenever onu.css changes. */
 	document.head.appendChild(E('link', {
 		'rel': 'stylesheet',
-		'href': href,
-		'data-pon-stylesheet': ''
+		'href': href + '?v=' + STYLESHEET_REV,
+		'data-onu-stylesheet': ''
 	}));
 }
 
@@ -79,6 +81,15 @@ function validateSerialNumber(sectionId, value) {
 		return true;
 
 	return _('Use 16 hexadecimal digits or VEND followed by 8 hexadecimal digits.');
+}
+
+function addVendorId(section) {
+	var option = section.option(form.Value, 'vendor_id', _('Vendor ID'));
+
+	option.rmempty = true;
+	option.placeholder = 'ZTEG';
+	option.validate = asciiLength(4, 4);
+	option.description = _('Leave empty to use the first four bytes of the active PON serial number, or ZTEG if no serial is available. Enter a value to override the reported vendor ID without changing the registration serial number.');
 }
 
 /*
@@ -137,6 +148,28 @@ function modeSectionCard(node, name) {
 		node.querySelector('[id^="cbi-pon-' + name + '"]');
 
 	return card ? (card.closest('.cbi-section') || card) : null;
+}
+
+function markPageTitle(node, icon) {
+	var h2 = node && node.querySelector(':scope > h2[name="content"]');
+
+	if (h2)
+		h2.setAttribute('data-onu-icon', icon);
+}
+
+function markSectionIcons(node, mapping) {
+	var key, icon, card, section, h3;
+
+	for (key in mapping) {
+		icon = mapping[key];
+		card = node.querySelector('#cbi-' + key) ||
+			node.querySelector('[id^="cbi-' + key + '"]');
+		section = card && (card.classList.contains('cbi-section') ? card : card.closest('.cbi-section'));
+		h3 = section && section.querySelector(':scope > h3');
+
+		if (h3)
+			h3.setAttribute('data-onu-icon', icon);
+	}
 }
 
 function toggleModeSections(node, modeOption) {
@@ -455,11 +488,11 @@ return view.extend({
 			 * is visible at a glance; it is read here because a form option can
 			 * only render a value, not wait for one.
 			 */
-			return L.resolveDefault(readBoardSerial(target), null).then(function(serial) {
+			return readBoardSerial(target).then(function(boardSerial) {
 				return {
 					identity: identity,
 					storages: storageList,
-					boardSerial: target ? serial : null,
+					boardSerial: boardSerial,
 					boardTarget: target
 				};
 			});
@@ -501,10 +534,13 @@ return view.extend({
 		o = s.option(form.ListValue, 'mode', _('Line mode'));
 		o.default = 'xgpon';
 		o.rmempty = false;
-		o.value('gpon', _('GPON 2.5G/1.25G'));
+		/*
+		 * GPON 2.5G/1.25G and EPON 1G/1G are masked out of this build: only the
+		 * 10G line modes are offered. Both values stay valid in the daemons, so a
+		 * board configured with either one still runs.
+		 */
 		o.value('xgpon', _('XG-PON 10G/2.5G'));
 		o.value('xgspon', _('XGS-PON 10G/10G'));
-		o.value('epon-1g', _('EPON 1G/1G'));
 		o.value('epon-10g-1g', _('10G-EPON 10G/1G'));
 		o.value('epon-10g-10g', _('10G-EPON 10G/10G'));
 		o.description = _('Choose the mode according to the carrier\'s requirements.');
@@ -527,39 +563,6 @@ return view.extend({
 		 */
 		var boardSerial = state.boardSerial || '';
 
-		function effectiveSerial(sectionId, override) {
-			if (override != null && override !== '')
-				return String(override);
-
-			var line = uci.get('pon', sectionId, 'line');
-			var saved = line ? uci.get('pon', line, 'serial_number') : null;
-
-			return String(saved || boardSerial || '');
-		}
-
-		function vendorPrefixFrom(serial) {
-			return serial ? serial.substring(0, 4) : '';
-		}
-
-		/*
-		 * The SN override set on the line, when there is one: it wins over the
-		 * burned value for the serial number and for the vendor prefix derived
-		 * from it.
-		 */
-		function serialOverride() {
-			var lines = uci.sections('pon', 'xpon') || [];
-
-			for (var i = 0; i < lines.length; i++) {
-				var sid = lines[i].name || lines[i]['.name'] || lines[i].sid;
-				var saved = sid ? uci.get('pon', sid, 'serial_number') : null;
-
-				if (saved)
-					return saved;
-			}
-
-			return null;
-		}
-
 		var serialOption = s.option(form.Value, '_serial_number', _('Serial number (SN)'));
 		serialOption.placeholder = boardSerial;
 		serialOption.rmempty = true;
@@ -581,48 +584,17 @@ return view.extend({
 		};
 		serialOption.description = _('Overrides the serial number burned into the board identity. Leave empty to register under the burned value.');
 
-		/*
-		 * Vendor ID is the four-character vendor code of the serial number, so an
-		 * unset value reports the first four characters of the serial number the
-		 * line registers with. The default is shown as a placeholder rather than
-		 * as a value: LuCI only writes a field the operator changed, so a value
-		 * placed in the box would look set while UCI stayed empty - and an
-		 * operator who then changed the SN would keep reporting the old prefix.
-		 */
-		var vendorOption = s.option(form.Value, 'vendor_id', _('Vendor ID'));
-		vendorOption.rmempty = true;
-		vendorOption.validate = asciiLength(4, 4);
-		vendorOption.placeholder = vendorPrefixFrom(serialOverride() || boardSerial);
-		vendorOption.description = _('Usually the same as the first four characters of the serial number.');
-
-		/*
-		 * Keep the shown default in sync while the SN is being typed, and leave
-		 * the stored value alone: typing into the vendor box is what names a
-		 * vendor explicitly.
-		 */
-		serialOption.onchange = function(ev, sectionId, value) {
-			var node = vendorOption.getUIElement(sectionId);
-			var input = node
-				? (node.tagName === 'INPUT' ? node : node.querySelector('input'))
-				: null;
-
-			if (input)
-				input.placeholder = vendorPrefixFrom(effectiveSerial(sectionId, value));
-		};
+		addVendorId(s);
 
 	o = s.option(form.Value, 'equipment_id', _('Equipment ID'));
 	o.rmempty = true;
+	o.default = 'AN7581-XG-PON-ONU';
 	o.validate = asciiLength(1, 20);
-
-	/*
-	 * The device model is the human-readable equipment name, distinct from the
-	 * EPON OAM short model further down: that one is the four-byte CTC code,
-	 * while this is the full nameplate designation the operator provisions.
-	 */
-	o = s.option(form.Value, 'model', _('Device model'));
-	o.rmempty = true;
-	o.validate = asciiLength(1, 20);
-	o.description = _('Equipment model name from the nameplate, reported to the OLT as the equipment ID.');
+	o.description = _('Reported as the 20-byte ONU2-G Equipment ID. Leave empty to use %s.').format(o.default);
+	var renderEquipmentId = o.renderWidget;
+	o.renderWidget = function(sectionId, optionIndex, cfgvalue) {
+		return renderEquipmentId.call(this, sectionId, optionIndex, cfgvalue || this.default);
+	};
 
 	o = s.option(form.Value, 'hardware_version', _('Hardware version'));
 	o.rmempty = true;
@@ -632,11 +604,7 @@ return view.extend({
 	o.rmempty = true;
 	o.validate = asciiLength(1, 14);
 
-	o = s.option(form.Value, 'operator_id', _('Operator ID'));
-	o.rmempty = true;
-	o.validate = asciiLength(1, 4);
-
-	o = s.option(form.DummyValue, '_operator_id_tip', _('Note'));
+	o = s.option(form.DummyValue, '_nameplate_tip', _('Note'));
 	o.rawhtml = true;
 	o.default = _('The above information should match the equipment nameplate.');
 
@@ -648,10 +616,7 @@ return view.extend({
 			return sectionUsesEpon(sectionId);
 		};
 
-		o = s.option(form.Value, 'vendor_id', _('Vendor ID'));
-	o.rmempty = true;
-	o.validate = asciiLength(4, 4);
-	o.placeholder = vendorPrefixFrom(serialOverride() || boardSerial);
+		addVendorId(s);
 
 	o = s.option(form.Value, 'model', _('ONU short model'));
 	o.rmempty = true;
@@ -682,7 +647,7 @@ return view.extend({
 	o.default = '4';
 	o.datatype = 'range(1,64)';
 
-	o = s.option(form.DummyValue, '_operator_id_tip', _('Note'));
+	o = s.option(form.DummyValue, '_nameplate_tip', _('Note'));
 	o.rawhtml = true;
 	o.default = _('The above information should match the equipment nameplate.');
 		/*
@@ -695,6 +660,13 @@ return view.extend({
 
 		return m.render().then(function(node) {
 			toggleModeSections(node, modeOption);
+			markPageTitle(node, 'cpu');
+			markSectionIcons(node, {
+				'pon-xpon': 'radio-tower',
+				'pon-omci': 'id-card',
+				'pon-oam': 'id-card',
+				'pon-pon_identity': 'cpu'
+			});
 
 			return node;
 		});

@@ -3,12 +3,23 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::Duration;
 
 /// Release file written into the root filesystem by the image build.
 const RELEASE_FILE: &str = "/etc/openwrt_release";
 
 /// Board model name of the running device, published by OpenWrt at boot.
 const MODEL_FILE: &str = "/tmp/sysinfo/model";
+
+/// `EBUSY` as the kernel reports it when a sysfs store cannot take the lock.
+const EBUSY: i32 = 16;
+
+/// The driver answers `-EBUSY` instead of blocking while it reconfigures a
+/// line, so a single read can catch the lock held. Retry briefly rather than
+/// aborting the OMCI/OAM agents over a transient window.
+const BUSY_RETRIES: usize = 3;
+const BUSY_RETRY_DELAY: Duration = Duration::from_millis(100);
 
 /// Facts about the running unit that the identity defaults are taken from.
 ///
@@ -77,6 +88,13 @@ pub fn parent_xpon_attribute(interface: &str, attribute: &str) -> io::Result<Opt
         .join(attribute);
 
     Ok(path.is_file().then_some(path))
+}
+
+/// A user-supplied vendor ID is four printable ASCII bytes.
+pub fn vendor_id_override(value: Option<&str>) -> Option<Vec<u8>> {
+    value
+        .filter(|value| value.len() == 4 && value.bytes().all(|byte| (0x20..=0x7e).contains(&byte)))
+        .map(|value| value.as_bytes().to_vec())
 }
 
 /// The serial number a PON line registers with, when the driver exposes one.
@@ -158,7 +176,18 @@ fn parent_interface_path(interface: &str) -> io::Result<PathBuf> {
 }
 
 fn read_trimmed(path: impl AsRef<Path>) -> io::Result<String> {
-    Ok(fs::read_to_string(path)?.trim().to_owned())
+    let path = path.as_ref();
+    let mut attempt = 0;
+
+    loop {
+        match fs::read_to_string(path) {
+            Err(error) if error.raw_os_error() == Some(EBUSY) && attempt < BUSY_RETRIES => {
+                attempt += 1;
+                thread::sleep(BUSY_RETRY_DELAY);
+            }
+            result => return result.map(|text| text.trim().to_owned()),
+        }
+    }
 }
 
 fn parse_mac(value: &str) -> io::Result<[u8; 6]> {

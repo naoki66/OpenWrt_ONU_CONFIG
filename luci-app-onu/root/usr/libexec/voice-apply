@@ -39,6 +39,7 @@
 # never touches.
 
 . /lib/functions.sh
+. /usr/libexec/onu-lan-ownership.sh
 
 ACTION="${1:-reload}"
 
@@ -51,6 +52,12 @@ ZONE_SECTION='luci_voice_zone'
 ZONE_NAME='voice'
 IFACE='voice'
 LEGACY_IFACE='luci_voice'
+
+# Gateway metric of the L3 voice interface. The voice VLAN shares the operator's
+# access network with IPTV, but the internet WAN owns the default route: the
+# voice gateway is never published as the default one, and the high metric
+# keeps everything this link does install behind the WAN and behind IPTV.
+VOICE_METRIC='2100'
 
 # Bridge mode (UCI section names use underscores; kernel devices may carry
 # hyphens):
@@ -163,15 +170,13 @@ validate_config() {
 # Two services must not share a VLAN: in route mode they would end up in one
 # firewall zone, and in bridge/trunk mode the same VLAN would be handed over by
 # two bridges on the same wire. The same rule is enforced in the UI, this is
-# the backstop for a hand-edited config. The IPTV trunk list is a free-form
-# list that can carry VLANs absent from the service/multicast/IGMP options, so
-# it is checked separately.
+# the backstop for a hand-edited config.
 check_vlan_conflict() {
 	[ "$VN_ENABLED" -eq 1 ] || return 0
 
 	local net_enabled net_vlan
 	local iptv_enabled iptv_vlan
-	local iptv_service_vlan iptv_multicast_vlan iptv_igmp_vlan iptv_trunk_vlans
+	local iptv_service_vlan iptv_multicast_vlan iptv_igmp_vlan iptv_mode
 
 	config_load onu-internet
 	config_get_bool net_enabled config enabled 0
@@ -185,13 +190,13 @@ check_vlan_conflict() {
 	if [ "$iptv_enabled" = '1' ]; then
 		config_get iptv_service_vlan config service_vlan
 		config_get iptv_multicast_vlan config multicast_vlan
-		config_get iptv_igmp_vlan config igmp_vlan
-		config_get iptv_trunk_vlans config trunk_vlans
+		config_get iptv_mode config mode bridge
+		iptv_igmp_vlan=''
+		[ "$iptv_mode" = 'trunk' ] || config_get iptv_igmp_vlan config igmp_vlan
 
-		for iptv_vlan in "$iptv_service_vlan" "$iptv_multicast_vlan" \
-				"$iptv_igmp_vlan" $iptv_trunk_vlans; do
+		for iptv_vlan in "$iptv_service_vlan" "$iptv_multicast_vlan" "$iptv_igmp_vlan"; do
 			[ -n "$iptv_vlan" ] || continue
-			[ "$VN_VLAN" = "$iptv_vlan" ] &&
+			[ "$VN_VLAN" -eq "$iptv_vlan" ] 2>/dev/null &&
 				fail "VLAN $VN_VLAN already carries an IPTV service"
 		done
 	fi
@@ -252,10 +257,7 @@ find_br_lan() {
 	[ "$name" = "br-lan" ] && BR_LAN_SECTION="$section"
 }
 
-# The internet page owns every port of its bridge in bridged mode; in the
-# dialled modes (PPPoE/DHCP) it owns no LAN port at all. check_port_conflict()
-# needs the ports and find_old_voice_port() needs to recognise them, so a port
-# the internet page took over is not handed back to br-lan behind its back.
+# check_port_conflict() uses the internet bridge's selected ports.
 load_internet_info() {
 	NET_ENABLED=0
 	NET_MODE='bridge'
@@ -267,42 +269,17 @@ load_internet_info() {
 	config_get NET_MODE config mode bridge
 	config_get NET_PORTS config ports
 }
-
-internet_owns_port() {
-	local port
-
-	[ -n "$1" ] || return 1
-	[ "$NET_ENABLED" -eq 1 ] || return 1
-	[ "$NET_MODE" = 'bridge' ] || return 1
-
-	for port in $NET_PORTS; do
-		[ "$1" = "$port" ] && return 0
-	done
-
-	return 1
-}
-
-find_old_voice_port() {
-	local port
-	local ports
-
-	config_get ports "$BR_DEV_SEC" ports
-	for port in $ports; do
-		case "$port" in
-			ct-voice) continue ;;
-		esac
-		internet_owns_port "$port" && continue
-		OLD_LAN_PORT="$port"
-	done
-}
-
 detach_from_device() {
 	local section="$1"
 	local ports port
 
 	config_get ports "$section" ports
 	for port in $ports; do
-		[ "$port" = "$VN_LAN_PORT" ] && uci -q del_list "network.$section.ports=$port"
+		[ "$port" = "$VN_LAN_PORT" ] || continue
+		if [ "$section" = "$BR_LAN_SECTION" ]; then
+			onu_lan_remember "$section" "$port"
+		fi
+		uci -q del_list "network.$section.ports=$port"
 	done
 }
 
@@ -316,6 +293,8 @@ detach_from_interface() {
 	esac
 
 	config_get device "$section" device
+	# Keep the device reference until the new bridge can reclaim this helper.
+	[ "$(uci -q get "network.$section.onu_orphan")" != '1' ] || return 0
 	config_get ifnames "$section" ifname
 	[ "$device" = "$VN_LAN_PORT" ] && uci -q delete "network.$section.device"
 
@@ -327,12 +306,17 @@ detach_from_interface() {
 
 detach_from_bridge_vlan() {
 	local section="$1"
-	local ports token base
+	local ports token base bridge
 
 	config_get ports "$section" ports
+	config_get bridge "$section" device
 	for token in $ports; do
 		base="${token%%:*}"
-		[ "$base" = "$VN_LAN_PORT" ] && uci -q del_list "network.$section.ports=$token"
+		[ "$base" = "$VN_LAN_PORT" ] || continue
+		if [ "$bridge" = br-lan ]; then
+			onu_lan_remember "$section" "$token"
+		fi
+		uci -q del_list "network.$section.ports=$token"
 	done
 }
 
@@ -341,11 +325,11 @@ detach_from_bridge_vlan() {
 detach_lan_port() {
 	[ "$VN_MODE" = 'bridge' ] || return 0
 	[ -n "$VN_LAN_PORT" ] || return 0
+	onu_lan_track "$VN_LAN_PORT"
 
 	config_foreach detach_from_device device
 	config_foreach detach_from_interface interface
 	config_foreach detach_from_bridge_vlan bridge-vlan
-	remove_selected_port_from_br_lan
 }
 
 #
@@ -393,18 +377,7 @@ detach_from_zones() {
 	done
 }
 
-restore_old_lan_port() {
-	[ -n "$OLD_LAN_PORT" ] || return
-	[ -n "$BR_LAN_SECTION" ] || return
 
-	uci -q del_list "network.$BR_LAN_SECTION.ports=$OLD_LAN_PORT"
-	uci -q add_list "network.$BR_LAN_SECTION.ports=$OLD_LAN_PORT"
-}
-
-remove_selected_port_from_br_lan() {
-	[ -n "$BR_LAN_SECTION" ] || return
-	uci -q del_list "network.$BR_LAN_SECTION.ports=$VN_LAN_PORT"
-}
 
 #
 # Topology
@@ -426,6 +399,12 @@ write_route_network() {
 	uci set network.$IFACE.force_link='1'
 	uci set network.$IFACE.delegate='0'
 	uci set network.$IFACE.luci_voice='1'
+	# The voice gateway reaches the softswitch, it does not route the customer:
+	# defaultroute=0 keeps a DHCP-supplied (or manually entered) gateway out of
+	# the default route, and the high metric loses against the WAN even where
+	# the protocol still installs one.
+	uci set network.$IFACE.defaultroute='0'
+	uci set network.$IFACE.metric="$VOICE_METRIC"
 
 	if [ "$VN_PROTO" = 'static' ]; then
 		uci set network.$IFACE.ipaddr="$VN_IPADDR"
@@ -506,10 +485,13 @@ write_trunk_network() {
 }
 
 write_network_config() {
-	restore_old_lan_port
+	onu_lan_track_bridge "$BR_DEV_SEC"
 	remove_managed_network
 
 	if [ "$VN_ENABLED" -eq 1 ]; then
+		if [ "$VN_MODE" = trunk ]; then
+			onu_lan_return_released "$VN_TRUNK_PORT"
+		fi
 		# Only bridge mode needs exclusive netifd ownership of a LAN port.
 		detach_lan_port
 
@@ -520,6 +502,8 @@ write_network_config() {
 		esac
 	fi
 
+	onu_lan_return_released
+	onu_lan_cleanup_helpers
 	uci commit network || fail "Cannot save network configuration"
 }
 
@@ -545,8 +529,12 @@ write_firewall_config() {
 reload_runtime() {
 	[ "$ACTION" = 'boot' ] && return 0
 
-	# network first, then firewall: the zone has to see the interface when the
-	# firewall builds its ruleset, and a removed zone has to be flushed too.
+	# voice-apply never writes a bridge-family nftables table — its route mode
+	# only needs fw4 inet-family zones and its bridge mode is plain L2. Either
+	# way, the reload order is irrelevant for safety, but we still do network
+	# first so fw4 reload sees a fully settled UCI (zone refs + device names
+	# are read from /etc/config/firewall and /etc/config/network respectively,
+	# never from the running kernel).
 	ubus call network reload >/dev/null || fail "netifd reload failed"
 	/etc/init.d/firewall reload || fail "firewall4 reload failed"
 }
@@ -569,9 +557,7 @@ fi
 # that against onu-voice or onu-iptv silently detaches nothing.
 config_load network
 BR_LAN_SECTION=""
-OLD_LAN_PORT=""
 config_foreach find_br_lan device
-find_old_voice_port
 
 write_network_config
 write_firewall_config

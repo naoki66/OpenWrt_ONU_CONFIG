@@ -1,0 +1,1069 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+#
+# onu-vlan-scan - find out which VLAN an operator actually serves the internet
+# on, on a line where nothing usable was handed down.
+#
+# Why this exists: on EPON, and on GPON lines without an OMCI VLAN assignment,
+# the ONU has no way to learn the service VLAN. The field procedure is to try
+# one VLAN after another until the BRAS answers, which is what this script
+# automates. The result is a hint for the Internet page; nothing here writes
+# configuration.
+#
+# Three probes, deliberately in this order:
+#
+#   passive  tcpdump on the uplink, counting the 802.1q tags of the frames the
+#            OLT already floods to this ONU. Costs nothing on the wire and
+#            finds the VLANs that carry broadcast/multicast (management, IPTV),
+#            but it can never show a VLAN that only carries this subscriber's
+#            own unicast session. So it is reported as "observed", never as a
+#            result.
+#
+#   pppoe    pppoe-discovery on a temporary 802.1q sub-interface. It stops at
+#            PADI/PADO: no PADR is sent, so no session is created and no
+#            credential is submitted. This is the primary probe - it answers
+#            "is there a BRAS on this VLAN" and brings back its name.
+#
+#   dhcp     udhcpc on the same sub-interface, one DISCOVER round, lease
+#            released on exit (-R). Only run for a VLAN the PPPoE probe found
+#            nothing on: an IPoE line answers here, and a PPPoE line does not
+#            need a second question asked on 4000 VLANs. Only ever on a
+#            sub-interface this script created, never on the live service
+#            device and never on the raw uplink - there the client would share
+#            the running session's MAC address.
+#
+# A fourth case is probed separately: the untagged uplink (reported as VLAN 0),
+# which is what Internet transparent mode UNTAG builds. PPPoE discovery only,
+# for the reason just given.
+#
+# PACE. A BRAS rate-limits PADI: after roughly 40 discovery packets in a couple
+# of minutes the whole line goes silent - including VLANs that answered a minute
+# earlier - for 10 to 15 minutes (observed on a Jiangsu Telecom EPON line,
+# 2026-10-25). That turns an impatient scan into a scanner that reports false
+# negatives, which is worse than a slow one. So the probes here are strictly
+# sequential with a gap, in batches with a silence between them, and a canary:
+# once a VLAN has answered, it is re-probed after every batch, and if it stops
+# answering the scan stops itself and says so.
+#
+# Timings are measured on the same board: -a 1 is mandatory (without it
+# pppoe-discovery retries and burns 14s per VLAN), and one probe costs about
+# 1.1s, so a 2s timeout is one second of margin.
+#
+# A negative result is not proof of absence. On GPON the upstream GEM mapping is
+# written by the OLT: a VLAN the OLT never mapped cannot answer, no matter what
+# this script sends. The caller has to present "no response" as such.
+
+. /lib/functions.sh
+
+STATE_DIR="/tmp/onu-vlan-scan"
+HITS_FILE="$STATE_DIR/hits"
+OBSERVED_FILE="$STATE_DIR/observed"
+VLAN_FILE="$STATE_DIR/vlans"
+VLAN_MAP_FILE="$STATE_DIR/vlan-map"
+LOG_FILE="$STATE_DIR/log"
+PID_FILE="$STATE_DIR/pid"
+DHCP_DIR="$STATE_DIR/dhcp"
+DHCP_SCRIPT="$STATE_DIR/udhcpc.sh"
+DEV_PREFIX="vscan"
+
+# Ordered by what operators actually use: a full sweep finds the answer early
+# instead of after two hours of VIDs nobody ever assigns.
+COMMON_VLANS="2 10 11 20 30 33 34 35 36 37 38 40 41 42 43 44 45 46 47 48 50 60 100 101 120 200 201 210 220 230 231 232 233 234 235 240 250 300 400 466 500 600 700 800 900 1000"
+
+MODE='common'
+PROTO='pppoe,dhcp'
+UNTAGGED=1
+INCLUDE_INUSE=0
+TIMEOUT=2
+GAP=2
+BATCH=10
+BATCH_GAP=30
+PASSIVE_SECONDS=8
+PASSIVE_PACKETS=600
+PROBE_MAC_PREFIX="02:50:4e:00"
+COUNT=0
+LINE_JSON=''
+
+log() {
+	echo "$(date '+%Y-%m-%dT%H:%M:%S%z') $*" >>"$LOG_FILE"
+}
+
+# Progress lives in one tiny file per key: the worker rewrites "done" once per
+# VLAN and status only ever reads single values, so no reader can catch a
+# half-written document.
+kv_set() {
+	printf '%s' "$2" >"$STATE_DIR/$1" 2>/dev/null
+}
+
+kv_get() {
+	local value
+
+	value="$(cat "$STATE_DIR/$1" 2>/dev/null)"
+	[ -n "$value" ] || value="$2"
+	printf '%s' "$value"
+}
+
+kv_uint() {
+	case "$1" in
+		''|*[!0-9]*) printf '0' ;;
+		*) printf '%s' "$1" ;;
+	esac
+}
+
+jesc() {
+	printf '%s' "$1" | tr -d '\000-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+}
+
+load_internet() {
+	config_load onu-internet
+	config_get_bool INUSE_ENABLED config enabled 0
+	config_get INUSE_VLAN config vlan
+	config_get INUSE_TMODE config transparent_mode tag
+	config_get INUSE_MODE config mode bridge
+	config_get UPLINK config uplink pon0
+}
+
+pick_line_device() {
+	local device
+
+	[ -n "$UPLINK" ] && return 0
+	config_get device "$1" device
+	[ -n "$device" ] && UPLINK="$device"
+}
+
+# Fall back to the first line device when the Internet page never stored one,
+# otherwise a fresh board would scan a device name that does not exist.
+resolve_uplink() {
+	[ -n "$UPLINK" ] && [ -e "/sys/class/net/$UPLINK" ] && return 0
+	config_load pon
+	UPLINK=''
+	config_foreach pick_line_device xpon
+	[ -n "$UPLINK" ]
+}
+
+interface_is_up() {
+	local flags
+
+	flags="$(cat "/sys/class/net/$1/flags" 2>/dev/null)" || return 1
+	[ $((flags & 1)) -eq 1 ]
+}
+
+# An unreadable carrier file is "unknown", not "down": only a device that
+# positively reports 0 blocks the scan.
+uplink_carrier() {
+	local carrier
+
+	[ -r "/sys/class/net/$UPLINK/carrier" ] || return 0
+	carrier="$(cat "/sys/class/net/$UPLINK/carrier" 2>/dev/null)"
+	[ "$carrier" = '1' ]
+}
+
+# (parent,vid) -> device name, straight from the kernel. A second VLAN device
+# for a pair that already has one fails with EEXIST - ct-wanup is pon0.466 on a
+# running line - so the scan reuses the existing device instead of fighting it.
+existing_vlan_map() {
+	ip -d link show 2>/dev/null | awk '
+		/^[0-9]+: / {
+			name = $2
+			sub(/:$/, "", name)
+			split(name, part, "@")
+			ifname = part[1]
+			parent = part[2]
+			vid = ""
+		}
+		/vlan protocol/ {
+			for (i = 1; i <= NF; i++)
+				if ($i == "id") vid = $(i + 1)
+			if (vid != "" && parent != "")
+				print parent, vid, ifname
+		}
+	'
+}
+
+dev_for_vid() {
+	awk -v parent="$UPLINK" -v vid="$1" \
+		'$1 == parent && $2 == vid { print $3; exit }' "$VLAN_MAP_FILE" 2>/dev/null
+}
+
+probe_mac() {
+	printf '%s:%02x:%02x' "$PROBE_MAC_PREFIX" $(($1 / 256)) $(($1 % 256))
+}
+
+create_dev() {
+	local vid="$1"
+	local dev="$DEV_PREFIX$vid"
+
+	ip link add link "$UPLINK" name "$dev" type vlan id "$vid" 2>/dev/null || return 1
+	# A distinct MAC keeps the BRAS from confusing a probe with the live session
+	# and keeps a DHCP probe from renewing the live lease under the same identity.
+	ip link set dev "$dev" address "$(probe_mac "$vid")" 2>/dev/null
+	ip link set dev "$dev" up 2>/dev/null
+	printf '%s' "$dev"
+}
+
+# Prefix sweep, not a list: a scan killed with the box leaves its sub-interfaces
+# behind and nothing else on this system creates that name.
+cleanup_devices() {
+	local path
+
+	for path in /sys/class/net/${DEV_PREFIX}*; do
+		[ -e "$path" ] || continue
+		ip link del dev "${path##*/}" 2>/dev/null
+	done
+}
+
+write_dhcp_script() {
+	cat >"$DHCP_SCRIPT" <<'EOF'
+#!/bin/sh
+# udhcpc event sink of onu-vlan-scan: records the lease the server offered.
+[ -n "$DHCP_OUT" ] || exit 0
+[ "$1" = "bound" ] || exit 0
+{
+	echo "ip=$ip"
+	echo "subnet=$subnet"
+	echo "router=$router"
+	echo "dns=$dns"
+	echo "serverid=$serverid"
+	echo "hostname=$hostname"
+} >"$DHCP_OUT"
+exit 0
+EOF
+	chmod 0755 "$DHCP_SCRIPT"
+}
+
+record_hit() {
+	printf '%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$1" "$2" "$3" "$4" "$5" "$6" "$7" "$8" "$9" >>"$HITS_FILE"
+	log "hit vlan=$1 proto=$2 ac=$3 ip=$6 gateway=$7"
+}
+
+# PADO fields. rp-pppoe prints "Access-Concentrator", some builds additionally
+# print "AC-Name"; either one identifies the BRAS.
+read_pado() {
+	local out="$1"
+
+	PADO_AC="$(sed -n 's/^Access-Concentrator:[[:space:]]*//p' "$out" | head -n 1)"
+	[ -n "$PADO_AC" ] ||
+		PADO_AC="$(sed -n 's/^AC-Name:[[:space:]]*//p' "$out" | head -n 1)"
+	PADO_MAC="$(sed -n 's/^AC-Ethernet-Address:[[:space:]]*//p' "$out" | head -n 1)"
+	PADO_SVC="$(sed -n 's/^Service-Name:[[:space:]]*//p' "$out" | head -n 1)"
+
+	[ -n "$PADO_AC$PADO_MAC" ]
+}
+
+discover() {
+	local dev="$1"
+	local timeout="$2"
+	local out="$3"
+
+	pppoe-discovery -I "$dev" -a 1 -t "$timeout" >"$out" 2>/dev/null
+	read_pado "$out"
+}
+
+lease_of() {
+	local out="$1"
+
+	LEASE_IP="$(sed -n 's/^ip=//p' "$out" | head -n 1)"
+	LEASE_GW="$(sed -n 's/^router=//p' "$out" | head -n 1)"
+	LEASE_DNS="$(sed -n 's/^dns=//p' "$out" | head -n 1)"
+	LEASE_SRV="$(sed -n 's/^serverid=//p' "$out" | head -n 1)"
+
+	[ -n "$LEASE_IP$LEASE_GW" ]
+}
+
+probe_dhcp() {
+	local tag="$1"
+	local dev="$2"
+	local out="$DHCP_DIR/$tag.out"
+
+	DHCP_OUT="$out" udhcpc -f -n -q -R \
+		-t 2 -T 1 \
+		-i "$dev" -s "$DHCP_SCRIPT" -p "$DHCP_DIR/$tag.pid" \
+		>"$DHCP_DIR/$tag.log" 2>&1
+
+	[ -r "$out" ] || return 1
+	lease_of "$out"
+}
+
+# Frames the OLT already floods to this ONU. Two things are read out of one
+# capture pass, because the wire is the only place they exist:
+#
+#   tags     one or two 802.1q tags, in the order they appear. A multicast VLAN
+#            is frequently delivered as QinQ (an outer service tag and an inner
+#            per-region one), and a scanner that only ever looks at the first
+#            tag sees half of it.
+#   traffic  what kind of payload the chain carries. The multicast group address
+#            itself is not a usable clue - every region numbers its IPTV groups
+#            differently - so the classification is by protocol (IGMP, IP
+#            multicast destination, PPPoE, DHCP) and the addresses are merely
+#            recorded as evidence.
+#
+# -p keeps tcpdump out of promiscuous mode: a PON netdev only delivers what
+# belongs to this ONU anyway, and promiscuous there just adds noise to the log.
+passive_capture() {
+	local seconds="$1"
+	local pid
+	local raw="$STATE_DIR/observed.raw"
+
+	[ "$seconds" -gt 0 ] || return 0
+	command -v tcpdump >/dev/null 2>&1 || return 0
+	interface_is_up "$UPLINK" || return 0
+	: >"$OBSERVED_FILE"
+
+	{
+		if command -v timeout >/dev/null 2>&1; then
+			timeout "$seconds" tcpdump -p -i "$UPLINK" -e -nn -t -Q in -c "$PASSIVE_PACKETS" 2>/dev/null
+		else
+			tcpdump -p -i "$UPLINK" -e -nn -t -Q in -c "$PASSIVE_PACKETS" 2>/dev/null &
+			pid=$!
+			sleep "$seconds"
+			kill "$pid" 2>/dev/null
+			wait "$pid" 2>/dev/null
+		fi
+	} >"$raw"
+
+	awk '
+		{
+			rest = $0
+			chain = ""
+			ntags = 0
+			while (match(rest, /vlan [0-9]+/)) {
+				tag = substr(rest, RSTART + 5, RLENGTH - 5)
+				chain = chain (ntags ? "/" : "") tag
+				ntags++
+				rest = substr(rest, RSTART + RLENGTH)
+			}
+			if (!ntags)
+				chain = "0"
+
+			frames[chain]++
+
+			# tcpdump prints the protocol name in lower case, and no group
+			# address range is assumed: 224.0.0.0/24 is link-local control
+			# chatter on every network, everything else counts as multicast
+			# data because IPTV numbering differs from region to region.
+			class = "other"
+			if (tolower($0) ~ /igmp/)
+				class = "igmp"
+			else if ($0 ~ /> 2[2-3][0-9]\./ && $0 !~ /> 224\.0\.0\./)
+				class = "mcast"
+			else if ($0 ~ /PPPoE/)
+				class = "pppoe"
+			else if ($0 ~ /\.68 > / || $0 ~ /\.67 > /)
+				class = "dhcp"
+
+			classes[chain "|" class]++
+
+			if (class == "mcast" && ngroup[chain] < 2) {
+				n = split($0, parts, "> ")
+				if (n >= 2 && match(parts[n], /2[2-3][0-9]\.[0-9]+\.[0-9]+\.[0-9]+/)) {
+					g = substr(parts[n], RSTART, RLENGTH)
+					if (!(chain SUBSEP g in seen)) {
+						seen[chain SUBSEP g] = 1
+						groups[chain] = groups[chain] (ngroup[chain] ? "," : "") g
+						ngroup[chain]++
+					}
+				}
+			}
+		}
+		END {
+			for (chain in frames)
+				printf "%s|%d|%d|%d|%d|%d|%d|%s\n", chain, frames[chain],
+					classes[chain "|igmp"], classes[chain "|mcast"],
+					classes[chain "|pppoe"], classes[chain "|dhcp"],
+					classes[chain "|other"], groups[chain]
+		}
+	' "$raw" | sort -t'|' -k2,2nr >"$OBSERVED_FILE"
+
+	rm -f "$raw"
+}
+
+# One VLAN, one probe, one device. Reuses an existing sub-interface when the
+# kernel already has one for this (uplink, vid) pair - but then only the PPPoE
+# probe runs: DHCP on the live service device would take over its identity.
+probe_vlan() {
+	local vid="$1"
+	local dev existing
+	local out="$STATE_DIR/pppoe-$vid.out"
+	local answered=0
+
+	existing="$(dev_for_vid "$vid")"
+	if [ -n "$existing" ]; then
+		dev="$existing"
+	else
+		dev="$(create_dev "$vid")" || return 0
+	fi
+
+	if discover "$dev" "$TIMEOUT" "$out"; then
+		record_hit "$vid" 'pppoe' "$PADO_AC" "$PADO_MAC" "$PADO_SVC" '' '' '' ''
+		answered=1
+	fi
+
+	if [ "$answered" -eq 0 ] && [ -z "$existing" ]; then
+		case ",$PROTO," in
+			*,dhcp,*)
+				if probe_dhcp "$vid" "$dev"; then
+					record_hit "$vid" 'dhcp' '' '' '' "$LEASE_IP" "$LEASE_GW" "$LEASE_DNS" "$LEASE_SRV"
+				fi
+				;;
+		esac
+	fi
+
+	rm -f "$out"
+	[ -n "$existing" ] || ip link del dev "$dev" 2>/dev/null
+}
+
+# The untagged uplink is probed with PPPoE discovery only. There is no second
+# 802.1q device to give a probe MAC to here: an untagged DHCP client would run
+# on the interface address itself and would therefore race whatever the live
+# service is doing on that same uplink.
+probe_untagged() {
+	local out="$STATE_DIR/pppoe-0.out"
+
+	[ "$UNTAGGED" -eq 1 ] || return 0
+
+	discover "$UPLINK" "$TIMEOUT" "$out" &&
+		record_hit '0' 'pppoe' "$PADO_AC" "$PADO_MAC" "$PADO_SVC" '' '' '' ''
+	rm -f "$out"
+}
+
+skip_inuse() {
+	[ "$INCLUDE_INUSE" -eq 0 ] && [ "$INUSE_ENABLED" -eq 1 ] &&
+		[ "$INUSE_TMODE" = 'tag' ] && [ "$1" = "$INUSE_VLAN" ]
+}
+
+# Descending likelihood, not ascending number: the answer is almost always in
+# the first hundred VIDs, so a full sweep is useful before it is finished.
+emit_range() {
+	local from="$1"
+	local to="$2"
+	local vid
+
+	vid="$from"
+	while [ "$vid" -le "$to" ]; do
+		skip_inuse "$vid" || echo "$vid"
+		vid=$((vid + 1))
+	done
+}
+
+build_vlan_list() {
+	case "$MODE" in
+		common)
+			for vid in $COMMON_VLANS; do
+				skip_inuse "$vid" || echo "$vid"
+			done >"$VLAN_FILE"
+			;;
+		full)
+			{
+				emit_range 1 99
+				emit_range 100 299
+				emit_range 300 999
+				emit_range 1000 4094
+			} >"$VLAN_FILE"
+			;;
+		*)
+			emit_range "$RANGE_START" "$RANGE_END" >"$VLAN_FILE"
+			;;
+	esac
+
+	COUNT="$(wc -l <"$VLAN_FILE")"
+}
+
+# Once something has answered, it is the cheapest possible rate-limit sensor:
+# if a VLAN that answered a minute ago stops answering, the BRAS has stopped
+# listening and every further probe would only produce false negatives.
+canary_vlan() {
+	awk -F'|' '$2 == "pppoe" && $1 != "0" { print $1; exit }' "$HITS_FILE" 2>/dev/null
+}
+
+canary_check() {
+	local vid dev out="$STATE_DIR/canary.out"
+
+	CANARY_VID="$(canary_vlan)"
+	[ -n "$CANARY_VID" ] || return 0
+
+	dev="$(dev_for_vid "$CANARY_VID")"
+	if [ -z "$dev" ]; then
+		dev="$(create_dev "$CANARY_VID")" || return 0
+	fi
+
+	if discover "$dev" "$((TIMEOUT + 1))" "$out"; then
+		[ -n "$(dev_for_vid "$CANARY_VID")" ] || ip link del dev "$dev" 2>/dev/null
+		rm -f "$out"
+		return 0
+	fi
+
+	[ -n "$(dev_for_vid "$CANARY_VID")" ] || ip link del dev "$dev" 2>/dev/null
+	rm -f "$out"
+	log "canary vlan=$CANARY_VID stopped answering - the BRAS is rate limiting"
+	return 1
+}
+
+parse_spec() {
+	local item key value
+
+	for item in $(printf '%s' "$1" | tr ';' ' '); do
+		key="${item%%=*}"
+		value="${item#*=}"
+		case "$key" in
+			common|full|custom)	MODE="$key" ;;
+			proto)			PROTO="$value" ;;
+			timeout)		TIMEOUT="$value" ;;
+			gap)			GAP="$value" ;;
+			batch)			BATCH="$value" ;;
+			batch_gap)		BATCH_GAP="$value" ;;
+			untagged)		UNTAGGED="$value" ;;
+			inuse)			INCLUDE_INUSE="$value" ;;
+			passive)		PASSIVE_SECONDS="$value" ;;
+			range)
+				RANGE_START="${value%%-*}"
+				RANGE_END="${value##*-}"
+				;;
+		esac
+	done
+
+	[ "$TIMEOUT" -ge 1 ] 2>/dev/null || TIMEOUT=2
+	[ "$GAP" -ge 0 ] 2>/dev/null || GAP=2
+	[ "$BATCH" -ge 1 ] 2>/dev/null || BATCH=10
+	[ "$BATCH_GAP" -ge 0 ] 2>/dev/null || BATCH_GAP=30
+	[ "$PASSIVE_SECONDS" -ge 0 ] 2>/dev/null || PASSIVE_SECONDS=8
+	[ "$UNTAGGED" = '0' ] || UNTAGGED=1
+	[ "$INCLUDE_INUSE" = '1' ] || INCLUDE_INUSE=0
+}
+
+worker_main() {
+	local spec="$1"
+	local index total vid
+
+	cleanup_devices
+	mkdir -p "$STATE_DIR" "$DHCP_DIR" || return 1
+	echo $$ >"$PID_FILE"
+	: >"$HITS_FILE"
+	: >"$OBSERVED_FILE"
+	: >"$LOG_FILE"
+	kv_set state running
+	kv_set error ''
+	trap 'cleanup_devices; kv_set ended "$(date +%s)"; kv_set state stopped; rm -f "$PID_FILE"; exit 0' INT TERM
+
+	parse_spec "$spec"
+	load_internet
+	if ! resolve_uplink; then
+		kv_set error 'No PON uplink device was found'
+		kv_set state error
+		rm -f "$PID_FILE"
+		return 1
+	fi
+
+	kv_set uplink "$UPLINK"
+	kv_set started "$(date +%s)"
+	kv_set ended 0
+	kv_set mode "$MODE"
+	kv_set proto "$PROTO"
+	kv_set timeout "$TIMEOUT"
+	kv_set gap "$GAP"
+	kv_set batch "$BATCH"
+	kv_set batch_gap "$BATCH_GAP"
+	kv_set untagged "$UNTAGGED"
+	kv_set inuse "$INCLUDE_INUSE"
+	case "$MODE" in
+		custom) kv_set range "$RANGE_START-$RANGE_END" ;;
+		*) kv_set range "$MODE" ;;
+	esac
+	log "scan start spec=$spec uplink=$UPLINK"
+
+	existing_vlan_map >"$VLAN_MAP_FILE"
+
+	passive_capture "$PASSIVE_SECONDS"
+	probe_untagged
+
+	build_vlan_list
+	total="$COUNT"
+	kv_set total "$total"
+	kv_set done 0
+
+	index=1
+	while [ "$index" -le "$total" ]; do
+		vid="$(sed -n "${index}p" "$VLAN_FILE")"
+		[ -n "$vid" ] || break
+
+		probe_vlan "$vid"
+		kv_set done "$index"
+
+		# No tail silence after the last VLAN: there is nothing left to pace.
+		if [ $((index % BATCH)) -eq 0 ] && [ "$index" -lt "$total" ]; then
+			if ! canary_check; then
+				kv_set error "The BRAS stopped answering on VLAN $CANARY_VID after $index probes; this line is being rate limited. Wait 10-15 minutes before scanning again."
+				kv_set state stopped
+				kv_set ended "$(date +%s)"
+				rm -f "$PID_FILE"
+				log "scan aborted at index=$index (rate limit)"
+				return 1
+			fi
+			sleep "$BATCH_GAP"
+		else
+			sleep "$GAP"
+		fi
+
+		index=$((index + 1))
+	done
+
+	kv_set ended "$(date +%s)"
+	kv_set state done
+	rm -f "$PID_FILE"
+	log "scan done hits=$(wc -l <"$HITS_FILE" 2>/dev/null)"
+}
+
+pid_is_worker() {
+	local pid="$1"
+
+	[ -n "$pid" ] || return 1
+	# Never signal init: a negative kill of that group takes the whole box down.
+	[ "$pid" -gt 1 ] 2>/dev/null || return 1
+	[ -r "/proc/$pid/cmdline" ] || return 1
+	tr '\000' ' ' <"/proc/$pid/cmdline" | grep -q 'onu-vlan-scan worker'
+}
+
+scan_is_running() {
+	pid_is_worker "$(cat "$PID_FILE" 2>/dev/null)"
+}
+
+validate_start() {
+	load_internet
+	resolve_uplink ||
+		{ printf '{"ok":false,"error":"No PON uplink device was found"}\n'; return 1; }
+	[ -e "/sys/class/net/$UPLINK" ] ||
+		{ printf '{"ok":false,"error":"Uplink device %s does not exist"}\n' "$UPLINK"; return 1; }
+	interface_is_up "$UPLINK" ||
+		{ printf '{"ok":false,"error":"Uplink device %s is down"}\n' "$UPLINK"; return 1; }
+	uplink_carrier ||
+		{ printf '{"ok":false,"error":"Uplink device %s has no carrier - is the PON line registered?"}\n' "$UPLINK"; return 1; }
+
+	case "$PROTO" in
+		*pppoe*|*dhcp*) ;;
+		*) printf '{"ok":false,"error":"Pick at least one probe"}\n'; return 1 ;;
+	esac
+
+	case ",$PROTO," in
+		*,pppoe,*) command -v pppoe-discovery >/dev/null 2>&1 ||
+			{ printf '{"ok":false,"error":"pppoe-discovery is not installed"}\n'; return 1; } ;;
+	esac
+	case ",$PROTO," in
+		*,dhcp,*) command -v udhcpc >/dev/null 2>&1 ||
+			{ printf '{"ok":false,"error":"udhcpc is not installed"}\n'; return 1; } ;;
+	esac
+
+	if [ "$MODE" = 'custom' ]; then
+		if ! { [ "$RANGE_START" -ge 1 ] 2>/dev/null &&
+		       [ "$RANGE_END" -le 4094 ] 2>/dev/null &&
+		       [ "$RANGE_START" -le "$RANGE_END" ]; }; then
+			printf '{"ok":false,"error":"The VLAN range must be within 1-4094"}\n'
+			return 1
+		fi
+	fi
+
+	return 0
+}
+
+start_scan() {
+	local spec="$1"
+	local waited=0
+
+	parse_spec "$spec"
+	validate_start || return 1
+
+	if scan_is_running; then
+		printf '{"ok":false,"error":"A scan is already running"}\n'
+		return 1
+	fi
+
+	mkdir -p "$STATE_DIR" "$DHCP_DIR" || {
+		printf '{"ok":false,"error":"Cannot create %s"}\n' "$STATE_DIR"
+		return 1
+	}
+	rm -f "$PID_FILE" "$HITS_FILE" "$OBSERVED_FILE" "$LOG_FILE"
+	write_dhcp_script
+	kv_set state starting
+	kv_set done 0
+	kv_set total 0
+	kv_set started "$(date +%s)"
+	kv_set ended 0
+	kv_set error ''
+	kv_set mode "$MODE"
+	kv_set proto "$PROTO"
+	kv_set timeout "$TIMEOUT"
+	kv_set gap "$GAP"
+	kv_set batch "$BATCH"
+	kv_set batch_gap "$BATCH_GAP"
+	kv_set untagged "$UNTAGGED"
+	kv_set inuse "$INCLUDE_INUSE"
+	case "$MODE" in
+		custom) kv_set range "$RANGE_START-$RANGE_END" ;;
+		*) kv_set range "$MODE" ;;
+	esac
+	kv_set uplink "$UPLINK"
+
+	setsid "$0" worker "$spec" </dev/null >/dev/null 2>&1 &
+
+	# The worker is detached, so a failure to start would otherwise look like
+	# success here. Give it a moment and report what actually happened.
+	while [ "$waited" -lt 3 ]; do
+		scan_is_running && break
+		sleep 1
+		waited=$((waited + 1))
+	done
+
+	if scan_is_running; then
+		printf '{"ok":true,"state":"running"}\n'
+		return 0
+	fi
+	printf '{"ok":false,"error":"%s"}\n' "$(jesc "$(kv_get error 'The scan did not start')")"
+	return 1
+}
+
+stop_scan() {
+	local pid
+
+	pid="$(cat "$PID_FILE" 2>/dev/null)"
+	if pid_is_worker "$pid"; then
+		# Signal the worker alone, never its process group: a stale pidfile once
+		# pointed at a group that had nothing to do with this script, and killing
+		# the group took the box off the network.
+		kill -TERM "$pid" 2>/dev/null
+		sleep 1
+	fi
+	rm -f "$PID_FILE"
+	cleanup_devices
+	kv_set state stopped
+	kv_set ended "$(date +%s)"
+	printf '{"ok":true}\n'
+}
+
+cleanup_scan() {
+	cleanup_devices
+	rm -rf "$STATE_DIR"
+	mkdir -p "$STATE_DIR"
+	kv_set state idle
+	printf '{"ok":true}\n'
+}
+
+collect_line() {
+	local device mode
+
+	config_get device "$1" device
+	config_get mode "$1" mode
+	[ -n "$device" ] || return 0
+	LINE_JSON="$LINE_JSON${LINE_JSON:+,}{\"device\":\"$(jesc "$device")\",\"mode\":\"$(jesc "$mode")\"}"
+}
+
+show_lines() {
+	LINE_JSON=''
+	config_load pon
+	config_foreach collect_line xpon
+	printf '%s' "$LINE_JSON"
+}
+
+# What the layers above the scan look like right now. A sweep answers "which
+# VLAN", and that is only half of the field question - the other half is "which
+# layer is broken", and that is answered here without touching the line:
+#
+#   service  network.interface.wan as netifd sees it (proto, up/pending, uptime)
+#   traffic  the service sub-interface counters. TX climbing while RX stays at 0
+#            is exactly the fingerprint of a wrong VLAN: the frames leave and
+#            nothing comes back.
+#   route    default route and resolver count. An established PPPoE session with
+#            neither is the netifd-notify failure of this firmware, not a VLAN
+#            problem - that distinction cost a whole field trip.
+#   dial     current WAN state plus the last attributable PPPoE failure.
+#
+# Runs on page load and manual refresh, never on the scan poll.
+
+# netifd prefixes the protocol process output with "wan (PID):". Use that
+# to identify the process, then merge its pppd syslog messages, which can
+# arrive first. A setup boundary prevents late output from an old attempt from
+# becoming the new failure. Only fixed evidence codes and a timestamp leave
+# this function; peer messages can contain usernames or other subscriber data.
+pppoe_log_failure() {
+	{ LC_ALL=C logread 2>/dev/null || printf ':logread-failed:\n'; } | LC_ALL=C awk '
+	function remember(p) {
+		if (reason[p] != "") {
+			last = reason[p]
+			last_time = stamp[p]
+		}
+	}
+	function reset(p) {
+		delete reason[p]
+		delete stamp[p]
+		delete priority[p]
+		delete ended[p]
+	}
+	function failure(code, rank) {
+		if (rank <= priority[pid])
+			return
+		reason[pid] = code
+		priority[pid] = rank
+		stamp[pid] = time
+	}
+	/^:logread-failed:$/ { unavailable = 1; next }
+	{
+		msg = $0
+		if (!sub(/^[^ ]+ +[^ ]+ +[0-9]+ +[0-9:]+ +[0-9]+ +[^ ]+ +/, "", msg))
+			next
+		time = ($2 ~ /^[A-Z][a-z][a-z]$/ && $4 ~ /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]$/) ? $2 " " $3 " " $5 " " $4 : ""
+		if (msg == "netifd: Interface \047wan\047 is setting up now") {
+			remember(active)
+			active = ""
+			generation++
+			next
+		}
+		if (msg == "netifd: Interface \047wan\047 is now up") {
+			last = last_time = ""
+			reset(active)
+			next
+		}
+		if (msg ~ /^netifd: wan \([0-9]+\): /) {
+			pid = msg
+			sub(/^netifd: wan \(/, "", pid)
+			sub(/\).*/, "", pid)
+			sub(/^netifd: wan \([0-9]+\): /, "", msg)
+			owner = 1
+		} else if (msg ~ /^pppd\[[0-9]+\]: /) {
+			pid = msg
+			sub(/^pppd\[/, "", pid)
+			sub(/\].*/, "", pid)
+			sub(/^pppd\[[0-9]+\]: /, "", msg)
+			owner = 0
+		} else {
+			next
+		}
+		msg = tolower(msg)
+		if (seen[pid] != generation) {
+			reset(pid)
+			delete started[pid]
+			seen[pid] = generation
+		}
+
+		# Only output from pppd (as opposed to the WAN setup shell) establishes
+		# ownership. Generic exit messages do not replace a specific failure.
+		if (msg == "using interface pppoe-wan" ||
+		    (owner && msg ~ /^(pppd .* started|plugin (rp-)?pppoe\.so loaded|timeout waiting for pad[os]|ppp session is|connect:|pap authentication|chap authentication|eap authentication|remote message:|pads:|lcp:|no response to pap)/)) {
+			if (active != pid) {
+				if (bound[pid] && (bound[pid] == generation + 1 || msg !~ /^pppd .* started/))
+					next
+				remember(active)
+				active = pid
+				bound[pid] = generation + 1
+			}
+		}
+		if ((msg ~ /^pppd .* started/ && !started[pid]) ||
+		    (ended[pid] && msg ~ /^(ppp session is|connect:|sent \[pppoe.*padi)/)) {
+			if (pid == active)
+				remember(pid)
+			reset(pid)
+		}
+		if (msg ~ /^pppd .* started/)
+			started[pid] = 1
+
+		if (msg ~ /^(remote message:|pap authentication failed|chap authentication failed|rcvd \[(pap authnak|chap failure))/ && msg ~ /passwd_err/)
+			failure("password-rejected", 4)
+		else if (msg ~ /^pads: (service-name-error|(ac-)?system-error|generic-error)/)
+			failure("pads-rejected", 3)
+		else if (msg ~ /^(pap|chap|eap) authentication (rejected|failed due to protocol-reject)/ || msg ~ /^peer refused to authenticate/)
+			failure("auth-protocol", 3)
+		else if (msg ~ /^(pap authentication failed|chap authentication failed|eap authentication failed|rcvd \[(pap authnak|chap failure))/)
+			failure("auth-rejected", 3)
+		else if (msg ~ /^(no response to pap authenticate-requests|pap: no response to authenticate-requests|chap authentication timed out|chap: (timeout waiting|no response))/)
+			failure("auth-timeout", 3)
+		else if (msg ~ /^(child process |script )?\/lib\/netifd\/ppp-up[ (].*(terminated with signal|exited with status [1-9]|status = 0x0*[1-9a-f])/)
+			failure("hook-failed", 3)
+		else if (msg ~ /^timeout waiting for pads([ .]|$)/)
+			failure("pads-timeout", 2)
+		else if (msg ~ /^timeout waiting for pado([ .]|$)/)
+			failure("pado-timeout", 2)
+		else if (msg ~ /^lcp: timeout sending config-requests/)
+			failure("lcp-timeout", 2)
+		else if (msg ~ /^(no response to [0-9]+ echo-requests|serial link appears to be disconnected|lcp terminated by peer|recv[^ ]* padt|received padt)/)
+			failure("peer-disconnected", 2)
+		else if (msg ~ /^connection terminated[.]?$/) {
+			failure("link-terminated", 1)
+			ended[pid] = 1
+		} else if (msg ~ /^unable to complete pppoe discovery/)
+			ended[pid] = 1
+	}
+	END {
+		remember(active)
+		if (last != "")
+			print last "|" last_time
+		else if (unavailable)
+			print "|"
+	}'
+}
+
+show_context() {
+	local wan proto up pending uptime svc_dev l3
+	local tx rx gateway dns state entry reason observed source errors code
+
+	wan="$(ubus call network.interface.wan status 2>/dev/null)"
+	proto="$(printf '%s' "$wan" | jsonfilter -e '@.proto' 2>/dev/null)"
+	up="$(printf '%s' "$wan" | jsonfilter -e '@.up' 2>/dev/null)"
+	pending="$(printf '%s' "$wan" | jsonfilter -e '@.pending' 2>/dev/null)"
+	uptime="$(printf '%s' "$wan" | jsonfilter -e '@.uptime' 2>/dev/null)"
+	l3="$(printf '%s' "$wan" | jsonfilter -e '@.l3_device' 2>/dev/null)"
+
+	svc_dev="$(uci -q get network.luci_wanup_dev.name 2>/dev/null)"
+	[ -n "$svc_dev" ] || svc_dev='ct-wanup'
+
+	tx="$(cat "/sys/class/net/$svc_dev/statistics/tx_packets" 2>/dev/null)"
+	rx="$(cat "/sys/class/net/$svc_dev/statistics/rx_packets" 2>/dev/null)"
+
+	gateway="$(ip route show default 2>/dev/null | awk '/^default/ { print $3; exit }')"
+	dns="$(grep -c '^nameserver' /tmp/resolv.conf.d/resolv.conf.auto 2>/dev/null)"
+
+	if [ "$proto" = 'pppoe' ]; then
+		if [ "$up" = 'true' ]; then
+			state='online'
+		else
+			state='down'
+			[ "$pending" = 'true' ] && state='connecting'
+			entry="$(pppoe_log_failure)"
+			reason="${entry%%|*}"
+			observed="${entry#*|}"
+			[ -z "$reason" ] || source='pppd'
+			if [ -z "$reason" ] || [ "$reason" = 'link-terminated' ]; then
+				errors="$(printf '%s' "$wan" | jsonfilter -e '@.errors[*].code' 2>/dev/null)"
+				for code in $errors; do
+					case "$code" in
+						AUTH_TOPEER_FAILED) reason='auth-failed' ;;
+						NEGOTIATION_FAILED) reason='negotiation-failed' ;;
+						PEER_DEAD|HANGUP) reason='peer-disconnected' ;;
+						CONNECT_FAILED) reason='connect-failed' ;;
+						*) continue ;;
+					esac
+					source='netifd'
+					observed=''
+					break
+				done
+			fi
+			[ "$entry" != '|' ] || [ -n "$reason" ] || source='unavailable'
+		fi
+	elif [ "$(uci -q get onu-internet.config.enabled)" = '1' ] &&
+	     [ "$(uci -q get onu-internet.config.mode)" = 'bridge' ]; then
+		state='bridge'
+	elif [ -z "$wan" ]; then
+		state='unavailable'
+	else
+		state='not-pppoe'
+	fi
+
+	printf '{"ok":true,'
+	printf '"service":{"proto":"%s","up":%s,"pending":%s,"uptime":%u,"device":"%s","l3":"%s","tx":%u,"rx":%u},' \
+		"$(jesc "$proto")" \
+		"$( [ "$up" = 'true' ] && printf true || printf false )" \
+		"$( [ "$pending" = 'true' ] && printf true || printf false )" \
+		"$(kv_uint "$uptime")" \
+		"$(jesc "$svc_dev")" "$(jesc "$l3")" \
+		"$(kv_uint "$tx")" "$(kv_uint "$rx")"
+	printf '"route":{"gateway":"%s","dns":%u},' "$(jesc "$gateway")" "$(kv_uint "$dns")"
+	printf '"dial":{"state":"%s","reason":"%s","observedAt":"%s","source":"%s"}}\n' \
+		"$state" "$reason" "$(jesc "$observed")" "$source"
+}
+
+show_status() {
+	local state done total started ended now elapsed percent eta avg
+	local vid proto ac acmac service lease gateway dns server first
+
+	state="$(kv_get state idle)"
+	done="$(kv_get done 0)"
+	total="$(kv_get total 0)"
+	started="$(kv_get started 0)"
+	ended="$(kv_get ended 0)"
+	now="$(date +%s)"
+	elapsed=0
+	if [ "$state" = 'running' ] && [ "$started" -gt 0 ]; then
+		elapsed=$((now - started))
+	elif [ "$ended" -gt 0 ] && [ "$started" -gt 0 ]; then
+		elapsed=$((ended - started))
+	fi
+	percent=0
+	[ "$total" -gt 0 ] && percent=$((done * 100 / total))
+
+	# Remaining time from what this run has actually achieved, not from a
+	# fabricated rate: the first VLANs are the cheap ones on a full sweep.
+	eta=0
+	if [ "$state" = 'running' ] && [ "$done" -gt 0 ] && [ "$total" -gt "$done" ]; then
+		avg=$((elapsed / done))
+		eta=$(((total - done) * avg))
+	fi
+
+	printf '{"ok":true,"state":"%s","error":"%s","message":"%s","elapsed":%u,"eta":%u,' \
+		"$state" "$(jesc "$(kv_get error '')")" "$(jesc "$(kv_get message '')")" "$elapsed" "$eta"
+	printf '"progress":{"done":%u,"total":%u,"percent":%u},' "$done" "$total" "$percent"
+	printf '"config":{"mode":"%s","proto":"%s","timeout":%u,"gap":%u,"batch":%u,"batch_gap":%u,"untagged":%u,"inuse":%u,"range":"%s","uplink":"%s"},' \
+		"$(jesc "$(kv_get mode 'common')")" "$(jesc "$(kv_get proto '')")" \
+		"$(kv_get timeout 0)" "$(kv_get gap 0)" "$(kv_get batch 0)" "$(kv_get batch_gap 0)" \
+		"$(kv_get untagged 0)" "$(kv_get inuse 0)" \
+		"$(jesc "$(kv_get range '')")" "$(jesc "$(kv_get uplink '')")"
+	printf '"lines":[%s],' "$(show_lines)"
+	if [ "$INUSE_ENABLED" = '1' ] && [ "$INUSE_TMODE" = 'tag' ]; then
+		printf '"inuse_vlan":"%s",' "$(jesc "$INUSE_VLAN")"
+	else
+		printf '"inuse_vlan":"",'
+	fi
+
+	printf '"hits":['
+	first=1
+	if [ -r "$HITS_FILE" ]; then
+		while IFS='|' read -r vid proto ac acmac service lease gateway dns server; do
+			[ -n "$vid" ] || continue
+			[ "$first" = 1 ] || printf ','
+			first=0
+			printf '{"vlan":"%s","proto":"%s","ac":"%s","acmac":"%s","service":"%s","ip":"%s","gateway":"%s","dns":"%s","server":"%s"}' \
+				"$vid" "$proto" "$(jesc "$ac")" "$(jesc "$acmac")" "$(jesc "$service")" \
+				"$(jesc "$lease")" "$(jesc "$gateway")" "$(jesc "$dns")" "$(jesc "$server")"
+		done <"$HITS_FILE"
+	fi
+	printf '],'
+
+	printf '"observed":['
+	first=1
+	if [ -r "$OBSERVED_FILE" ]; then
+		while IFS='|' read -r chain frames igmp mcast pppoe dhcp other groups; do
+			[ -n "$chain" ] || continue
+			[ "$first" = 1 ] || printf ','
+			first=0
+			printf '{"vlan":"%s","inner":"%s","frames":%u,"multicast":%u,"igmp":%u,"pppoe":%u,"dhcp":%u,"other":%u,"groups":[%s]}' \
+				"${chain%%/*}" \
+				"$( [ "${chain#*/}" != "$chain" ] && printf '%s' "${chain#*/}" )" \
+				"$frames" "$mcast" "$igmp" "$pppoe" "$dhcp" "$other" \
+				"$(printf '%s' "$groups" | awk -F',' '{
+					out = ""
+					for (i = 1; i <= NF; i++)
+						if ($i != "") out = out (out == "" ? "" : ",") "\"" $i "\""
+					printf "%s", out
+				}')"
+		done <"$OBSERVED_FILE"
+	fi
+	printf ']}\n'
+}
+
+usage() {
+	cat >&2 <<EOF
+usage: $0 status|context|start SPEC|stop|cleanup|worker SPEC
+
+SPEC is one semicolon separated string:
+	common;proto=pppoe,dhcp;untagged=1;inuse=0
+	full;proto=pppoe
+	custom;range=1-200;proto=pppoe,dhcp
+	timeout=2;gap=2;batch=10;batch_gap=30;passive=8 also accepted
+EOF
+	exit 2
+}
+
+load_internet
+case "$1" in
+status)		show_status ;;
+context)	show_context ;;
+start)		start_scan "$2" ;;
+stop)		stop_scan ;;
+cleanup)	cleanup_scan ;;
+worker)		worker_main "$2" ;;
+*)		usage ;;
+esac

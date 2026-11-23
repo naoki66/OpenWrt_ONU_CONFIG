@@ -26,6 +26,8 @@ struct Inner {
     interface: String,
     operator: String,
     loid_configured: bool,
+    /// The credential this agent actually presents to the OLT.
+    loid: String,
     ieee_operational: bool,
     rx_messages: u64,
     tx_messages: u64,
@@ -45,12 +47,19 @@ pub struct StatusHub {
 }
 
 impl StatusHub {
-    pub fn new(interface: &str, operator: &str, loid_configured: bool, ctc: Snapshot) -> Self {
+    pub fn new(
+        interface: &str,
+        operator: &str,
+        loid_configured: bool,
+        loid: String,
+        ctc: Snapshot,
+    ) -> Self {
         let hub = Self {
             shared: Arc::new(Mutex::new(Inner {
                 interface: interface.to_owned(),
                 operator: operator.to_owned(),
                 loid_configured,
+                loid,
                 ieee_operational: false,
                 rx_messages: 0,
                 tx_messages: 0,
@@ -108,6 +117,13 @@ impl StatusHub {
 
     pub fn update_ctc(&self, snapshot: Snapshot) {
         self.shared.lock().expect("status mutex poisoned").ctc = snapshot;
+    }
+
+    pub fn reset_sessions(&self, snapshot: Snapshot) {
+        let mut inner = self.shared.lock().expect("status mutex poisoned");
+        inner.ieee_operational = false;
+        inner.ctc = snapshot;
+        inner.last_code = None;
     }
 
     pub fn record_event(&self, kind: &'static str, message: String) {
@@ -204,7 +220,7 @@ fn status_json(inner: &Inner) -> String {
         concat!(
             "{{\"protocol_version\":{},\"interface\":{},\"channel_available\":{},",
             "\"operator\":{},\"ieee_discovery_completed\":{},\"loid_configured\":{},",
-            "\"rx_messages\":{},",
+            "\"loid\":{},\"rx_messages\":{},",
             "\"tx_messages\":{},\"parse_errors\":{},\"information_rx\":{},",
             "\"event_rx\":{},\"organization_rx\":{},\"last_code\":{},",
             "\"ctc_discovery_state\":{},\"ctc_version\":{},",
@@ -219,6 +235,7 @@ fn status_json(inner: &Inner) -> String {
         json_string(&inner.operator),
         inner.ieee_operational,
         inner.loid_configured,
+        json_string(&inner.loid),
         inner.rx_messages,
         inner.tx_messages,
         inner.parse_errors,

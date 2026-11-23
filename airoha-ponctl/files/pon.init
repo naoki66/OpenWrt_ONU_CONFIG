@@ -6,8 +6,10 @@ USE_PROCD=1
 
 . /usr/share/libubox/jshn.sh
 
-OMCI_REGISTRATION=''
-OMCI_REGISTRATION_LINE=''
+OMCI_FIELD=''
+OMCI_FIELD_LINE=''
+OMCI_FIELD_NAME=''
+MIGRATED=0
 
 # The serial number identifies the unit to the OLT, so the board identity it is
 # burned from is the authority. The UCI value stays as a per-line override for
@@ -56,44 +58,92 @@ board_serial() {
 	/usr/libexec/pon-board-identity read "$target" pon_sn 2>/dev/null || return 0
 }
 
-# The registration ID is an authentication credential, so it lives with the LOID
-# it competes with. Configurations written before the move keep it next to the
-# line, which is why both places are read.
-find_omci_registration() {
+# One reader for the options that live on the OMCI section linked to a line.
+# The options are addressed by name so auth_mode, loid and registration_id all
+# follow the same path.
+find_omci_field() {
 	local line value
 
 	config_get line "$1" line
-	[ "$line" = "$OMCI_REGISTRATION_LINE" ] || return 0
-	config_get value "$1" registration_id
+	[ "$line" = "$OMCI_FIELD_LINE" ] || return 0
+	config_get value "$1" "$OMCI_FIELD_NAME"
 	[ -n "$value" ] || return 0
 
-	OMCI_REGISTRATION="$value"
+	OMCI_FIELD="$value"
+}
+
+omci_field_for_line() {
+	local section="$1" field="$2"
+
+	OMCI_FIELD=''
+	OMCI_FIELD_LINE="$section"
+	OMCI_FIELD_NAME="$field"
+	config_foreach find_omci_field omci
+
+	echo "$OMCI_FIELD"
 }
 
 registration_id_for_line() {
-	local section="$1" value
+	omci_field_for_line "$1" registration_id
+}
 
-	OMCI_REGISTRATION=''
-	OMCI_REGISTRATION_LINE="$section"
-	config_foreach find_omci_registration omci
+auth_mode_for_line() {
+	omci_field_for_line "$1" auth_mode
+}
 
-	if [ -n "$OMCI_REGISTRATION" ]; then
-		echo "$OMCI_REGISTRATION"
-		return 0
+loid_for_line() {
+	omci_field_for_line "$1" loid
+}
+
+# The registration ID used to be stored on the xpon section. Move it to the
+# linked OMCI section once, then the read path has a single source. Both start
+# and reload call this so an upgraded package does not keep the old location
+# until the next reboot.
+migrate_registration_pair() {
+	local omci="$1" line="$2" linked current legacy
+
+	config_get linked "$omci" line
+	[ "$linked" = "$line" ] || return 0
+
+	config_get current "$omci" registration_id
+	config_get legacy "$line" registration_id
+	[ -n "$legacy" ] || return 0
+
+	# A value already stored on the OMCI section wins; the old copy is stale
+	# either way and is removed so it cannot resurface later.
+	if [ -z "$current" ]; then
+		uci set "pon.$omci.registration_id=$legacy" || return 0
 	fi
+	uci delete "pon.$line.registration_id"
+	MIGRATED=1
+}
 
-	config_get value "$section" registration_id
-	[ -n "$value" ] && echo "$value"
-	return 0
+migrate_line_registration() {
+	config_foreach migrate_registration_pair omci "$1"
+}
+
+migrate_registration_ids() {
+	MIGRATED=0
+	config_load pon
+	config_foreach migrate_line_registration xpon
+
+	if [ "$MIGRATED" = 1 ]; then
+		uci commit pon
+		logger -t pon "migrated legacy xpon registration_id to the OMCI section"
+	fi
 }
 
 apply_line() {
 	local section="$1"
-	local device mode serial registration
+	local device mode serial registration auth_mode loid effective_auth
+	local loid_configured=0 registration_configured=0 registration_length=0
+	local registration_invalid=0 registration_text=''
 
 	config_get device "$section" device
 	config_get mode "$section" mode
 	config_get serial "$section" serial_number
+	auth_mode="$(auth_mode_for_line "$section")"
+	loid="$(loid_for_line "$section")"
 	registration="$(registration_id_for_line "$section")"
 
 	[ -n "$device" ] || {
@@ -105,14 +155,87 @@ apply_line() {
 	# identity is the one this unit is registered under.
 	[ -n "$serial" ] || serial="$(board_serial)"
 	[ -n "$serial" ] || serial=default
-	[ -n "$registration" ] || registration=default
+
+	# The daemon treats an empty auth_mode as LOID when a LOID is present and
+	# as password otherwise, so the kernel credential follows the same rule.
+	effective_auth="$auth_mode"
+	if [ -z "$effective_auth" ]; then
+		if [ -n "$loid" ]; then
+			effective_auth=loid
+		else
+			effective_auth=password
+		fi
+	fi
+
+	case "$effective_auth" in
+	loid)
+		# LOID authentication does not use the PLOAM Registration-ID. Clear
+		# the kernel copy so a value left from password mode does not keep
+		# being transmitted after the switch.
+		registration=none
+		if [ -z "$loid" ]; then
+			logger -t pon "line '$section': LOID authentication selected but LOID is empty"
+		elif [ ${#loid} -gt 24 ]; then
+			logger -t pon "line '$section': LOID is ${#loid} bytes, maximum is 24"
+		else
+			loid_configured=1
+		fi
+		;;
+	password)
+		case "$registration" in
+		''|default)
+			registration=default
+			;;
+		none)
+			# Explicitly clear the driver credential, even if it has a default.
+			;;
+		hex:*)
+			registration_text="${registration#hex:}"
+			[ ${#registration} -eq 76 ] || registration_invalid=1
+			case "$registration_text" in
+			*[!0-9a-fA-F]*) registration_invalid=1 ;;
+			esac
+			;;
+		text:*)
+			registration_text="${registration#text:}"
+			if [ ${#registration_text} -lt 1 ] || [ ${#registration_text} -gt 36 ]; then
+				registration_invalid=1
+			fi
+			;;
+		*)
+			if [ ${#registration} -eq 72 ]; then
+				case "$registration" in
+				*[!0-9a-fA-F]*) registration_invalid=1 ;;
+				esac
+			elif [ ${#registration} -gt 36 ]; then
+				registration_invalid=1
+			fi
+			;;
+		esac
+
+		if [ "$registration_invalid" = 1 ]; then
+			logger -t pon "line '$section': invalid Registration-ID, using all-zero"
+			registration=none
+		elif [ "$registration" != none ] && [ "$registration" != default ]; then
+			registration_configured=1
+			registration_length=${#registration}
+		fi
+		;;
+	*)
+		logger -t pon "line '$section': unknown auth_mode '$effective_auth', treating as LOID"
+		registration=none
+		;;
+	esac
+
+	# Report what will be armed without writing either credential to the log.
+	logger -t pon "line '$section': auth_mode=$effective_auth loid_configured=$loid_configured loid_length=${#loid} registration_id_configured=$registration_configured registration_id_length=$registration_length"
 
 	if [ -n "$mode" ]; then
 		/usr/sbin/ponctl --device "$device" mode set "$mode" || return 1
 	fi
 	/usr/sbin/ponctl --device "$device" identity set \
 		--serial "$serial" \
-		--registration-id "$registration"
+		--registration-id "$registration" >/dev/null
 }
 
 apply_all_lines() {
@@ -121,10 +244,12 @@ apply_all_lines() {
 }
 
 start_service() {
+	migrate_registration_ids
 	apply_all_lines
 }
 
 reload_service() {
+	migrate_registration_ids
 	apply_all_lines
 }
 

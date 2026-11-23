@@ -7,6 +7,7 @@
 'require view';
 
 var STYLESHEET = 'view/onu/onu.css';
+var STYLESHEET_REV = '20261118e';
 
 /* Fully qualified name of the protocol list: <config>.<section>.<option>. */
 var PROTOCOL_OPTION = 'onu-voice.config.protocol';
@@ -25,7 +26,7 @@ var VOICE_DEVICE = 'ct-voice';
 function ensureStylesheet() {
 	var href;
 
-	if (document.querySelector('link[data-pon-stylesheet]'))
+	if (document.querySelector('link[data-onu-stylesheet]'))
 		return;
 
 	href = (typeof L.resource == 'function') ? L.resource(STYLESHEET) : null;
@@ -33,10 +34,11 @@ function ensureStylesheet() {
 	if (!href)
 		href = ((L.env && L.env.base_url) || '/luci-static/resources') + '/' + STYLESHEET;
 
+	/* Same cache key in every PON view: bump it whenever onu.css changes. */
 	document.head.appendChild(E('link', {
 		'rel': 'stylesheet',
-		'href': href,
-		'data-pon-stylesheet': ''
+		'href': href + '?v=' + STYLESHEET_REV,
+		'data-onu-stylesheet': ''
 	}));
 }
 
@@ -179,18 +181,21 @@ function foreignPorts(dedicated) {
 function validateVoiceVlan(sectionId, value) {
 	var vid = String(value || '');
 	var netVlan = uci.get('onu-internet', 'config', 'vlan');
-	var iptvVlans = L.toArray(uci.get('onu-iptv', 'config', 'service_vlan'))
-		.concat(L.toArray(uci.get('onu-iptv', 'config', 'multicast_vlan')))
-		.concat(L.toArray(uci.get('onu-iptv', 'config', 'igmp_vlan')))
-		.concat(L.toArray(uci.get('onu-iptv', 'config', 'trunk_vlans')));
+	var iptvVlans = [
+		uci.get('onu-iptv', 'config', 'service_vlan'),
+		uci.get('onu-iptv', 'config', 'multicast_vlan')
+	];
 	var i;
+
+	if (uci.get('onu-iptv', 'config', 'mode') !== 'trunk')
+		iptvVlans.push(uci.get('onu-iptv', 'config', 'igmp_vlan'));
 
 	if (uci.get('onu-internet', 'config', 'enabled') === '1' && vid === String(netVlan))
 		return _('This VLAN carries the internet service; pick a different one for voice.');
 
 	if (uci.get('onu-iptv', 'config', 'enabled') === '1')
 		for (i = 0; i < iptvVlans.length; i++)
-			if (vid === String(iptvVlans[i]))
+			if (iptvVlans[i] && Number(vid) === Number(iptvVlans[i]))
 				return _('This VLAN carries the IPTV service; pick a different one for voice.');
 
 	return true;
@@ -218,6 +223,28 @@ function sectionCard(node, name) {
 		|| node.querySelector('#cbi-onu-voice-' + name);
 
 	return card || null;
+}
+
+function markPageTitle(node, icon) {
+	var h2 = node && node.querySelector(':scope > h2[name="content"]');
+
+	if (h2)
+		h2.setAttribute('data-onu-icon', icon);
+}
+
+function markSectionIcons(node) {
+	var names = [ 'network', 'config', 'h248', 'sip', 'digitmap', 'codec' ];
+	var i, card, section, h3;
+
+	for (i = 0; i < names.length; i++) {
+		card = sectionCard(node, names[i]);
+		section = card && (card.classList && card.classList.contains('cbi-section') ? card :
+			(card.closest ? card.closest('.cbi-section') : null));
+		h3 = section && section.querySelector(':scope > h3');
+
+		if (h3)
+			h3.setAttribute('data-onu-icon', 'phone');
+	}
 }
 
 function toggleProtocolSections(node, protocolOption, modeOption) {
@@ -298,9 +325,9 @@ function transportOption(s, tab, name, title) {
 	var o = s.taboption(tab, form.ListValue, name, title);
 
 	o.default = 'udp';
-	o.value('udp', 'UDP');
-	o.value('tcp', 'TCP');
-	o.value('tls', 'TLS');
+	o.value('udp', _('UDP'));
+	o.value('tcp', _('TCP'));
+	o.value('tls', _('TLS'));
 	o.rmempty = false;
 
 	return forSip(o);
@@ -453,7 +480,7 @@ return view.extend({
 		o.depends({ enabled: '1', mode: 'route', proto: 'static' });
 
 		o = s.option(form.Value, 'gateway', _('Gateway'),
-			_('Default gateway of the voice VLAN.'));
+			_('Gateway of the voice VLAN. It is only used to reach the voice network and is never installed as the default route.'));
 		o.datatype = 'ip4addr';
 		o.placeholder = '10.0.0.1';
 		o.rmempty = true;
@@ -950,10 +977,10 @@ return view.extend({
 		s.addremove = true;
 
 		o = s.option(form.ListValue, 'codec', _('Codec'));
-		o.value('G.711ALaw', 'G.711 A-law');
-		o.value('G.711MuLaw', 'G.711 u-law');
-		o.value('G.722', 'G.722');
-		o.value('G.729', 'G.729');
+		o.value('G.711ALaw', _('G.711 A-law'));
+		o.value('G.711MuLaw', _('G.711 u-law'));
+		o.value('G.722', _('G.722'));
+		o.value('G.729', _('G.729'));
 		o.rmempty = false;
 
 		o = s.option(form.ListValue, 'packetization', _('Packetization period (ms)'),
@@ -972,6 +999,8 @@ return view.extend({
 
 		return m.render().then(function(node) {
 			toggleProtocolSections(node, protocolOption, modeOption);
+			markPageTitle(node, 'phone');
+			markSectionIcons(node);
 
 			return node;
 		});

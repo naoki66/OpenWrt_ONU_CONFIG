@@ -1,95 +1,254 @@
 /*
  * SPDX-License-Identifier: Apache-2.0
  *
- * PON view helpers for luci-theme-argon.
+ * PON view helpers for luci-theme-argon 3.1+.
  *
- * luci-theme-argon already owns the palette, the type scale and the card
- * styling, so this file deliberately does not introduce a second design
- * system. It only adds the three pieces the theme does not ship:
+ * Argon 3.1+ owns the palette, the radii and the card shadow, and publishes
+ * them as tokens: --surface-color / --surface-inset / --surface-active,
+ * --text-strong / --text-color / --muted-text, --border-color / --border-muted,
+ * --radius-control / --radius-pill, --section-shadow, --progress-bg /
+ * --progress-fill, --focus-ring, --section-inset / --section-gap / --field-gap
+ * / --control-gap. The theme switches their values itself for
+ * :root[data-argon-mode="dark"] and for the prefers-color-scheme query, so
+ * this file declares no palette and never tests the theme mode. A literal
+ * fallback in var() exists only for themes older than 3.1.
  *
- *   .pon-grid    a responsive metric grid (Argon bundles the Pure grid, but
- *                its units are fixed widths and never wrap on small screens)
- *   .pon-tile    a metric tile built from the theme card tokens, used for the
- *                handful of values that are read at a glance
- *   .pon-list    a dense label/value list, used for line details and counters
- *   .pon-dot     a status dot that reinforces, never replaces, its label
+ * What the theme does not ship, and what this file adds:
  *
- * Colour follows the active palette, and the theme has to be met halfway:
- * Argon exposes no surface, border or text token. It implements dark mode by
- * overriding each component's literals inside css/dark.css, which its header
- * template inlines under @media (prefers-color-scheme: dark) while
- * argon.@global[0].mode is 'normal'. Anything the theme does not name keeps
- * .main-right's light text colour (#32325d) even in dark mode - that is what
- * left the status boxes with white surfaces and unreadable values. So the four
- * colours these components own are declared once per mode, taken from the
- * theme's own two palettes, and every rule reads them by name. Everything else
- * still resolves through Argon's variables (--gray, --success, --primary, ...).
+ *   .onu-grid    a fixed 3 / 2 / 1 column metric grid
+ *   .onu-tile    a metric tile built from the theme card tokens
+ *   .onu-list    a dense label/value list for line details and counters
+ *   .onu-dot     a status dot that reinforces, never replaces, its label
+ *
+ * Spacing uses logical properties so one rule serves LTR and RTL; a reading is
+ * wrapped in .onu-reading, an LTR atom, so its minus sign and unit stay
+ * attached to the digits under bidi.
  */
 
 /*
- * One place per mode. Light values are cascade.css's, dark values are the ones
- * css/dark.css paints its own components with (#252526 raised surface,
- * #3c3c3c hairline, #ccc text, #a1a1aa muted) - the same palette, not a new
- * one.
+ * Naming contract (frozen 2026-11-07)
+ *
+ *   onu-*               component namespace: CSS classes, custom properties,
+ *                       keyframes and data-* attributes owned by this file.
+ *                       e.g. .onu-tile, .onu-scan__hit, --onu-tile-accent,
+ *                       data-onu-details, @keyframes onu-scan-sheen.
+ *   pon                 the shared PON UCI config and the pon0 uplink device.
+ *   onu-internet /
+ *   onu-iptv / onu-voice  this package's own business UCI configs.
+ *   pon-* element ids   stable DOM contracts, deliberately NOT renamed:
+ *                       #pon-status, #pon-vlan-scan and its input names,
+ *                       #pon-debug-*. JS finds them by id; they are not part
+ *                       of the styling namespace.
+ *
+ * onu-* is therefore both the component prefix and a UCI package prefix -
+ * context disambiguates them; never "fix" that by renaming UCI configs.
+ * Two naming styles are intentional: short standalone names (.onu-tile) and
+ * BEM inside the VLAN scan block (.onu-scan__*). No third prefix, no third
+ * convention. New code uses onu-*; the surviving ids stay as they are.
+ */
+
+/*
+ * No plugin-side palette. The only custom property below is --onu-tile-accent,
+ * a per-tile state set from the theme's semantic colours, not a colour of our
+ * own. Six unused IP-source hues and all three mode-specific palette blocks
+ * were removed once the theme started publishing its tokens.
+ */
+
+/*
+ * Section and navigation icons (frozen 2026-11-18)
+ *
+ * Each glyph is a monochrome line icon carried as a CSS mask, so it inherits
+ * the surrounding text colour in both light and dark themes without a DOM
+ * node. The stroke inside the data-URI SVG is `black` on purpose: inside a
+ * standalone SVG document `currentColor` does not inherit the host colour, so
+ * the mask alpha - not the SVG's own paint - does the colouring here. An icon
+ * is decoration and the text beside it is the sole semantic carrier, which a
+ * CSS ::before satisfies naturally (no focus, no accessible name). State is
+ * still reported by .onu-dot[data-state] plus text, never by these glyphs.
  */
 :root {
-	--pon-surface: #fff;
-	--pon-chip: #f4f5f7;
-	--pon-rule: #dee2e6;
-	--pon-text: #32325d;
-	--pon-muted: #8898aa;
+	--onu-icon-activity: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12h4l3-8 4 16 3-8h4'/%3E%3C/svg%3E");
+	--onu-icon-cpu: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='6' y='6' width='12' height='12' rx='2'/%3E%3Cpath d='M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4'/%3E%3C/svg%3E");
+	--onu-icon-key-round: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='15' r='4'/%3E%3Cpath d='M10.85 12.15 21 2m-4 0h4v4'/%3E%3C/svg%3E");
+	--onu-icon-globe: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18'/%3E%3C/svg%3E");
+	--onu-icon-tv: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='13' rx='2'/%3E%3Cpath d='M8 21h8'/%3E%3C/svg%3E");
+	--onu-icon-phone: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.9.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92Z'/%3E%3C/svg%3E");
+	--onu-icon-scan-line: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3M7 12h10'/%3E%3C/svg%3E");
+	--onu-icon-radio-tower: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4'/%3E%3Ccircle cx='12' cy='12' r='2'/%3E%3C/svg%3E");
+	--onu-icon-settings-2: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6'/%3E%3C/svg%3E");
+	--onu-icon-route: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='6' cy='19' r='3'/%3E%3Ccircle cx='18' cy='5' r='3'/%3E%3Cpath d='M6 16V8a3 3 0 0 1 3-3h5a3 3 0 0 0 3-3'/%3E%3C/svg%3E");
+	--onu-icon-tag: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82Z'/%3E%3Cline x1='7' y1='7' x2='7.01' y2='7'/%3E%3C/svg%3E");
+	--onu-icon-id-card: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='4' width='20' height='16' rx='2'/%3E%3Ccircle cx='9' cy='10' r='2'/%3E%3Cpath d='M5.5 16a3.5 3.5 0 0 1 7 0M14 9h4M14 13h4'/%3E%3C/svg%3E");
 }
 
-@media (prefers-color-scheme: dark) {
-	:root {
-		--pon-surface: #252526;
-		--pon-chip: #252526;
-		--pon-rule: #3c3c3c;
-		--pon-text: #ccc;
-		--pon-muted: #a1a1aa;
+/*
+ * A mask is only applied where the browser understands it; without support the
+ * two ::before boxes below are not generated at all, so both the section title
+ * and the navigation item degrade to plain text with zero occupied space.
+ */
+@supports ((mask-image: url("")) or (-webkit-mask-image: url(""))) {
+	.cbi-section > h3[data-onu-icon]::before {
+		content: '';
+		display: inline-block;
+		flex: none;
+		inline-size: 18px;
+		block-size: 18px;
+		margin-inline-start: .5rem;
+		vertical-align: -0.25em;
+		background-color: currentColor;
+		-webkit-mask: var(--onu-icon-src, none) center/contain no-repeat;
+		mask: var(--onu-icon-src, none) center/contain no-repeat;
+	}
+
+	/* Page title (h2) uses the same glyph set, one step larger to match its type. */
+	.cbi-map > h2[data-onu-icon]::before {
+		content: '';
+		display: inline-block;
+		flex: none;
+		inline-size: 20px;
+		block-size: 20px;
+		margin-inline-start: .625rem;
+		vertical-align: -0.3em;
+		background-color: currentColor;
+		-webkit-mask: var(--onu-icon-src, none) center/contain no-repeat;
+		mask: var(--onu-icon-src, none) center/contain no-repeat;
+	}
+
+	/* Argon's second-level menu items are a.food under #mainmenu; their exact
+	 * href suffix is stable, so no menu.d change and no JS sidebar walk. */
+	#mainmenu a[href$="/admin/onu/status"]::before,
+	#mainmenu a[href$="/admin/onu/hardware"]::before,
+	#mainmenu a[href$="/admin/onu/config"]::before,
+	#mainmenu a[href$="/admin/onu/internet"]::before,
+	#mainmenu a[href$="/admin/onu/iptv"]::before,
+	#mainmenu a[href$="/admin/onu/voice"]::before,
+	#mainmenu a[href$="/admin/onu/diagnostics"]::before {
+		content: '';
+		display: inline-block;
+		flex: none;
+		inline-size: 16px;
+		block-size: 16px;
+		margin-inline-start: .375rem;
+		vertical-align: -0.25em;
+		background-color: currentColor;
+		-webkit-mask: var(--onu-icon-src, none) center/contain no-repeat;
+		mask: var(--onu-icon-src, none) center/contain no-repeat;
+	}
+
+	/* Section heading and page title -> glyph. */
+	.cbi-section > h3[data-onu-icon="activity"],
+	.cbi-map > h2[data-onu-icon="activity"] { --onu-icon-src: var(--onu-icon-activity); }
+	.cbi-section > h3[data-onu-icon="cpu"],
+	.cbi-map > h2[data-onu-icon="cpu"] { --onu-icon-src: var(--onu-icon-cpu); }
+	.cbi-section > h3[data-onu-icon="key-round"],
+	.cbi-map > h2[data-onu-icon="key-round"] { --onu-icon-src: var(--onu-icon-key-round); }
+	.cbi-section > h3[data-onu-icon="globe"],
+	.cbi-map > h2[data-onu-icon="globe"] { --onu-icon-src: var(--onu-icon-globe); }
+	.cbi-section > h3[data-onu-icon="tv"],
+	.cbi-map > h2[data-onu-icon="tv"] { --onu-icon-src: var(--onu-icon-tv); }
+	.cbi-section > h3[data-onu-icon="phone"],
+	.cbi-map > h2[data-onu-icon="phone"] { --onu-icon-src: var(--onu-icon-phone); }
+	.cbi-section > h3[data-onu-icon="scan-line"],
+	.cbi-map > h2[data-onu-icon="scan-line"] { --onu-icon-src: var(--onu-icon-scan-line); }
+	.cbi-section > h3[data-onu-icon="radio-tower"],
+	.cbi-map > h2[data-onu-icon="radio-tower"] { --onu-icon-src: var(--onu-icon-radio-tower); }
+	.cbi-section > h3[data-onu-icon="settings-2"],
+	.cbi-map > h2[data-onu-icon="settings-2"] { --onu-icon-src: var(--onu-icon-settings-2); }
+	.cbi-section > h3[data-onu-icon="route"],
+	.cbi-map > h2[data-onu-icon="route"] { --onu-icon-src: var(--onu-icon-route); }
+	.cbi-section > h3[data-onu-icon="tag"],
+	.cbi-map > h2[data-onu-icon="tag"] { --onu-icon-src: var(--onu-icon-tag); }
+	.cbi-section > h3[data-onu-icon="id-card"],
+	.cbi-map > h2[data-onu-icon="id-card"] { --onu-icon-src: var(--onu-icon-id-card); }
+
+	/* Navigation href -> glyph. */
+	#mainmenu a[href$="/admin/onu/status"]::before { --onu-icon-src: var(--onu-icon-activity); }
+	#mainmenu a[href$="/admin/onu/hardware"]::before { --onu-icon-src: var(--onu-icon-cpu); }
+	#mainmenu a[href$="/admin/onu/config"]::before { --onu-icon-src: var(--onu-icon-key-round); }
+	#mainmenu a[href$="/admin/onu/internet"]::before { --onu-icon-src: var(--onu-icon-globe); }
+	#mainmenu a[href$="/admin/onu/iptv"]::before { --onu-icon-src: var(--onu-icon-tv); }
+	#mainmenu a[href$="/admin/onu/voice"]::before { --onu-icon-src: var(--onu-icon-phone); }
+	#mainmenu a[href$="/admin/onu/diagnostics"]::before { --onu-icon-src: var(--onu-icon-scan-line); }
+}
+
+@media (max-width: 48rem) {
+	.cbi-section > h3[data-onu-icon]::before {
+		inline-size: 16px;
+		block-size: 16px;
+		margin-inline-start: .375rem;
+	}
+	.cbi-map > h2[data-onu-icon]::before {
+		inline-size: 18px;
+		block-size: 18px;
+		margin-inline-start: .5rem;
 	}
 }
 
-.pon-grid {
+.onu-grid {
 	display: grid;
-	grid-gap: 0.75rem;
-	grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+	grid-gap: var(--control-gap, 0.5rem);
+	/* A fixed 3 / 2 / 1 rhythm: auto-fit minmax() leaves a 5+1 orphan row in a
+	 * wide card, which reads as a missing tile. */
+	grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-/* Single column below the phone breakpoint so tiles never get squeezed. */
+/* Wide -> narrow: both rules match a narrow viewport, so the single-column
+ * one has to come last. */
+@media (max-width: 48rem) {
+	.onu-grid {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+
 @media (max-width: 30rem) {
-	.pon-grid {
+	.onu-grid {
 		grid-template-columns: 1fr;
 	}
 }
 
-.pon-tile {
+.onu-tile {
 	display: flex;
 	flex-direction: column;
 	justify-content: center;
 	margin: 0;
-	padding: 0.875rem 1rem;
-	border: 1px solid var(--pon-rule);
-	border-radius: 0.375rem;
-	background: var(--pon-surface);
-	/* The tile is a colour scope of its own: Argon leaves .main-right at the
-	 * light text colour in both modes, so nothing inside may inherit it. */
-	color: var(--pon-text);
-	box-shadow: 0 0 0.5rem 0 rgba(136, 152, 170, 0.1);
+	padding: calc(var(--control-gap, 0.5rem) * 1.75) var(--field-gap, 1rem);
+	border: 1px solid var(--border-color, #dee2e6);
+	/*
+	 * A thin coloured edge gives every tile a little definition without
+	 * turning a row of six into six coloured boxes: the surface stays neutral.
+	 * border-inline-start mirrors under RTL, so the accent always sits on the
+	 * reading edge of the card.
+	 */
+	border-inline-start: 3px solid var(--onu-tile-accent, var(--border-color, #dee2e6));
+	border-radius: var(--radius-control, 0.375rem);
+	background: var(--surface-color, #fff);
+	color: var(--text-strong, #32325d);
+	box-shadow: var(--section-shadow, 0 0 0.5rem rgba(136, 152, 170, 0.1));
 }
 
-.pon-tile > dt {
+/*
+ * One accent per state, taken from Argon's own semantic colours so a custom
+ * theme accent, the light/dark switch and any future palette all follow.
+ * pending maps to --warning (amber/orange in light, yellow in dark), which is
+ * the same "near the limit" grade luci-app-pon-status uses.
+ */
+.onu-tile[data-state="ok"]      { --onu-tile-accent: var(--success, #2dce89); }
+.onu-tile[data-state="pending"] { --onu-tile-accent: var(--warning, #fb6340); }
+.onu-tile[data-state="error"]   { --onu-tile-accent: var(--danger, #f5365c); }
+.onu-tile[data-state="info"]    { --onu-tile-accent: var(--info, #11cdef); }
+
+.onu-tile > dt {
 	font-size: 0.75rem;
 	line-height: 1.25;
-	color: var(--pon-muted);
+	color: var(--muted-text, #626f80);
 }
 
-.pon-tile > dd {
-	margin: 0.25rem 0 0;
+.onu-tile > dd {
+	margin-block-start: 0.25rem;
 	font-size: 1.125rem;
 	font-weight: 600;
 	line-height: 1.3;
-	color: var(--pon-text);
+	color: var(--text-strong, #32325d);
 	word-break: break-word;
 }
 
@@ -97,18 +256,32 @@
  * A measurement is carried by its number; the unit only qualifies it. Setting
  * the unit smaller and muted keeps the reading as the focal point of the tile.
  */
-.pon-num {
+/*
+ * The number and its unit are one LTR atom. Under RTL the bidirectional
+ * algorithm moves the minus sign and the unit around the digits otherwise
+ * (-18.42 dBm reads as 18.42 dBm -) once a status dot is placed in front.
+ * Isolating the pair keeps it intact in both directions; as a flex item it
+ * stays a single box, so the dot never lands between the number and the unit.
+ */
+.onu-reading {
+	display: inline-block;
+	direction: ltr;
+	unicode-bidi: isolate;
+	white-space: nowrap;
+}
+
+.onu-num {
 	font-size: 1.375rem;
 	font-weight: 600;
 	line-height: 1.1;
 	letter-spacing: -0.01em;
 }
 
-.pon-unit {
-	margin-left: 0.25rem;
+.onu-unit {
+	margin-inline-start: 0.25rem;
 	font-size: 0.8125rem;
 	font-weight: 500;
-	color: var(--pon-muted);
+	color: var(--muted-text, #626f80);
 }
 
 /*
@@ -117,7 +290,7 @@
  * eye on the values themselves. Hairlines separate the rows, nothing boxes
  * them, so the list stays visually quieter than the headline metric grid.
  */
-.pon-list {
+.onu-list {
 	display: grid;
 	grid-template-columns: minmax(7.5rem, 32%) 1fr;
 	align-items: baseline;
@@ -125,62 +298,62 @@
 	margin: 0;
 }
 
-.pon-list > dt {
-	padding: 0.4375rem 0;
+.onu-list > dt {
+	padding-block: 0.4375rem;
 	font-size: 0.8125rem;
 	line-height: 1.4;
-	color: var(--pon-muted);
+	color: var(--muted-text, #626f80);
 }
 
-.pon-list > dd {
+.onu-list > dd {
 	margin: 0;
-	padding: 0.4375rem 0;
+	padding-block: 0.4375rem;
 	font-size: 0.875rem;
 	font-weight: 600;
 	line-height: 1.4;
-	color: var(--pon-text);
+	color: var(--text-strong, #32325d);
 	word-break: break-word;
 }
 
-.pon-list > dt,
-.pon-list > dd {
-	border-top: 1px solid var(--pon-rule);
+.onu-list > dt,
+.onu-list > dd {
+	border-block-start: 1px solid var(--border-muted, #e9ecef);
 }
 
-.pon-list > dt:first-child,
-.pon-list > dt:first-child + dd {
-	border-top: 0;
+.onu-list > dt:first-child,
+.onu-list > dt:first-child + dd {
+	border-block-start: 0;
 }
 
 /* Counters: figures share a column start, so tabular digits line up. */
-.pon-list--numeric > dd {
+.onu-list--numeric > dd {
 	font-variant-numeric: tabular-nums;
 }
 
 /* Two pairs per row where there is room, so long counter groups stay short. */
 @media (min-width: 48rem) {
-	.pon-list--split {
+	.onu-list--split {
 		grid-template-columns: minmax(7.5rem, 20%) 1fr minmax(7.5rem, 20%) 1fr;
 		column-gap: 1rem;
 	}
 
 	/* First visual row holds two pairs, so four children stay unlined. */
-	.pon-list--split > :nth-child(-n+4) {
-		border-top: 0;
+	.onu-list--split > :nth-child(-n+4) {
+		border-block-start: 0;
 	}
 
 	/* Widen the gutter between the pairs, not inside a pair. */
-	.pon-list--split > dd:nth-of-type(odd) {
-		padding-right: 1.5rem;
+	.onu-list--split > dd:nth-of-type(odd) {
+		padding-inline-end: 1.5rem;
 	}
 }
 
-.pon-fold .pon-subhead {
-	padding: 0.875rem 0 0.3125rem;
+.onu-fold .onu-subhead {
+	padding-block: 0.875rem 0.3125rem;
 }
 
-.pon-fold-body {
-	padding: 0.25rem 0 0.75rem;
+.onu-fold-body {
+	padding-block: 0.25rem 0.75rem;
 }
 
 /*
@@ -188,33 +361,33 @@
  * decorative (aria-hidden) and the label beside it always spells the state
  * out in text.
  */
-.pon-state {
+.onu-state {
 	display: inline-flex;
 	align-items: center;
 	gap: 0.375rem;
 }
 
-.pon-dot {
+.onu-dot {
 	flex: 0 0 auto;
 	width: 0.5rem;
 	height: 0.5rem;
 	border-radius: 50%;
-	background: var(--gray, #8898aa);
+	background: var(--muted-text, #626f80);
 }
 
-.pon-dot[data-state="ok"] {
+.onu-dot[data-state="ok"] {
 	background: var(--success, #2dce89);
 }
 
-.pon-dot[data-state="pending"] {
+.onu-dot[data-state="pending"] {
 	background: var(--warning, #fb6340);
 }
 
-.pon-dot[data-state="error"] {
+.onu-dot[data-state="error"] {
 	background: var(--danger, #f5365c);
 }
 
-.pon-dot[data-state="info"] {
+.onu-dot[data-state="info"] {
 	background: var(--info, #11cdef);
 }
 
@@ -223,13 +396,13 @@
  * only explains it, so it is secondary text on the same line, never a second
  * value competing for the same column.
  */
-.pon-note {
-	margin-left: 0.375rem;
+.onu-note {
+	margin-inline-start: 0.375rem;
 	font-size: 0.8125rem;
-	color: var(--pon-muted);
+	color: var(--muted-text, #626f80);
 }
 
-.pon-note::before {
+.onu-note::before {
 	content: "· ";
 }
 
@@ -238,39 +411,93 @@
  * Expanding a fold does not switch to another visual language — the body is
  * the same row lists the metric grid sits above.
  */
-.pon-fold {
-	margin: 0 1rem 1rem;
+.onu-fold {
+	margin-inline: var(--section-inset, 1.25rem);
+	margin-block-end: var(--section-gap, 1rem);
 }
 
-.pon-fold > summary {
-	padding: 0.5rem 0;
+.onu-fold > summary {
+	padding-block: 0.5rem;
 	cursor: pointer;
 	font-size: 0.875rem;
 	font-weight: 600;
-	color: var(--pon-muted);
+	color: var(--muted-text, #626f80);
 }
 
-.pon-fold > summary:hover {
+.onu-fold > summary:hover {
 	color: var(--primary, #5e72e4);
 }
 
-.pon-fold[open] > summary {
-	margin-bottom: 0.75rem;
-	border-bottom: 1px solid var(--pon-rule);
+.onu-fold[open] > summary {
+	margin-block-end: 0.75rem;
+	border-block-end: 1px solid var(--border-muted, #e9ecef);
 }
 
 /*
  * Sub-heading inside a card. Argon only styles headings that are the first
  * child of a section, so nested group headings need their own rhythm.
  */
-.pon-subhead {
-	padding: 0.75rem 1rem 0.25rem;
+.onu-subhead {
+	padding-block: 0.75rem 0.25rem;
+	padding-inline: var(--field-gap, 1rem);
 	font-size: 0.875rem;
 	font-weight: 600;
-	color: var(--pon-muted);
+	color: var(--muted-text, #626f80);
 }
 
-.pon-tags {
+/* Diagnostic actions live inside the PON line card as one row: the framework
+ * toggle on the left, download / restart on the right. The card has no padding
+ * of its own, so the block carries one inset for breathing room on every side.
+ * The toggle's .cbi-value is a framework node moved here intact; within this
+ * bar only its visual layout is flattened - label left, box beside it, and its
+ * description suppressed because that text is repeated in the note below. */
+.onu-debug-actions {
+	min-width: 0;
+	max-width: 100%;
+	padding: var(--field-gap, 1rem) var(--section-inset, var(--field-gap, 1rem));
+}
+.onu-debug-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--control-gap, 0.5rem) var(--field-gap, 1rem);
+}
+.onu-debug-bar > .cbi-value {
+	flex: 0 1 auto;
+	width: auto;
+	min-width: 0;
+	padding: 0;
+	line-height: normal;
+	align-items: center;
+}
+.onu-debug-bar > .cbi-value > .cbi-value-title {
+	flex: 0 1 auto;
+	width: auto;
+	padding: 0 var(--control-gap, 0.5rem) 0 0;
+	text-align: start;
+	white-space: nowrap;
+}
+.onu-debug-bar > .cbi-value > .cbi-value-field {
+	flex: 0 1 auto;
+}
+.onu-debug-bar > .cbi-value .cbi-value-description {
+	display: none;
+}
+.onu-debug-bar > .cbi-page-actions {
+	padding: 0;
+}
+.onu-debug-bar > .cbi-page-actions > .cbi-button {
+	flex: 0 1 auto;
+}
+.onu-debug-note {
+	margin-block-start: 0.5rem;
+	font-size: 0.75rem;
+	line-height: 1.5;
+	color: var(--muted-text, #626f80);
+}
+
+.onu-tags {
 	display: inline-flex;
 	flex-wrap: wrap;
 	align-items: center;
@@ -278,14 +505,15 @@
 }
 
 /* Row count on a fold summary: tells whether it is worth expanding. */
-.pon-count {
-	margin-left: 0.5rem;
-	padding: 0.0625rem 0.4375rem;
-	border-radius: 0.625rem;
-	background: var(--pon-chip);
+.onu-count {
+	margin-inline-start: 0.5rem;
+	padding-block: 0.0625rem;
+	padding-inline: 0.4375rem;
+	border-radius: var(--radius-pill, 999px);
+	background: var(--surface-inset, #f4f5f7);
 	font-size: 0.75rem;
 	font-weight: 500;
-	color: var(--pon-muted);
+	color: var(--muted-text, #626f80);
 }
 
 /*
@@ -304,30 +532,637 @@
 }
 
 /*
- * "PON line": extend the card's bottom frame by 4rem (per request). The theme gives
- * the card no vertical padding of its own, so the Line mode control (id
- * cbi-pon-line0-mode) sat flush on the bottom border. Pushing the card's own
- * padding-bottom to 4rem lifts the whole frame down below the control, giving a
- * clear gap. This targets the card directly (id cbi-pon-xpon) instead of the last
- * row, so it does not depend on which row happens to be last.
+ * "PON line": the theme leaves .cbi-section without vertical padding, so the
+ * last control would sit flush on the card frame. Use the theme's own section
+ * gap instead of a hard-coded 4rem, so a theme that changes its spacing stays
+ * in sync; padding-block-end is the logical form for bidi.
  * Scoped to this section only; the OMCI / EPON OAM cards keep their own framing.
  */
 #cbi-pon-xpon {
-	padding-bottom: 4rem;
+	padding-block-end: var(--section-gap, 1rem);
 }
 
 /*
- * Internet page: a conditionally disabled form row. When Transparent mode is
- * UNTAG, the Internet VLAN field is dimmed and its input made non-interactive
- * (the input itself is disabled in JS; this only fades the row so the disabled
- * state reads at a glance). Scoped to the onu-internet card to avoid touching
- * any theme-level disabled styling elsewhere.
+ * VLAN detection panel (diagnostics page).
+ *
+ * A control panel, not a form: the rows are a grid with one fixed label column,
+ * so the radio groups, the checkboxes and the range inputs all sit on the same
+ * vertical line instead of drifting with the length of their labels. The
+ * progress bar is a capsule inset from the card edges - a full-bleed bar reads
+ * as a section divider rather than as a value - and it animates both the fill
+ * and, while a scan runs, a slow sheen that says "still working" without a
+ * spinner.
  */
-#cbi-onu-internet .cbi-value.cbi-value-disabled {
+
+/*
+ * Argon gives `.cbi-section` no padding of its own: the inset lives on the
+ * elements it knows - the `> h3` title, a leading `> p`, and `.cbi-value` rows -
+ * all of them `0 var(--section-inset)`. Blocks of my own are none of those, so
+ * they sat flush against the card edge while the title was inset, which reads as
+ * "these rows overflow the card". Every direct child gets the same inset, and
+ * the last one the section's bottom gap.
+ */
+/*
+ * Padding insets the content of a block, not the block itself. That is right for
+ * text lines, but a block that paints its own background (the upstream strip)
+ * would still run edge to edge - so it is excluded here and inset with margins
+ * further down.
+ */
+.onu-scan > *:not(h3):not(.cbi-section-descr):not(.onu-scan__upstream) {
+	padding-inline: var(--section-inset, 1.25rem);
+}
+
+#pon-vlan-scan > .onu-scan__upstream {
+	margin-inline: var(--section-inset, 1.25rem);
+	padding-inline: 0.75rem;
+}
+
+.onu-scan > :last-child {
+	padding-block-end: var(--field-gap, 1rem);
+}
+
+/*
+ * Argon pads every <p> inside a section with --field-gap top and bottom. That is
+ * right for prose, but this card stacks several one-line notes in a row: the
+ * padding turned each of them into a 51px box for 19px of text and left 36px of
+ * dead space between neighbours. The card owns its own vertical rhythm here and
+ * spaces with margins, so the inherited padding is cancelled - except on the
+ * section description, which should keep matching the other cards.
+ */
+#pon-vlan-scan p:not(.cbi-section-descr):not(.onu-scan__upstream) {
+	padding-block: 0;
+}
+
+.onu-scan__row {
+	display: grid;
+	grid-template-columns: 5.5rem minmax(0, 1fr);
+	column-gap: 0.9rem;
+	row-gap: 0.25rem;
+	align-items: baseline;
+	padding-block: 0.55rem;
+	border-block-start: 1px solid var(--border-muted, #e9ecef);
+}
+
+.onu-scan > .cbi-section-descr + .onu-scan__row {
+	border-block-start: 0;
+}
+
+.onu-scan__label {
+	color: var(--muted-text, #626f80);
+	font-size: 0.875rem;
+	line-height: 1.5;
+}
+
+.onu-scan__field {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.45rem 1.1rem;
+	min-width: 0;
+}
+
+.onu-scan__field--block {
+	display: block;
+}
+
+.onu-scan__opt {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35rem;
+	white-space: nowrap;
+	cursor: pointer;
+	font-size: 0.9rem;
+	line-height: 1.5;
+}
+
+.onu-scan__opt input {
+	margin: 0;
+	flex: none;
+}
+
+/*
+ * Argon nudges form controls left by 0.2rem below 600px (position: relative on
+ * an id-scoped selector) to line their glyph up with body text. A card that has
+ * no horizontal padding at those widths then shows the first control half
+ * clipped by its own edge, so this component opts out. The id is here to carry
+ * the specificity that override needs without !important.
+ */
+#pon-vlan-scan .onu-scan__opt input,
+#pon-vlan-scan .onu-scan__range input {
+	position: static;
+	inset-inline-start: auto;
+}
+
+.onu-scan__range {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35rem;
+	color: var(--muted-text, #626f80);
+}
+
+.onu-scan__range input {
+	/* fixed basis, not width: the theme stretches text inputs to 100% at phone
+	 * widths, which would push the two numbers onto separate lines */
+	flex: 0 0 4.25rem;
+	width: 4.25rem;
+	padding-block: 0.25rem;
+	padding-inline: 0.35rem;
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+}
+
+.onu-scan__range input:disabled {
 	opacity: 0.45;
 }
 
-#cbi-onu-internet .cbi-value.cbi-value-disabled input,
-#cbi-onu-internet .cbi-value.cbi-value-disabled select {
-	cursor: not-allowed;
+.onu-scan__note {
+	grid-column: 2;
+	margin: 0;
+	color: var(--muted-text, #626f80);
+	font-size: 0.8rem;
+	line-height: 1.55;
+}
+
+.onu-scan__note--foot {
+	margin-block-start: 0.9rem;
+	padding-block-start: 0.7rem;
+	border-block-start: 1px solid var(--border-muted, #e9ecef);
+}
+
+.onu-scan__actions {
+	display: flex;
+	align-items: center;
+	gap: 0.6rem;
+	flex-wrap: wrap;
+	margin-block-start: 1rem;
+}
+
+.onu-scan__actions .cbi-button {
+	margin: 0;
+	flex: none;
+	max-width: 100%;
+}
+
+.onu-scan__stat {
+	margin-inline-start: auto;
+	color: var(--muted-text, #626f80);
+	font-size: 0.85rem;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+/* Inset capsule with the percentage beside it: never touches the card edges. */
+.onu-scan__progress-row {
+	display: flex;
+	align-items: center;
+	gap: 0.7rem;
+	margin-block-start: 0.7rem;
+	padding-inline: 0.15rem;
+}
+
+.onu-scan__progress {
+	flex: 1 1 auto;
+	min-width: 0;
+	height: 0.75rem;
+	border-radius: var(--radius-pill, 999px);
+	background: var(--progress-bg, #e9ecef);
+	overflow: hidden;
+}
+
+.onu-scan__percent {
+	flex: none;
+	width: 3.25rem;
+	text-align: end;
+	font-size: 0.8rem;
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
+	color: var(--muted-text, #626f80);
+}
+
+.onu-scan__upstream {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0.35rem 0.7rem;
+	margin-block-start: 0.7rem;
+	padding-block: 0.45rem;
+	padding-inline: 0.75rem;
+	border-radius: var(--radius-control, 0.375rem);
+	background: var(--surface-inset, #f4f5f7);
+	font-size: 0.85rem;
+	line-height: 1.5;
+}
+
+.onu-scan__upstream-label {
+	color: var(--muted-text, #626f80);
+}
+
+.onu-scan__upstream-value {
+	font-weight: 500;
+	color: var(--text-strong, #32325d);
+	word-break: break-word;
+}
+
+.onu-scan__bar {
+	position: relative;
+	width: 0;
+	height: 100%;
+	border-radius: var(--radius-pill, 999px);
+	background: var(--progress-fill, var(--primary, #5e72e4));
+	overflow: hidden;
+	transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.onu-scan__bar::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+	transform: translateX(-100%);
+	opacity: 0;
+}
+
+.onu-scan.is-running .onu-scan__bar::after {
+	opacity: 1;
+	animation: onu-scan-sheen 1.8s linear infinite;
+}
+
+@keyframes onu-scan-sheen {
+	from { transform: translateX(-100%); }
+	to   { transform: translateX(100%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.onu-scan__bar {
+		transition: none;
+	}
+
+	.onu-scan__bar::after {
+		animation: none;
+		opacity: 0;
+	}
+}
+
+.onu-scan__summary {
+	margin-block-start: 0.75rem;
+	font-size: 0.9rem;
+	line-height: 1.5;
+	color: var(--text-strong, #32325d);
+}
+
+.onu-scan__summary--error {
+	color: var(--danger);
+}
+
+.onu-scan__meta {
+	margin-block-start: 0.45rem;
+	font-size: 0.8rem;
+	line-height: 1.5;
+	color: var(--muted-text, #626f80);
+}
+
+.onu-scan__hits {
+	margin-block-start: 1rem;
+	overflow-x: auto;
+}
+
+.onu-scan__hits table {
+	margin: 0;
+}
+
+.onu-scan__hits .table-titles .th {
+	font-size: 0.8rem;
+	color: var(--muted-text, #626f80);
+	font-weight: 500;
+}
+
+.onu-scan__empty {
+	margin-block-start: 1rem;
+	font-size: 0.82rem;
+	line-height: 1.55;
+	color: var(--muted-text, #626f80);
+}
+
+.onu-scan__vid {
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+.onu-scan__sub {
+	color: var(--muted-text, #626f80);
+	font-size: 0.8rem;
+	line-height: 1.4;
+}
+
+/*
+ * An Access-Concentrator name is one long token with no break opportunity
+ * ("JS-NJ-GL-vBRAS-CP-02.CTC.NMAN.V6000"). On a 360px phone the answer column
+ * is only 73px wide, so the tail was simply clipped and the name unreadable.
+ * overflow-wrap: anywhere is the only value that breaks inside a token.
+ */
+.onu-scan__hit-answer,
+.onu-scan__hit-answer > div,
+.onu-scan__sub {
+	overflow-wrap: anywhere;
+}
+
+.onu-scan__observed {
+	list-style: none;
+	margin-block-start: 0.1rem;
+	padding: 0;
+	width: 100%;
+}
+
+.onu-scan__observed li {
+	display: grid;
+	grid-template-columns: 5.5rem 5.75rem minmax(0, 1fr);
+	column-gap: 0.9rem;
+	padding-block: 0.15rem;
+	font-size: 0.82rem;
+	align-items: baseline;
+}
+
+.onu-scan__observed .onu-scan__frames,
+.onu-scan__observed .onu-scan__what {
+	color: var(--muted-text, #626f80);
+	font-variant-numeric: tabular-nums;
+}
+
+.onu-scan__observed .onu-scan__frames {
+	white-space: nowrap;
+}
+
+/* One narrower layout at 48rem, another at 30rem. No data column is hidden:
+ * the frame count gets a shorter line instead of disappearing. */
+@media (max-width: 48rem) {
+	.onu-scan__row {
+		grid-template-columns: 1fr;
+	}
+
+	/* buttons and the counter no longer fit on one line: give the counter its
+	 * own row instead of letting it push past the card edge */
+	.onu-scan__stat {
+		margin-inline-start: 0;
+		flex-basis: 100%;
+	}
+
+	.onu-scan__note {
+		grid-column: 1;
+	}
+
+	.onu-scan__observed li {
+		grid-template-columns: 3.75rem 4.5rem minmax(0, 1fr);
+		column-gap: 0.5rem;
+	}
+
+	.onu-scan__observed .onu-scan__frames {
+		white-space: normal;
+	}
+}
+
+/*
+ * Hit list. Deliberately not <table class="table">: the theme turns that class
+ * into block rows and drops the header on narrow screens, which destroys a
+ * four column answer list. A grid keeps one line per hit at every width.
+ */
+.onu-scan__hits {
+	margin-block-start: 1.25rem;
+}
+
+.onu-scan__hit {
+	display: grid;
+	grid-template-columns: 5.5rem 5rem minmax(0, 1fr) auto;
+	column-gap: 0.9rem;
+	align-items: center;
+	padding-block: 0.55rem;
+	border-block-start: 1px solid var(--border-muted, #e9ecef);
+}
+
+.onu-scan__hit--head {
+	border-block-start: 0;
+	padding-block-end: 0.35rem;
+	color: var(--muted-text, #626f80);
+	font-size: 0.78rem;
+}
+
+.onu-scan__hit-rows .onu-scan__hit:last-child {
+	border-block-end: 1px solid var(--border-muted, #e9ecef);
+}
+
+.onu-scan__hit-proto {
+	font-size: 0.85rem;
+	color: var(--muted-text, #626f80);
+}
+
+.onu-scan__hit-action {
+	text-align: end;
+	white-space: nowrap;
+}
+
+.onu-scan__hit-action .cbi-button {
+	padding-block: 0.3rem;
+	padding-inline: 0.7rem;
+	font-size: 0.8rem;
+	line-height: 1.4;
+}
+
+@media (max-width: 48rem) {
+	.onu-scan__hit,
+	.onu-scan__hit--head {
+		grid-template-columns: 5.5rem minmax(0, 1fr) auto;
+		row-gap: 0.25rem;
+	}
+
+	/* The probe column is kept: it drops below the answer instead of being
+	 * hidden, so a narrow screen never loses the protocol that answered. */
+	.onu-scan__hit-vlan { grid-column: 1; grid-row: 1 / span 2; }
+	.onu-scan__hit-answer { grid-column: 2; grid-row: 1; }
+	.onu-scan__hit-proto { grid-column: 2; grid-row: 2; }
+	.onu-scan__hit-action { grid-column: 3; grid-row: 1 / span 2; }
+
+	/* Column headers are labels, not data: two of them can go. */
+	.onu-scan__hit--head span:nth-child(2),
+	.onu-scan__hit--head span:nth-child(4) {
+		display: none;
+	}
+}
+
+/*
+ * On a phone the answer column and the button cannot share a line: the button
+ * needs ~140px, which leaves the concentrator name ~73px and it breaks into
+ * four lines. Give the answer the full width and drop the button to its own
+ * right-aligned line instead. 32rem covers 430px phones as well, where the
+ * three-column version still squeezed the name onto three lines.
+ */
+@media (max-width: 30rem) {
+	.onu-scan__hit,
+	.onu-scan__hit--head {
+		grid-template-columns: 4.5rem minmax(0, 1fr);
+		row-gap: 0.35rem;
+	}
+
+	.onu-scan__hit-vlan { grid-column: 1; grid-row: 1 / span 3; }
+	.onu-scan__hit-answer { grid-column: 2; grid-row: 1; }
+	.onu-scan__hit-proto { grid-column: 2; grid-row: 2; }
+	.onu-scan__hit-action {
+		grid-column: 2;
+		grid-row: 3;
+		justify-self: end;
+	}
+}
+
+.onu-scan.is-halted .onu-scan__bar {
+	background: var(--warning);
+}
+
+/*
+ * Line context chips: service / traffic / route / dial. These answer "which
+ * layer is broken", which a VLAN sweep alone cannot - and they are the three
+ * fingerprints from the field report (tx climbing while rx stays 0, a session
+ * with no default route, a ppp-up hook that died before notifying netifd).
+ * Severity is carried by the value colour only; the chip keeps its neutral
+ * surface so a row of them still reads as one block.
+ */
+.onu-scan__ctx {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.45rem 0.55rem;
+	margin-block: 0.15rem 0.35rem;
+}
+
+.onu-scan__chip {
+	display: inline-flex;
+	align-items: baseline;
+	gap: 0.4rem;
+	max-width: 100%;
+	min-width: 0;
+	padding-block: 0.2rem;
+	padding-inline: 0.6rem;
+	border-radius: var(--radius-pill, 999px);
+	background: var(--surface-inset, #f4f5f7);
+	font-size: 0.8rem;
+	line-height: 1.55;
+}
+
+.onu-scan__chip-label {
+	color: var(--muted-text, #626f80);
+	white-space: nowrap;
+}
+
+.onu-scan__chip-value {
+	font-weight: 500;
+	overflow-wrap: anywhere;
+}
+
+.onu-scan__chip.is-warn .onu-scan__chip-value {
+	color: var(--warning);
+}
+
+.onu-scan__chip.is-error .onu-scan__chip-value {
+	color: var(--danger);
+}
+
+/*
+ * Keyboard focus. These are hand-built controls, so the theme's form-control
+ * focus rule does not reach them. The ring colour is the theme's own token and
+ * flips with light/dark; :focus-visible keeps it off mouse clicks.
+ */
+.onu-fold > summary:focus-visible,
+.onu-scan__opt input:focus-visible,
+.onu-scan__range input:focus-visible,
+.onu-scan__hit-action .cbi-button:focus-visible,
+.onu-scan__actions .cbi-button:focus-visible {
+	outline: 2px solid var(--focus-ring, #3446ab);
+	outline-offset: 2px;
+}
+
+/* Bare numeric tokens are LTR atoms too, like .onu-reading. */
+.onu-scan__vid,
+.onu-scan__percent,
+.onu-scan__frames,
+.onu-scan__stat,
+.onu-num {
+	direction: ltr;
+	unicode-bidi: isolate;
+}
+
+/* Counter columns are figures only; keep their direction under RTL as well. */
+.onu-list--numeric > dd {
+	direction: ltr;
+	unicode-bidi: isolate;
+}
+
+[dir="rtl"] .onu-scan.is-running .onu-scan__bar::after {
+	animation-name: onu-scan-sheen-rtl;
+}
+
+@keyframes onu-scan-sheen-rtl {
+	from { transform: translateX(100%); }
+	to   { transform: translateX(-100%); }
+}
+
+/* CLI output is untrusted text: it is escaped in JS before reaching rawhtml.
+ * These are the three states of a live-state row - helper failed, nothing
+ * reported, or the escaped output itself - all using theme tokens. */
+.onu-cli-output {
+	margin: 0;
+	padding: var(--control-gap, 0.5rem) var(--field-gap, 1rem);
+	border-radius: var(--radius-control, 0.375rem);
+	background: var(--surface-inset, #f4f5f7);
+	color: var(--text-strong, #32325d);
+	font-size: 0.8125rem;
+	line-height: 1.5;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+/*
+ * Argon gives every p inside a section a section-inset padding. A live-state
+ * line sits in a form row that already owns its alignment, so beat that
+ * selector's specificity: otherwise the one-line note becomes a 51px block.
+ */
+.cbi-section p.onu-cli-state,
+.onu-cli-state {
+	margin: 0;
+	padding: 0;
+	color: var(--muted-text, #626f80);
+	font-size: 0.875rem;
+}
+
+/*
+ * A read fault belongs inside the card, above the grid. Argon's
+ * .alert-message is a fixed, centred 20rem overlay (only its direct child of
+ * #maincontent is reset to static), so reusing it here would pile every
+ * failing line into one floating toast in the middle of the viewport.
+ * Build a row instead, using the theme's own feedback colours; the accent
+ * line is the same state language as the metric tiles.
+ */
+.onu-error-banner {
+	margin-inline: var(--section-inset, 1.25rem);
+	margin-block-end: var(--field-gap, 1rem);
+	padding: var(--control-gap, 0.5rem) var(--field-gap, 1rem);
+	border-inline-start: 3px solid var(--danger, #f5365c);
+	border-radius: var(--radius-control, 0.375rem);
+	background: var(--error-bg, #fb6340);
+	color: var(--feedback-text, var(--text-strong, #32325d));
+	font-size: 0.875rem;
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+}
+
+/*
+ * Argon 3.1+ ships .visually-hidden. Keep a local fallback so the status
+ * page's polite fault announcer never turns into visible text on a theme
+ * that does not define the class.
+ */
+.visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	white-space: nowrap;
+	border: 0;
 }

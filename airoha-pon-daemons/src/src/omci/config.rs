@@ -1,21 +1,20 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
-use crate::config::Section;
+use crate::config::{LoidPadding, Section};
 use crate::runtime::HostIdentity;
 
-/// Vendor code reported when neither the configuration nor the serial number
-/// names one.
+/// Vendor code reported while the serial number is not known yet.
 ///
 /// This is a last resort and not an answer: G.988 defines ONU-G attribute 1 as
 /// the vendor bytes of the serial number, so the serial number is what names
 /// the vendor on every line that has one.
-const VENDOR_ID_FALLBACK: &[u8] = b"OWRT";
+const VENDOR_ID_FALLBACK: &[u8] = b"ZTEG";
 
 /// Software version reported when the running image does not name itself.
 const SOFTWARE_VERSION_FALLBACK: &[u8] = b"OpenWrt";
 
-/// Equipment ID reported when the board does not name itself.
-const EQUIPMENT_ID_FALLBACK: &[u8] = b"AN7581-XG-PON-ONU";
+/// Default value for the 20-byte ONU2-G Equipment ID.
+const DEFAULT_EQUIPMENT_ID: &[u8] = b"AN7581-XG-PON-ONU";
 
 /// Hardware version reported when the board does not name itself.
 const HARDWARE_VERSION_FALLBACK: &[u8] = b"AN7581";
@@ -70,7 +69,7 @@ pub const ONU_TX_POWER_CONTROL_NONE: u8 = 0;
 pub struct CapabilityMe {
     pub class_id: u16,
     pub operator_id: &'static [u8],
-    /// Spec version reported when the line does not name one.
+    /// Spec version this carrier's capability ME reports.
     pub spec_version: u8,
 }
 
@@ -93,6 +92,13 @@ pub const CUC_ONU_CAPABILITY: CapabilityMe = CapabilityMe {
     operator_id: b"CUC",
     spec_version: 3,
 };
+
+/// Operator ID a Mobile line reports in the CTC LOID authentication ME.
+///
+/// Mobile has no capability ME, but its lines can still register with a LOID,
+/// and that ME names the operator it belongs to. The value is exactly four
+/// bytes, so the fixed-width encoding needs no padding.
+pub const CMCC_OPERATOR_ID: &[u8] = b"CMCC";
 
 /// Which carrier capability ME, if any, a line offers.
 ///
@@ -163,30 +169,21 @@ pub struct IdentityConfig {
     pub onu_type: u8,
     /// Which carrier capability ME the line offers.
     pub carrier: CarrierProfile,
-    /// Spec version byte for that ME; unset follows the carrier's default.
-    pub carrier_spec: Option<u8>,
     pub disable_enhanced_security: bool,
+    pub disable_ctc_loid_auth: bool,
     /// Seconds a data path may wait for PLOAM Alloc-IDs before it is reported as failed; 0 never fails.
     pub alloc_id_timeout: u32,
-    /// Empty follows the vendor bytes of the serial number.
+    /// Resolved vendor ID reported over OMCI.
     pub vendor_id: Vec<u8>,
-    /// Whether `vendor_id` came from the configuration.
-    ///
-    /// A vendor ID that follows the serial number has to keep following it: the
-    /// driver latches the registration identity when the line opens, which can
-    /// be after this agent starts, so the serial number may still be missing
-    /// when the identity is first adopted.
-    pub vendor_id_configured: bool,
+    pub vendor_id_override: Option<Vec<u8>>,
     pub equipment_id: Vec<u8>,
-    /// Equipment model name from the nameplate, reported with the equipment ID.
-    pub model: Vec<u8>,
     /// Empty follows the board model.
     pub hardware_version: Vec<u8>,
     /// Empty follows the firmware version of the running image.
     pub software_version: Vec<u8>,
     pub loid: Vec<u8>,
+    pub(crate) loid_padding: LoidPadding,
     pub loid_password: Vec<u8>,
-    pub operator_id: Vec<u8>,
     pub serial_number: Vec<u8>,
     pub auth_mode: AuthMode,
 }
@@ -197,18 +194,17 @@ impl Default for IdentityConfig {
             omcc_version: 0xb0,
             onu_type: ONU_TYPE_HGU,
             carrier: CarrierProfile::Auto,
-            carrier_spec: None,
             disable_enhanced_security: false,
+            disable_ctc_loid_auth: false,
             alloc_id_timeout: 30,
             vendor_id: Vec::new(),
-            vendor_id_configured: false,
-            equipment_id: Vec::new(),
-            model: Vec::new(),
+            vendor_id_override: None,
+            equipment_id: DEFAULT_EQUIPMENT_ID.to_vec(),
             hardware_version: Vec::new(),
             software_version: Vec::new(),
             loid: Vec::new(),
+            loid_padding: LoidPadding::Trailing,
             loid_password: Vec::new(),
-            operator_id: b"CTC".to_vec(),
             serial_number: Vec::new(),
             auth_mode: AuthMode::Loid,
         }
@@ -218,6 +214,7 @@ impl Default for IdentityConfig {
 impl IdentityConfig {
     pub fn from_section(section: &Section) -> Self {
         let mut config = Self::default();
+        config.loid_padding = LoidPadding::from_section(section, config.loid_padding);
         /*
          * The OMCC version is the OMCI baseline advertised to the OLT, so it is
          * an opaque byte rather than a boolean: 0x86 has to stay selectable even
@@ -240,6 +237,8 @@ impl IdentityConfig {
             }
         }
         config.disable_enhanced_security = section.option("disable_enhanced_security") == Some("1");
+        config.disable_ctc_loid_auth = section.option("disable_ctc_loid_auth") == Some("1");
+        config.vendor_id_override = crate::runtime::vendor_id_override(section.option("vendor_id"));
         if let Some(value) = section
             .option("alloc_id_timeout")
             .filter(|value| !value.is_empty())
@@ -254,14 +253,11 @@ impl IdentityConfig {
         }
 
         for (name, destination) in [
-            ("vendor_id", &mut config.vendor_id),
             ("equipment_id", &mut config.equipment_id),
-            ("model", &mut config.model),
             ("hardware_version", &mut config.hardware_version),
             ("software_version", &mut config.software_version),
             ("loid", &mut config.loid),
             ("loid_password", &mut config.loid_password),
-            ("operator_id", &mut config.operator_id),
             ("serial_number", &mut config.serial_number),
         ] {
             if let Some(value) = section.option(name).filter(|value| !value.is_empty()) {
@@ -269,9 +265,30 @@ impl IdentityConfig {
             }
         }
 
-        /* A vendor ID written into the configuration is a decision, an empty
-         * one is not: the serial number decides what the vendor code is. */
-        config.vendor_id_configured = !config.vendor_id.is_empty();
+        /*
+         * A LOID outside 1-24 printable ASCII bytes cannot be answered by the
+         * OLT and would only leak an unusable credential into the exchange, so
+         * it is dropped here as well as in /etc/init.d/pon. Dropping it before
+         * the auth mode is resolved also lets an unset mode fall back to
+         * password authentication instead of advertising an empty LOID.
+         */
+        if !config.loid.is_empty()
+            && (config.loid.len() > 24
+                || !config.loid.iter().all(|byte| (0x20..=0x7e).contains(byte)))
+        {
+            println!(
+                "Invalid OMCI loid ({} bytes, printable ASCII 1-24 required); ignoring it",
+                config.loid.len()
+            );
+            config.loid.clear();
+        }
+        if config.loid_password.len() > 12 {
+            println!(
+                "Invalid OMCI loid_password ({} bytes, maximum is 12); ignoring it",
+                config.loid_password.len()
+            );
+            config.loid_password.clear();
+        }
 
         /*
          * Read after the identity fields, because an unset option is not "no
@@ -322,51 +339,29 @@ impl IdentityConfig {
         self.carrier = CarrierProfile::from_option(value);
     }
 
-    /// Read the operator spec version byte, when the line names one.
+    /// The operator ID the CTC LOID authentication ME reports.
     ///
-    /// Operators revise their capability ME between spec versions, so the value
-    /// is a byte rather than a boolean; an unset option keeps the default each
-    /// carrier ships, and an unparsable one is reported and ignored.
-    pub fn set_carrier_spec(&mut self, value: Option<&str>) {
-        let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
-            return;
-        };
-        let parsed = value
-            .strip_prefix("0x")
-            .or_else(|| value.strip_prefix("0X"))
-            .map(|hex| u8::from_str_radix(hex, 16))
-            .unwrap_or_else(|| value.parse());
-
-        match parsed {
-            Ok(spec) => self.carrier_spec = Some(spec),
-            Err(_) => println!("Invalid OMCI carrier_spec {value:?}; using the carrier default"),
+    /// Class 0xFFFA is defined by the Telecom spec, while attribute 1 names the
+    /// operator the line registers with: Telecom and Unicom reuse the IDs their
+    /// capability ME reports and Mobile uses its own. The value never comes from
+    /// a second configuration option.
+    pub fn loid_auth_operator_id(&self) -> &'static [u8] {
+        match self.carrier {
+            CarrierProfile::Cuc => CUC_ONU_CAPABILITY.operator_id,
+            CarrierProfile::Cmcc => CMCC_OPERATOR_ID,
+            _ => CTC_ONU_CAPABILITY.operator_id,
         }
     }
 
-    /// The spec version byte to report for one capability ME.
-    pub fn spec_version_for(&self, capability: &CapabilityMe) -> u8 {
-        self.carrier_spec.unwrap_or(capability.spec_version)
+    /// Like upstream, offer the CTC LOID Authentication ME by default.
+    pub fn advertise_ctc_loid_auth(&self) -> bool {
+        !self.disable_ctc_loid_auth
     }
 
-    /// Whether to expose the vendor CTC LOID Authentication ME to the OLT.
-    ///
-    /// The OLT authenticates a CTC LOID by looking it up in its own database and
-    /// writing the result back: an empty LOID is answered with status 2,
-    /// `loid-not-found`, followed by a Deactivate even on a line that had already
-    /// reached O5. Leaving the ME out gives an OLT that authenticates the PLOAM
-    /// registration ID nothing to reject, which is what the legacy userspace did:
-    /// it carried a registration ID and no LOID at all.
-    ///
-    /// Within LOID authentication the password is secondary - it cannot make an
-    /// empty LOID resolve - so only a configured LOID advertises the ME. That is
-    /// not a failure either: without a LOID the line simply has nothing to offer
-    /// the OLT and falls back to its registration ID.
-    pub fn advertise_ctc_loid_auth(&self) -> bool {
+    pub fn loid_credentials(&self) -> (&[u8], &[u8]) {
         match self.auth_mode {
-            // The choice is explicit: this operator authenticates the
-            // registration ID, so a LOID must not be offered even if one is set.
-            AuthMode::Password => false,
-            AuthMode::Loid => !self.loid.is_empty(),
+            AuthMode::Password => (&[], &[]),
+            AuthMode::Loid => (&self.loid, &self.loid_password),
         }
     }
 
@@ -387,32 +382,13 @@ impl IdentityConfig {
 
     /// Fill the fields this configuration left empty from the unit that runs it.
     ///
-    /// The identity an OLT reads describes the unit rather than the userspace
-    /// reporting it. The vendor ID is defined as the vendor bytes of the serial
-    /// number the ONU registers with, so a placeholder there would contradict
-    /// the serial number the OLT has just registered; the software version
-    /// belongs to the running image and the hardware version to the board, and
-    /// both are read from the system instead of being pinned as constants. A
-    /// field the configuration names explicitly is never overwritten, and the
-    /// placeholders below only cover a unit that cannot answer for itself.
+    /// Keep configured overrides; otherwise use the serial and host identity.
     pub fn adopt_system_identity(&mut self, host: &HostIdentity) {
-        if !self.vendor_id_configured {
-            self.vendor_id = self
-                .serial_vendor_id()
-                .unwrap_or_else(|| VENDOR_ID_FALLBACK.to_vec());
-        }
-        if self.equipment_id.is_empty() {
-            self.equipment_id = host
-                .model
-                .clone()
-                .unwrap_or_else(|| EQUIPMENT_ID_FALLBACK.to_vec());
-        }
-        if self.model.is_empty() {
-            self.model = host
-                .model
-                .clone()
-                .unwrap_or_else(|| EQUIPMENT_ID_FALLBACK.to_vec());
-        }
+        self.vendor_id = self
+            .vendor_id_override
+            .clone()
+            .or_else(|| self.serial_vendor_id())
+            .unwrap_or_else(|| VENDOR_ID_FALLBACK.to_vec());
         if self.hardware_version.is_empty() {
             self.hardware_version = host
                 .model
@@ -500,15 +476,13 @@ mod tests {
     use crate::config::PonConfig;
 
     #[test]
-    fn empty_uci_values_are_filled_from_the_unit() {
-        // An empty option means "not decided here", so the identity comes from
-        // the unit itself: the vendor bytes of the registered serial number, the
-        // model on the board, and the firmware the image was built from.
+    fn empty_uci_values_use_defaults_and_ignore_the_legacy_model() {
         let config = PonConfig::parse(
             "config omci 'line0_omci'\n\
              \toption line 'line0'\n\
              \toption vendor_id ''\n\
              \toption equipment_id ''\n\
+             \toption model 'OLD-MODEL'\n\
              \toption hardware_version ''\n\
              \toption software_version ''\n\
              \toption serial_number 'GTKM12345678'\n\
@@ -527,7 +501,7 @@ mod tests {
         });
 
         assert_eq!(identity.vendor_id, b"GTKM");
-        assert_eq!(identity.equipment_id, b"Gemtek XG2010G");
+        assert_eq!(identity.equipment_id, b"AN7581-XG-PON-ONU");
         assert_eq!(identity.hardware_version, b"Gemtek XG2010G");
         assert_eq!(identity.software_version, b"23.05.4");
         // The eight ASCII digits of the serial are the four binary serial bytes.
@@ -535,12 +509,12 @@ mod tests {
     }
 
     #[test]
-    fn a_configured_identity_is_never_overwritten() {
+    fn configured_identity_values_take_precedence() {
         let config = PonConfig::parse(
             "config omci 'line0_omci'\n\
              \toption line 'line0'\n\
              \toption vendor_id 'ABCD'\n\
-             \toption model 'NAME-PLATE'\n\
+             \toption equipment_id 'NAME-PLATE'\n\
              \toption hardware_version 'V1.0'\n\
              \toption software_version 'V1.0.0'\n\
              \toption serial_number 'GTKM12345678'\n",
@@ -555,7 +529,7 @@ mod tests {
         });
 
         assert_eq!(identity.vendor_id, b"ABCD");
-        assert_eq!(identity.model, b"NAME-PLATE");
+        assert_eq!(identity.equipment_id, b"NAME-PLATE");
         assert_eq!(identity.hardware_version, b"V1.0");
         assert_eq!(identity.software_version, b"V1.0.0");
     }
@@ -569,10 +543,10 @@ mod tests {
         identity.adopt_system_identity(&HostIdentity::default());
 
         assert_eq!(identity.vendor_id, VENDOR_ID_FALLBACK);
-        assert_eq!(identity.equipment_id, EQUIPMENT_ID_FALLBACK);
+        assert_eq!(identity.equipment_id, DEFAULT_EQUIPMENT_ID);
         assert_eq!(identity.hardware_version, HARDWARE_VERSION_FALLBACK);
         assert_eq!(identity.software_version, SOFTWARE_VERSION_FALLBACK);
-        assert_eq!(identity.onu_g_serial(), b"OWRT\0\0\0\0");
+        assert_eq!(identity.onu_g_serial(), b"ZTEG\0\0\0\0");
     }
 
     #[test]
@@ -736,31 +710,18 @@ mod tests {
     }
 
     #[test]
-    fn the_spec_version_follows_the_line_then_the_carrier() {
+    fn the_loid_auth_me_names_the_carrier() {
+        // The CTC LOID authentication ME carries one operator ID, taken from
+        // the carrier profile rather than a second configuration option.
         let mut identity = IdentityConfig::default();
 
-        assert_eq!(identity.spec_version_for(&CTC_ONU_CAPABILITY), 0);
-        assert_eq!(identity.spec_version_for(&CUC_ONU_CAPABILITY), 3);
+        assert_eq!(identity.loid_auth_operator_id(), b"CTC");
 
-        identity.set_carrier_spec(Some("2"));
+        identity.set_carrier(Some("cuc"));
+        assert_eq!(identity.loid_auth_operator_id(), b"CUC");
 
-        assert_eq!(identity.spec_version_for(&CTC_ONU_CAPABILITY), 2);
-        assert_eq!(identity.spec_version_for(&CUC_ONU_CAPABILITY), 2);
-    }
-
-    #[test]
-    fn an_unknown_spec_version_keeps_the_carrier_default() {
-        let mut identity = IdentityConfig::default();
-
-        identity.set_carrier_spec(Some(""));
-        assert_eq!(identity.spec_version_for(&CUC_ONU_CAPABILITY), 3);
-
-        identity.set_carrier_spec(Some("0x21"));
-        assert_eq!(identity.spec_version_for(&CUC_ONU_CAPABILITY), 0x21);
-
-        identity.set_carrier_spec(Some("v6"));
-        assert_eq!(identity.spec_version_for(&CUC_ONU_CAPABILITY), 0x21);
-        assert_eq!(identity.carrier_spec, Some(0x21));
+        identity.set_carrier(Some("cmcc"));
+        assert_eq!(identity.loid_auth_operator_id(), b"CMCC");
     }
 
     #[test]
@@ -799,13 +760,11 @@ mod tests {
     }
 
     #[test]
-    fn a_line_without_a_loid_offers_no_ctc_authentication() {
-        // Exposing an empty LOID only invites loid-not-found, while the
-        // registration ID could have authenticated the line instead.
+    fn a_line_without_a_loid_advertises_ctc_authentication_by_default() {
         let identity = identity_with("\toption loid ''\n");
 
         assert!(identity.loid.is_empty());
-        assert!(!identity.advertise_ctc_loid_auth());
+        assert!(identity.advertise_ctc_loid_auth());
     }
 
     #[test]
@@ -817,21 +776,20 @@ mod tests {
     }
 
     #[test]
-    fn a_loid_password_alone_still_has_nothing_for_the_olt_to_look_up() {
-        // LOID plus password is one mode, not two: the password narrows it down,
-        // it never replaces the LOID the OLT looks up.
-        let identity = identity_with("\toption loid_password 'secret'\n");
+    fn ctc_authentication_can_be_disabled_for_an_olt() {
+        let identity = identity_with("\toption loid 'operator-user'\n\toption disable_ctc_loid_auth '1'\n");
 
         assert!(!identity.advertise_ctc_loid_auth());
     }
 
     #[test]
-    fn password_mode_stops_offering_the_loid_even_when_one_is_stored() {
+    fn password_mode_advertises_the_class_without_sending_stored_loid_credentials() {
         let identity =
             identity_with("\toption loid 'stale-user'\n\toption auth_mode 'password'\n");
 
         assert_eq!(identity.auth_mode, AuthMode::Password);
-        assert!(!identity.advertise_ctc_loid_auth());
+        assert!(identity.advertise_ctc_loid_auth());
+        assert_eq!(identity.loid_credentials(), (&[][..], &[][..]));
     }
 
     #[test]

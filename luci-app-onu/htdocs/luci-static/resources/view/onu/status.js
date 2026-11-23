@@ -8,6 +8,7 @@
 'require view';
 
 var STYLESHEET = 'view/onu/onu.css';
+var STYLESHEET_REV = '20261118e';
 
 /*
  * The PON views follow luci-theme-argon: cards, tables, buttons and the type
@@ -18,7 +19,7 @@ var STYLESHEET = 'view/onu/onu.css';
 function ensureStylesheet() {
 	var href;
 
-	if (document.querySelector('link[data-pon-stylesheet]'))
+	if (document.querySelector('link[data-onu-stylesheet]'))
 		return;
 
 	href = (typeof L.resource == 'function') ? L.resource(STYLESHEET) : null;
@@ -26,10 +27,11 @@ function ensureStylesheet() {
 	if (!href)
 		href = ((L.env && L.env.base_url) || '/luci-static/resources') + '/' + STYLESHEET;
 
+	/* Same cache key in every PON view: bump it whenever onu.css changes. */
 	document.head.appendChild(E('link', {
 		'rel': 'stylesheet',
-		'href': href,
-		'data-pon-stylesheet': ''
+		'href': href + '?v=' + STYLESHEET_REV,
+		'data-onu-stylesheet': ''
 	}));
 }
 
@@ -75,18 +77,56 @@ function displayBoolean(value) {
 }
 
 /*
+ * The armed row answers "what is PLOAM sending". When the credential is
+ * latched, print the value itself behind the yes/no answer so the operator can
+ * compare it with what the OLT expects without opening another page.
+ */
+function armedRegistrationId(registration) {
+	var configured = registration.registration_id_configured;
+	var value = registration.registration_id;
+
+	if (configured !== true || !value)
+		return displayBoolean(configured);
+
+	return E('span', {}, [ displayBoolean(true), ' — ', value ]);
+}
+
+/*
+ * A module that neither drives nor receives light reports 0 uW, which the agent
+ * converts to -40 dBm: that is the bottom of the scale, not a measurement, so
+ * the tile says "Not ready" instead of printing a number that would read as a
+ * reading far outside the normal range.
+ */
+function noLightReading(field, value) {
+	if (field !== 'rx_power_dbm' && field !== 'tx_power_dbm')
+		return false;
+
+	return isFinite(value) && value <= -40;
+}
+
+/*
  * A measurement is carried by its number and only qualified by its unit, so
  * the unit is rendered smaller and muted next to the reading.
  */
 function frontendReading(frontend, field, unit) {
+	var value;
+
 	if (frontend.error)
 		return _('Read failed');
 	if (!Object.prototype.hasOwnProperty.call(frontend, field))
 		return _('Not supported');
 
-	return E('span', {}, [
-		E('span', { 'class': 'pon-num' }, Number(frontend[field]).toFixed(2)),
-		E('span', { 'class': 'pon-unit' }, unit)
+	value = Number(frontend[field]);
+
+	if (noLightReading(field, value))
+		return _('Not ready');
+
+	/* One LTR atom: in RTL the bidi algorithm would otherwise move the minus
+	   sign and the unit around the number once the reading sits inside a
+	   .onu-state flex row. */
+	return E('span', { 'class': 'onu-reading' }, [
+		E('span', { 'class': 'onu-num' }, value.toFixed(2)),
+		E('span', { 'class': 'onu-unit' }, unit)
 	]);
 }
 
@@ -340,12 +380,106 @@ function authenticationSeverity(value) {
 }
 
 /*
- * A LOID that is not configured is not a fault. An operator that authenticates
- * by password issues no LOID at all, and a LOID present in the configuration
- * while password authentication is selected is simply unused. Only a line that
- * announces LOID authentication and then has nothing to present is a problem,
- * and the daemon reports that separately as ctc_loid_advertised.
+ * Optical readings get the same three-level dot as the overview card
+ * (luci-app-pon-status, view/status/include/29a_pon.js powerStatus()), so the
+ * two pages can never disagree about one reading:
  *
+ *   RX (dBm)  > -8 overload | -27..-8 normal | -29..-27 near the limit | < -29 fault
+ *   TX (dBm)  > 5 overload  | 0.5..5 good    | -5..0.5 near the limit  | < -5 fault
+ *
+ * A failed module read is a fault in its own right. No light, or a field the
+ * module does not report, gets no dot: there is nothing to grade, and the
+ * "Optical signal detected" tile already says the line is dark.
+ */
+function opticalSeverity(frontend, line, field, kind) {
+	var value;
+
+	if (frontend.error)
+		return 'error';
+
+	if (!Object.prototype.hasOwnProperty.call(frontend, field) ||
+	    line.optical_signal === false || line.optical_signal === 0 ||
+	    line.optical_signal === '0')
+		return '';
+
+	value = Number(frontend[field]);
+
+	if (!isFinite(value))
+		return '';
+
+	if (kind === 'rx') {
+		if (value > -8 || value < -29)
+			return 'error';
+		if (value < -27)
+			return 'pending';
+		return 'ok';
+	}
+
+	if (value > 5 || value < -5)
+		return 'error';
+	if (value < 0.5)
+		return 'pending';
+	return 'ok';
+}
+
+/*
+ * Temperature has no counterpart on the overview card. Commercial optical
+ * modules are rated for 0..70 degC; ten degrees of headroom separate "near
+ * the limit" from "out of range". These are conservative warning lines, not
+ * a module datasheet - change them if an industrial-grade module is fitted.
+ */
+function temperatureSeverity(frontend) {
+	var value;
+
+	if (frontend.error)
+		return 'error';
+	if (!Object.prototype.hasOwnProperty.call(frontend, 'temperature_celsius'))
+		return '';
+
+	value = Number(frontend.temperature_celsius);
+
+	if (!isFinite(value))
+		return '';
+	if (value >= 80 || value <= -20)
+		return 'error';
+	if (value >= 70 || value <= 0)
+		return 'pending';
+	return 'ok';
+}
+
+/*
+ * The two identity tiles are not health states: their dot only says whether
+ * the value has actually been reported. The text beside it is the answer
+ * itself - a vendor code, or "Not reported" - so no extra label is needed.
+ */
+function reportedSeverity(value) {
+	return (value != null && String(value).trim() !== '') ? 'ok' : 'pending';
+}
+
+function authModeSeverity(mode) {
+	return authModeName(mode) ? 'ok' : 'pending';
+}
+
+/*
+ * A number does not spell out its own condition. The dot is decorative
+ * (aria-hidden), so the tile also carries a short plain-language reading in
+ * its title; colour is never the only carrier of meaning.
+ */
+function measurementHint(frontend, severity) {
+	if (frontend.error)
+		return _('Read failed');
+	if (!severity)
+		return '';
+
+	switch (severity) {
+	case 'ok': return _('Within the normal range');
+	case 'pending': return _('Close to the alarm threshold');
+	case 'error': return _('Outside the normal range');
+	default: return '';
+	}
+}
+
+/*
  * The agent resolves the mode to exactly one of the two names, including for a
  * configuration written before the option existed, so anything else is a value
  * this page does not understand rather than a third mode.
@@ -359,22 +493,40 @@ function authModeName(mode) {
 	}
 }
 
-function displayCredential(values) {
-	if (values.auth_mode === 'password')
-		return values.loid_configured ?
-			_('LOID stored but not used') : _('Registration-ID');
+/*
+ * The protocol fold names the credential the agent actually presents, so the
+ * value next to it is the one the OLT sees. A password-authenticated line has
+ * no LOID to show, and its registration ID travels in PLOAM, not in the
+ * protocol status - it is passed in from the line status instead.
+ */
+function credentialRow(values, registration) {
+	var registrationId = registration ? registration.registration_id : null;
+	var loid = values.loid;
 
-	if (values.auth_mode === 'loid')
-		return values.loid_configured ? _('Configured') : _('Not configured');
+	if (values.auth_mode === 'password') {
+		return listRow(_('Registration-ID configured locally'),
+			(registrationId && registrationId !== 'default-zero') ?
+				(hexToText(registrationId) || registrationId) :
+				_('Not configured'),
+			credentialSeverity(values));
+	}
+
+	if (values.auth_mode === 'loid') {
+		return listRow(_('LOID configured locally'),
+			(loid === undefined) ? displayBoolean(values.loid_configured) :
+				(loid ? loid : _('Not configured')),
+			credentialSeverity(values));
+	}
 
 	/* An agent too old to report the mode: say what is known, nothing more. */
-	return displayBoolean(values.loid_configured);
+	return listRow(_('LOID configured locally'),
+		displayBoolean(values.loid_configured), credentialSeverity(values));
 }
 
 function credentialSeverity(values) {
 	/* Password authentication needs no LOID, however the config reads. */
 	if (values.auth_mode === 'password')
-		return values.ctc_loid_advertised ? 'pending' : '';
+		return '';
 
 	/*
 	 * The OLT was told there is a LOID to look up, so an empty one genuinely
@@ -397,35 +549,34 @@ function credentialSeverity(values) {
  * that never completed. An agent too old to report the flag keeps the old
  * reading.
  *
- * Password authentication is settled earlier, during PLOAM registration: the
- * OLT validates the registration ID and either assigns the ONU-ID, taking the
- * ONU to O5, or leaves it unregistered. The ONU state is that outcome, so it
- * is what the tile prints rather than declaring the question inapplicable.
+ * In password mode, show PLOAM registration progress separately from the
+ * advertised CTC LOID class, which carries no credentials in that mode.
  */
 function loidAuthenticationAdvertised(values) {
 	return values.ctc_loid_advertised !== false;
 }
 
 function passwordAuthentication(values) {
-	return !loidAuthenticationAdvertised(values) && values.auth_mode === 'password';
+	return values.auth_mode === 'password';
 }
 
 function authenticationLabel(values) {
 	return passwordAuthentication(values) ?
-		_('Password authentication', 'PON authentication mode') :
+		_('PLOAM registration') :
 		_('LOID authentication');
 }
 
 /*
  * Everything below O5 is an authentication that has not finished yet, and O7 is
- * one that came back refused. O2_3 is still accepted here even though the state
- * tile no longer prints it: the driver merges O2 and O3 into that single value
- * (hardware ACTIVATION_ST has neither 3 nor 6), so every line passes through it
- * while registering, and dropping it would report "Unknown" mid-startup.
+ * one that came back refused: the OLT denied the serial number, so upstream
+ * stays off until it enables the serial number again or the line is restarted.
+ * O2_3 is kept only for older drivers, which reported O2 and O3 as that single
+ * value; the current driver reports O3 and O6 separately while still sharing
+ * the MAC's single ACTIVATION_ST encoding.
  */
 function displayRegistrationResult(registration) {
 	switch (registration ? registration.onu_state : null) {
-	case 'O5': return _('Accepted');
+	case 'O5': return 'O5';
 	case 'O7': return _('Not authenticated');
 	case 'O1':
 	case 'O2':
@@ -452,21 +603,21 @@ function registrationResultSeverity(registration) {
 }
 
 function displayAuthenticationResult(values, registration) {
-	if (loidAuthenticationAdvertised(values))
-		return displayAuthentication(values.authentication_meaning);
-
 	if (passwordAuthentication(values))
 		return displayRegistrationResult(registration);
+
+	if (loidAuthenticationAdvertised(values))
+		return displayAuthentication(values.authentication_meaning);
 
 	return _('Not applicable');
 }
 
 function authenticationResultSeverity(values, registration) {
-	if (loidAuthenticationAdvertised(values))
-		return authenticationSeverity(values.authentication_meaning);
-
 	if (passwordAuthentication(values))
 		return registrationResultSeverity(registration);
+
+	if (loidAuthenticationAdvertised(values))
+		return authenticationSeverity(values.authentication_meaning);
 
 	return '';
 }
@@ -503,6 +654,116 @@ function loadProtocolStatus(section, unavailable, invalid) {
 			return { section: section, values: {}, error: invalid };
 		}
 	});
+}
+
+/*
+ * The serial number this line registers with: the UCI override when one is set,
+ * otherwise the value burned into the board identity. It is shown in the hex
+ * form the OLT lists, so the two sides can be compared without converting the
+ * vendor prefix by hand.
+ */
+function serialToHex(value) {
+	var text = String(value || '').trim();
+	var vendor, serial;
+
+	if (!text)
+		return null;
+
+	if (/^[0-9a-fA-F]{16}$/.test(text))
+		return text.toUpperCase();
+
+	if (/^[0-9a-zA-Z]{4}[0-9a-fA-F]{8}$/.test(text)) {
+		vendor = text.substring(0, 4);
+		serial = text.substring(4).toUpperCase();
+
+		return Array.prototype.map.call(vendor, function(character) {
+			return ('0' + character.charCodeAt(0).toString(16)).slice(-2);
+		}).join('').toUpperCase() + serial;
+	}
+
+	return text;
+}
+
+/*
+ * Identity fields (PON SN, Registration-ID) travel as fixed-width binary
+ * and reach status as hex. Decode the valid bytes into text for the rows
+ * that show a locally configured value.
+ */
+function hexToText(value) {
+	var text = String(value || '').trim();
+	var bytes = [];
+
+	if (!text || text.length % 2 || !/^[0-9a-fA-F]+$/.test(text))
+		return null;
+
+	for (var i = 0; i < text.length; i += 2)
+		bytes.push(parseInt(text.substring(i, i + 2), 16));
+
+	/* Fixed-width fields are zero padded after their content. */
+	while (bytes.length && bytes[bytes.length - 1] === 0)
+		bytes.pop();
+
+	if (!bytes.length || bytes.some(function(byte) {
+		return byte < 0x20 || byte > 0x7e;
+	}))
+		return null;
+
+	return String.fromCharCode.apply(null, bytes);
+}
+
+/*
+ * The burned PON serial is one field of the board identity image, read on
+ * demand. Every line reports the same board image, so one read serves the page;
+ * the status view polls every three seconds and a failed read is retried on the
+ * next poll instead of being cached.
+ */
+var boardSerialRequest = null;
+
+function loadBoardSerial() {
+	if (boardSerialRequest)
+		return boardSerialRequest;
+
+	boardSerialRequest = L.resolveDefault(fs.exec_direct('/usr/libexec/pon-board-identity', [ 'list' ]), null)
+		.then(function(output) {
+			var layout, targets;
+
+			if (output == null)
+				return null;
+
+			try {
+				layout = JSON.parse(output);
+			} catch (exception) {
+				return null;
+			}
+
+			targets = Object.keys((layout && layout.targets) || {});
+			if (!targets.length)
+				return null;
+
+			return L.resolveDefault(fs.exec_direct('/usr/libexec/pon-board-identity',
+				[ 'read', targets[0], 'pon_sn' ]), null);
+		})
+		.then(function(serial) {
+			serial = serial ? String(serial).trim() : null;
+			if (!serial)
+				boardSerialRequest = null;
+			return serial;
+		});
+}
+
+function serialRow(item) {
+	var override = item.section ? item.section.serial_number : null;
+	var value = (override != null && override !== '') ? override : item.boardSerial;
+
+	if (!value)
+		return [ listRow(_('Effective PON SN (hex)'), _('Not reported')) ];
+
+	return [
+		listRow(_('Effective PON SN (hex)'), serialToHex(value)),
+		listRow(_('Serial number (SN)'),
+			notedValue(value,
+				(override != null && override !== '') ? _('UCI override') : _('board identity')))
+	];
 }
 
 function loadStatus() {
@@ -556,18 +817,23 @@ function loadStatus() {
 			}).map(function(section) {
 				return loadProtocolStatus(section,
 					_('Unable to read OAM status'), _('Invalid OAM status response'));
-		}))
+		})),
+		loadBoardSerial()
 	]).then(function(results) {
+		results[0].forEach(function(item) {
+			item.boardSerial = results[3];
+		});
+
 		return { lines: results[0], omci: results[1], oam: results[2] };
 	});
 }
 
 function stateLabel(severity, text) {
 	if (!severity)
-		return E('span', { 'class': 'pon-state' }, text);
+		return E('span', { 'class': 'onu-state' }, text);
 
-	return E('span', { 'class': 'pon-state' }, [
-		E('span', { 'class': 'pon-dot', 'data-state': severity, 'aria-hidden': 'true' }),
+	return E('span', { 'class': 'onu-state' }, [
+		E('span', { 'class': 'onu-dot', 'data-state': severity, 'aria-hidden': 'true' }),
 		text
 	]);
 }
@@ -587,7 +853,7 @@ function notedValue(text, note) {
 
 	return E('span', {}, [
 		text,
-		E('span', { 'class': 'pon-note' }, note)
+		E('span', { 'class': 'onu-note' }, note)
 	]);
 }
 
@@ -599,18 +865,53 @@ function tileValue(value) {
 	return String(value);
 }
 
-function metricTile(label, value, severity) {
-	return E('dl', { 'class': 'pon-tile' }, [
+function metricTile(label, value, severity, hint) {
+	var attrs = { 'class': 'onu-tile' };
+
+	/* The tile carries the state so its edge can be tinted without a second
+	   class; the dot stays decorative and the title spells the state out. */
+	if (severity)
+		attrs['data-state'] = severity;
+	if (hint)
+		attrs.title = hint;
+
+	return E('dl', attrs, [
 		E('dt', {}, label),
 		E('dd', {}, stateLabel(severity, tileValue(value)))
 	]);
 }
 
 function metricGrid(tiles) {
-	return E('div', { 'class': 'pon-grid' }, tiles);
+	return E('div', { 'class': 'onu-grid' }, tiles);
 }
 
 /* One label/value pair of a detail list. */
+/*
+ * A communication fault is not a reading. It gets its own banner above the
+ * grid, so the tiles keep answering "what is the value" and never have to
+ * double as an error message.
+ */
+function errorBanner(text) {
+	return E('div', { 'class': 'onu-error-banner' }, [
+		E('strong', {}, _('Read failed')),
+		': ',
+		text
+	]);
+}
+
+/*
+ * While the optical module does not answer, the three readings show a neutral
+ * placeholder instead of a red "reading": the red belongs to the banner, not
+ * to a number that does not exist.
+ */
+function readingTile(label, frontend, field, unit, severity) {
+	if (frontend.error)
+		return metricTile(label, '—');
+
+	return metricTile(label, frontendReading(frontend, field, unit),
+		severity, measurementHint(frontend, severity));
+}
+
 function listRow(label, value, severity) {
 	return [
 		E('dt', {}, label),
@@ -634,12 +935,12 @@ function listNodes(rows) {
  * values, give long strings room to wrap and let figures share a column start.
  */
 function detailList(rows, flags) {
-	var classes = [ 'pon-list' ];
+	var classes = [ 'onu-list' ];
 
 	if (flags && flags.split)
-		classes.push('pon-list--split');
+		classes.push('onu-list--split');
 	if (flags && flags.numeric)
-		classes.push('pon-list--numeric');
+		classes.push('onu-list--numeric');
 
 	return E('dl', { 'class': classes.join(' ') }, listNodes(rows));
 }
@@ -651,7 +952,7 @@ function detailGroup(group) {
 		return list;
 
 	return E('div', {}, [
-		E('h4', { 'class': 'pon-subhead' }, group.title),
+		E('h4', { 'class': 'onu-subhead' }, group.title),
 		list
 	]);
 }
@@ -661,20 +962,20 @@ function detailFold(title, groups, instance) {
 		return total + group.rows.length;
 	}, 0);
 
-	return E('details', { 'class': 'pon-fold', 'data-pon-details': instance }, [
-		E('summary', {}, [
+	return E('details', { 'class': 'onu-fold', 'data-onu-details': instance }, [
+		E('summary', { 'data-onu-focus': instance }, [
 			title,
-			E('span', { 'class': 'pon-count' }, String(count))
+			E('span', { 'class': 'onu-count' }, String(count))
 		]),
-		E('div', { 'class': 'pon-fold-body' }, groups.map(detailGroup))
+		E('div', { 'class': 'onu-fold-body' }, groups.map(detailGroup))
 	]);
 }
 
-function cardHeader(title, tags) {
-	return E('h3', {}, [
+function cardHeader(title, tags, icon) {
+	return E('h3', icon ? { 'data-onu-icon': icon } : {}, [
 		title,
 		/* Argon floats .pull-right, so the tags stay on the header row. */
-		E('span', { 'class': 'pull-right pon-tags' }, tags)
+		E('span', { 'class': 'pull-right onu-tags' }, tags)
 	]);
 }
 
@@ -686,6 +987,33 @@ function modeRows(mode) {
 			(mode.pending ? _('Takes effect after interface restart') : _('Applied')),
 			mode.pending && mode.active ? 'pending' : '')
 	];
+}
+
+/*
+ * The module's supply rail and the laser bias current are read from the same
+ * optical-module page and answer one question together — whether the module is
+ * powered and driven within spec — so they share a row instead of taking two.
+ * They belong to the line details rather than to the headline tiles: the tiles
+ * answer "is the line up", while these two numbers only become interesting
+ * once someone is already looking at the module.
+ */
+function moduleSupplyRow(frontend) {
+	var label = _('Module supply voltage / bias current');
+	var readings = [];
+
+	if (frontend.error)
+		return listRow(label, _('Read failed'), 'error');
+
+	[ [ 'voltage_volts', 'V' ], [ 'tx_bias_ma', 'mA' ] ].forEach(function(reading) {
+		if (Object.prototype.hasOwnProperty.call(frontend, reading[0]))
+			readings.push(Number(frontend[reading[0]]).toFixed(2) + ' ' + reading[1]);
+	});
+
+	/* One LTR atom for the whole pair: under RTL the bidi algorithm otherwise
+	   turns "3.30 V / 12.40 mA" into "V / 12.40 mA 3.30". */
+	return listRow(label, readings.length
+		? [ E('span', { 'class': 'onu-reading' }, readings.join(' / ')) ]
+		: _('Not supported'));
 }
 
 /*
@@ -717,12 +1045,17 @@ function renderLine(item) {
 	var epon = isEponMode(mode.shown);
 	var title = _('PON');
 	var tags, tiles, rows, groups;
+	var rxSeverity, txSeverity, tempSeverity;
 
 	if (item.error)
 		return { mode: mode.shown, nodes: [ E('div', { 'class': 'cbi-section' }, [
-			E('h3', {}, title),
-			metricGrid([ metricTile(_('Error'), item.error, 'error') ])
+			E('h3', { 'data-onu-icon': 'radio-tower' }, title),
+			errorBanner(item.error)
 		]) ] };
+
+	rxSeverity = opticalSeverity(frontend, line, 'rx_power_dbm', 'rx');
+	txSeverity = opticalSeverity(frontend, line, 'tx_power_dbm', 'tx');
+	tempSeverity = temperatureSeverity(frontend);
 
 	tags = [
 		badge(modeLabel(mode.shown)),
@@ -734,15 +1067,15 @@ function renderLine(item) {
 			lifecycleSeverity(line.lifecycle)),
 		metricTile(_('Optical signal detected'), displayBoolean(line.optical_signal),
 			booleanSeverity(line.optical_signal)),
-		metricTile(_('Receive optical power'),
-			frontendReading(frontend, 'rx_power_dbm', 'dBm')),
-		metricTile(_('Transmit optical power'),
-			frontendReading(frontend, 'tx_power_dbm', 'dBm')),
-		metricTile(_('Optical frontend temperature'),
-			frontendReading(frontend, 'temperature_celsius', '°C'))
+		readingTile(_('Receive optical power'), frontend,
+			'rx_power_dbm', 'dBm', rxSeverity),
+		readingTile(_('Transmit optical power'), frontend,
+			'tx_power_dbm', 'dBm', txSeverity),
+		readingTile(_('Optical frontend temperature'), frontend,
+			'temperature_celsius', '°C', tempSeverity)
 	];
 
-	rows = modeRows(mode);
+	rows = modeRows(mode).concat(serialRow(item));
 
 	if (epon) {
 		/* Same ordering rule as the ITU-T branch: the MPCP state stays in the
@@ -753,6 +1086,7 @@ function renderLine(item) {
 				mpcpSeverity(registration.mpcp_state))
 		);
 		rows = rows.concat([
+			moduleSupplyRow(frontend),
 			listRow(_('PCS synchronized'), displayBoolean(line.pcs_sync),
 				booleanSeverity(line.pcs_sync)),
 			listRow(_('PCS profile'), line.pcs_profile_valid ?
@@ -799,6 +1133,7 @@ function renderLine(item) {
 				onuStateSeverity(registration.onu_state))
 		);
 		rows = rows.concat([
+			moduleSupplyRow(frontend),
 			listRow(_('PHY ready'), displayBoolean(line.phy_ready),
 				booleanSeverity(line.phy_ready)),
 			listRow(mode.shown === 'gpon' ? _('GTC state') : _('XGTC state'),
@@ -814,6 +1149,25 @@ function renderLine(item) {
 				displayBoolean(registration.upstream_tx_armed),
 				booleanSeverity(registration.upstream_tx_armed))
 		]);
+
+		/*
+		 * status reports both the epoch the MAC is running and the credential
+		 * the next line start will arm; showing both stops a stored but not yet
+		 * transmitted Registration-ID from looking unconfigured.
+		 */
+		rows.push(listRow(_('Registration-ID armed'),
+			armedRegistrationId(registration),
+			registration.registration_id_configured === true ? 'ok' :
+				(registration.registration_id_pending_configured === true ?
+					'pending' : '')));
+
+		if (Object.prototype.hasOwnProperty.call(registration,
+			'registration_id_pending_reload')) {
+			rows.push(listRow(_('Registration-ID pending reload'),
+				displayBoolean(registration.registration_id_pending_reload),
+				registration.registration_id_pending_reload === true ?
+					'pending' : ''));
+		}
 		groups = [
 			{ title: _('Link events'), rows: [
 				listRow(_('Last start error'), line.last_start_error),
@@ -837,7 +1191,9 @@ function renderLine(item) {
 
 	return { mode: mode.shown, nodes: [
 		E('div', { 'class': 'cbi-section' }, [
-			cardHeader(title, tags),
+			cardHeader(title, tags, 'radio-tower'),
+			frontend.error ? errorBanner(
+				_('The optical module did not answer. Power and temperature readings are unavailable.')) : '',
 			metricGrid(tiles),
 			/*
 			 * Line details and the counters are one fold, details first: both
@@ -845,7 +1201,7 @@ function renderLine(item) {
 			 * something is off — so keeping the details outside the fold only
 			 * pushed the card taller at rest.
 			 */
-			detailFold(_('Line details'), [ { title: null, rows: rows } ].concat(groups),
+			detailFold(_('Line details'), [ { title: null, rows: rows, split: true } ].concat(groups),
 				item.section['.name'] + '-counters')
 		])
 	] };
@@ -857,8 +1213,8 @@ function renderOmci(item, registration) {
 
 	if (item.error)
 		return E('div', { 'class': 'cbi-section' }, [
-			E('h3', {}, title),
-			metricGrid([ metricTile(_('Error'), item.error, 'error') ])
+			E('h3', { 'data-onu-icon': 'settings-2' }, title),
+			errorBanner(item.error)
 		]);
 
 	/*
@@ -871,7 +1227,7 @@ function renderOmci(item, registration) {
 			badge(_('OMCI')),
 			stateLabel(booleanSeverity(values.channel_available),
 				displayBoolean(values.channel_available))
-		]),
+		], 'settings-2'),
 		metricGrid([
 			metricTile(_('OMCI channel online'), displayBoolean(values.channel_available),
 				booleanSeverity(values.channel_available)),
@@ -881,22 +1237,27 @@ function renderOmci(item, registration) {
 			metricTile(_('Data path state'), displayBackendState(values.backend_state),
 				backendSeverity(values.backend_state)),
 			/*
-			 * What the line is configured against (authentication mode, OLT
-			 * vendor) stays on the headline row; the Alloc-ID / GEM-ID the OLT
-			 * hands out only exist while the line is up, so they sit in the
-			 * fold with the other line-derived values.
+			 * What the line is configured against (authentication mode) and
+			 * what the OLT reports about itself (vendor ID, version) stay on
+			 * the headline row: an unanswered identity is worth seeing without
+			 * opening the fold. The Alloc-ID / GEM-ID the OLT hands out only
+			 * exist while the line is up, so they sit in the fold with the
+			 * other line-derived values.
 			 */
 			metricTile(_('Authentication mode'),
-				authModeName(values.auth_mode) || _('Not reported')),
-			metricTile(_('OLT vendor ID'), values.olt_vendor_id)
+				authModeName(values.auth_mode) || _('Not reported'),
+				authModeSeverity(values.auth_mode)),
+			metricTile(_('OLT vendor ID'), values.olt_vendor_id,
+				reportedSeverity(values.olt_vendor_id)),
+			metricTile(_('OLT version'), values.olt_version,
+				reportedSeverity(values.olt_version))
 		]),
 		detailFold(_('Protocol details'), [ { title: null, rows: [
 			listRow(_('Active Alloc-ID'), values.active_alloc_id),
 			listRow(_('Active GEM-ID'), values.active_gem_id),
-			listRow(_('LOID configured locally'), displayCredential(values),
-				credentialSeverity(values)),
+			credentialRow(values, registration),
 			listRow(_('OLT equipment ID'), values.olt_equipment_id),
-			listRow(_('OLT version'), values.olt_version),
+			/* The OLT version is a headline tile now, not a folded row. */
 			listRow(_('OMCI VLAN IDs'), displayOmciVlanIds(values)),
 			/*
 			 * The multicast rows stay OMCI-only: the OLT's own tag action, and
@@ -910,7 +1271,7 @@ function renderOmci(item, registration) {
 			listRow(_('OLT broadcast keys'), displayBroadcastKeys(values)),
 			listRow(_('Received OMCI messages'), values.rx_messages),
 			listRow(_('OMCI parse errors'), values.parse_errors)
-		] } ], item.section['.name'] + '-omci')
+		], split: true } ], item.section['.name'] + '-omci')
 	]);
 }
 
@@ -922,8 +1283,8 @@ function renderOam(item) {
 
 	if (item.error)
 		return E('div', { 'class': 'cbi-section' }, [
-			E('h3', {}, title),
-			metricGrid([ metricTile(_('Error'), item.error, 'error') ])
+			E('h3', { 'data-onu-icon': 'settings-2' }, title),
+			errorBanner(item.error)
 		]);
 
 	tags = [
@@ -951,11 +1312,10 @@ function renderOam(item) {
 			_('IEEE 802.3ah + CTC') : _('IEEE 802.3ah')),
 		listRow(_('CTC version'), values.ctc_version == null ?
 			_('Not negotiated') : '0x' + Number(values.ctc_version).toString(16)),
-	/*
-	 * EPON OAM always authenticates by LOID, so there is no mode to consult
-	 * here; an unset LOID is simply unconfigured, not a failure.
-	 */
-	listRow(_('LOID configured locally'), displayBoolean(values.loid_configured),
+	/* EPON OAM always authenticates by LOID; print the one actually presented. */
+	listRow(_('LOID configured locally'),
+		(values.loid === undefined) ? displayBoolean(values.loid_configured) :
+			(values.loid ? values.loid : _('Not configured')),
 		values.loid_configured ? 'ok' : ''),
 		listRow(_('CTC VLAN mode'), displayVlanMode(values.vlan_mode)),
 		listRow(_('CTC VLAN IDs'), displayVlanIds(values)),
@@ -964,9 +1324,9 @@ function renderOam(item) {
 	];
 
 	return E('div', { 'class': 'cbi-section' }, [
-		cardHeader(title, tags),
+		cardHeader(title, tags, 'settings-2'),
 		metricGrid(tiles),
-		detailFold(_('Protocol details'), [ { title: null, rows: rows } ],
+		detailFold(_('Protocol details'), [ { title: null, rows: rows, split: true } ],
 			item.section['.name'] + '-oam')
 	]);
 }
@@ -1005,28 +1365,72 @@ return view.extend({
 
 	render: function(data) {
 		var container = E('div', { 'id': 'pon-status' }, renderStatus(data));
+		/* Kept outside the rebuilt container: the screen reader hears a fault
+		 * only when the fault changes, not once every three seconds. */
+		var live = E('div', {
+			'class': 'visually-hidden', 'role': 'status', 'aria-live': 'polite'
+		}, '');
+		var lastFault = '';
 		var root = E('div', { 'class': 'cbi-map' }, [
-			E('h2', {}, _('ONU PON status')),
+			E('h2', { 'data-onu-icon': 'activity' }, _('ONU Status')),
 			E('div', { 'class': 'cbi-map-descr' },
 				_('Live PON line status, optical readings and registration details reported by the ONU.')),
+			live,
 			container
 		]);
 
 		ensureStylesheet();
 
 		poll.add(function() {
+			/* This LuCI keeps polling a hidden tab; skip the round entirely. */
+			if (document.hidden)
+				return Promise.resolve();
+
 			return loadStatus().then(function(status) {
 				var opened = Object.create(null);
+				var active = document.activeElement;
+				var focusKey = (active && container.contains(active))
+					? active.getAttribute('data-onu-focus') : null;
+				var scrollX = window.scrollX;
+				var scrollY = window.scrollY;
+				var fault = [];
 
-				/* Polling rebuilds the tables, so keep expanded counters open. */
-				container.querySelectorAll('details[data-pon-details]').forEach(function(node) {
+				/* Polling rebuilds the cards, so keep expanded groups open,
+				 * the focus on its summary and the page where it was. */
+				container.querySelectorAll('details[data-onu-details]').forEach(function(node) {
 					if (node.open)
-						opened[node.getAttribute('data-pon-details')] = true;
+						opened[node.getAttribute('data-onu-details')] = true;
 				});
 				dom.content(container, renderStatus(status));
-				container.querySelectorAll('details[data-pon-details]').forEach(function(node) {
-					node.open = opened[node.getAttribute('data-pon-details')] === true;
+				container.querySelectorAll('details[data-onu-details]').forEach(function(node) {
+					node.open = opened[node.getAttribute('data-onu-details')] === true;
 				});
+
+				if (focusKey) {
+					var target = container.querySelector('summary[data-onu-focus="' + focusKey + '"]');
+					if (target) {
+						try { target.focus({ preventScroll: true }); }
+						catch (e) { target.focus(); }
+					}
+				}
+				window.scrollTo(scrollX, scrollY);
+
+				status.lines.forEach(function(item) {
+					if (item.error)
+						fault.push(String(item.error));
+					else if (item.frontend && item.frontend.error)
+						fault.push(_('The optical module did not answer. Power and temperature readings are unavailable.'));
+				});
+				status.omci.concat(status.oam).forEach(function(item) {
+					if (item.error)
+						fault.push(String(item.error));
+				});
+
+				var summary = fault.join(' / ');
+				if (summary !== lastFault) {
+					live.textContent = summary;
+					lastFault = summary;
+				}
 			});
 		}, 3);
 		return root;

@@ -49,7 +49,6 @@ fn run_line(config_path: &Path, line_name: &str) -> io::Result<()> {
              * carries the old `onu_capa` name, so that is read as a fallback.
              */
             identity.set_carrier(line.option("carrier"));
-            identity.set_carrier_spec(line.option("carrier_spec"));
             identity.set_onu_type(
                 line.option("onu_type")
                     .filter(|value| !value.is_empty())

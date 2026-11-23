@@ -1,5 +1,33 @@
 # luci-app-onu 界面设计说明
 
+## 0. 命名约定（2026-11-07 冻结）
+
+组件前缀统一为 `onu-*`，`pon-` 不再是组件前缀。这一层只覆盖**样式与 DOM 组件标识**：
+
+| 层级 | 前缀 | 例子 |
+| --- | --- | --- |
+| 组件命名空间 | `onu-*` | `.onu-tile`、`.onu-scan__hit-proto`、`--onu-tile-accent`、`@keyframes onu-scan-sheen`、`data-onu-details` |
+| 底层 PON 共用配置 / 上行设备 | `pon` | `uci 'pon'`、`pon0`、`/usr/libexec/pon-board-identity` |
+| 本包业务 UCI 配置 | `onu-*` | `onu-internet`、`onu-iptv`、`onu-voice` |
+| 稳定的 DOM 元素 ID | `pon-*` | `#pon-status`、`#pon-vlan-scan`、`pon-vlan-scan-from`、`pon-debug-download` |
+
+两点需要留意：
+
+- `onu-*` 同时是 CSS 组件前缀和 UCI 包名，靠上下文区分，不要因为「看起来撞名」就去改 UCI 配置。
+- **元素 ID 有意保留 `pon-` 前缀并冻结**：它们由 JS 按 id 查找，不属于样式命名空间；迁移只会扩大改动面，还会与 helper `/usr/libexec/onu-vlan-scan` 混淆。所以「组件前缀只剩一套」不等于「仓库里没有 `pon-` 字样」。
+
+命名法本身有两套且都要保留：独立组件用短名（`.onu-tile`），VLAN 扫描卡内部用 BEM（`.onu-scan__*`）。新代码不得引入第三种前缀或第三套命名法。
+
+另外，本文第 1 节末尾关于「Argon 没暴露 surface / chip / rule / text，插件需自建 `--pon-*` 六色」是 **P0 之前的历史结论**：Argon 3.1+ 已公开主题 token，插件侧私有调色板与判模式代码均已删除，现存代码只消费主题变量。该段保留仅作改造前对照。
+
+这些约束由 `tools/check-duplicates.py` 守护。提交前运行：
+
+```sh
+python3 tools/check-duplicates.py
+```
+
+它校验六份 `ensureStylesheet()`、两份 `toggleModeSections()` 是否字节一致、六个视图的 `STYLESHEET_REV` 是否统一，以及组件前缀没有回退到 `pon-*`。任一处漂移即以非零码退出。仓库目前没有 CI workflow，所以这一步暂时是提交前本地检查；将来接入 CI 时直接调用同一脚本即可。
+
 ## 1. 设计原则：跟随 Argon，不自建设计系统
 
 luci-theme-argon 已经提供了完整的调色板、字体栈、卡片与表单样式。PON 页面**不引入第二套设计系统**，
@@ -9,14 +37,14 @@ luci-app-onu 只补充主题没有提供的东西，全部集中在 `view/onu/on
 
 | 类名 | 用途 | 为什么主题不够用 |
 | --- | --- | --- |
-| `.pon-grid` | 自适应指标网格 | Argon 内嵌 Pure 的 `.pure-u-*` 是固定宽度，小屏不换行 |
-| `.pon-tile` | 常显指标瓦片 | 主题只有整块 `cbi-section`，没有小尺寸指标瓦片 |
-| `.pon-num` / `.pon-unit` | 读数与单位分级 | 数值与单位同号会淹没读数本身 |
-| `.pon-list` | 明细/计数用的键值行列表 | 主题没有无边框的键值列表；十几块瓦片会读成一张表格 |
-| `.pon-fold` / `.pon-fold-body` | 折叠分组（线路详情 + 计数与诊断） | 主题的 `details` 无间距 |
-| `.pon-count` | 折叠标题上的条目数 | 主题没有计数徽标 |
-| `.pon-dot` / `.pon-state` | 状态圆点 | 主题没有状态指示件 |
-| `.pon-subhead` | 分组标题 | 主题只给 `.cbi-section > h4:first-child` 加了间距 |
+| `.onu-grid` | 自适应指标网格 | Argon 内嵌 Pure 的 `.pure-u-*` 是固定宽度，小屏不换行 |
+| `.onu-tile` | 常显指标瓦片 | 主题只有整块 `cbi-section`，没有小尺寸指标瓦片 |
+| `.onu-num` / `.onu-unit` | 读数与单位分级 | 数值与单位同号会淹没读数本身 |
+| `.onu-list` | 明细/计数用的键值行列表 | 主题没有无边框的键值列表；十几块瓦片会读成一张表格 |
+| `.onu-fold` / `.onu-fold-body` | 折叠分组（线路详情 + 计数与诊断） | 主题的 `details` 无间距 |
+| `.onu-count` | 折叠标题上的条目数 | 主题没有计数徽标 |
+| `.onu-dot` / `.onu-state` | 状态圆点 | 主题没有状态指示件 |
+| `.onu-subhead` | 分组标题 | 主题只给 `.cbi-section > h4:first-child` 加了间距 |
 
 复用（零新增样式）：`.cbi-map`、`.cbi-section`、`.cbi-section-descr`、`.cbi-value`、
 `.cbi-value-title`、`.cbi-value-field`、`.cbi-input-text`、`.cbi-input-invalid`、
@@ -57,6 +85,28 @@ luci-app-onu 只补充主题没有提供的东西，全部集中在 `view/onu/on
 颜色从不单独承载语义，因此不存在"只看颜色分不清状态"的问题，也避开了
 `#2dce89` / `#f5365c` 作为文字色时对比度不足（约 2:1）的 WCAG 风险。
 
+### 暗色模式：跟主题的 `data-argon-mode`，不能只跟系统偏好
+
+`.onu-tile` / `.onu-list` / `.pon-chip` 需要 Argon 没暴露的四个颜色（surface / chip / rule / text），
+在 `onu.css` 里以 `--pon-*` 声明，按模式各写一份。判色规则必须覆盖 Argon 的**三种**模式——
+`argon.@global[0].mode` 由主题头部模板写进 `<html data-argon-mode="...">`：
+
+| `argon.mode` | `data-argon-mode` | 生效方式 |
+| --- | --- | --- |
+| `dark` | `dark` | `html[data-argon-mode="dark"]`，与系统偏好无关 |
+| `light` | `light` | 只吃 `:root` 的浅色（任何暗色规则都不匹配它） |
+| `normal` | `normal` | 仅在 `@media (prefers-color-scheme: dark)` 内匹配 `[data-argon-mode="normal"]` |
+| 非 Argon 主题 | 无该属性 | `html:not([data-argon-mode])` 跟随系统偏好 |
+
+> **只写媒体查询会栽两次**（已经栽过两次）：主题被设成固定 `dark`、而机器系统偏好是浅色时，
+> 媒体查询不成立 → 卡片被主题刷成 `#252526`，瓦片却还是白底 + `#32325d` 文字，读数几乎看不见。
+> 反过来，显式 `light` 配系统 `dark` 也必须保持浅色：所以暗色规则只能挂在
+> `dark` 与 `normal` 这两个取值上，不能挂在 `:root` 上。
+>
+> 验证方式：Playwright 里 `colorScheme` 取 light/dark 两遍，再手动把
+> `document.documentElement.dataset.argonMode` 改成 `normal` / `light`，共五种组合比对
+> 瓦片背景与文字的计算值（`getComputedStyle`），不能只看截图。
+
 ## 3. 字体方案
 
 字体栈直接沿用主题：
@@ -71,13 +121,13 @@ luci-app-onu 只补充主题没有提供的东西，全部集中在 `view/onu/on
 | --- | --- | --- |
 | 页面标题 | `h2` | 「PON 状态」「硬件身份」 |
 | 卡片标题 | `h3`，1.1rem，`--gray-dark` | 每个 PON 线路 / 身份分组 |
-| 分组标题 | `.pon-subhead`，0.875rem | 板级身份下的存储目标 |
-| 指标名 | `.pon-tile > dt`，0.75rem，`--text-secondary` | 接收光功率等 |
-| 指标值 | `.pon-tile > dd`，1.125rem / 600 | 同上 |
-| 读数 | `.pon-num`，1.375rem / 600 | 收/发光功率、温度的数字部分 |
-| 读数单位 | `.pon-unit`，0.8125rem / 500，`--text-secondary` | dBm / °C |
-| 明细名 | `.pon-list > dt`，0.8125rem，`--text-secondary` | 线路详情与计数的标签 |
-| 明细值 | `.pon-list > dd`，0.875rem / 600 | 线路详情与计数的值 |
+| 分组标题 | `.onu-subhead`，0.875rem | 板级身份下的存储目标 |
+| 指标名 | `.onu-tile > dt`，0.75rem，`--text-secondary` | 接收光功率等 |
+| 指标值 | `.onu-tile > dd`，1.125rem / 600 | 同上 |
+| 读数 | `.onu-num`，1.375rem / 600 | 收/发光功率、温度的数字部分 |
+| 读数单位 | `.onu-unit`，0.8125rem / 500，`--text-secondary` | dBm / °C |
+| 明细名 | `.onu-list > dt`，0.8125rem，`--text-secondary` | 线路详情与计数的标签 |
+| 明细值 | `.onu-list > dd`，0.875rem / 600 | 线路详情与计数的值 |
 | 说明文字 | `.cbi-section-descr`，small / 1.5 行高 | 卡片说明、字段描述 |
 | 标识值 | `<var>`（主题：斜体 `#0069d6`） | ONU-ID、LLID、序列号、各类 ID |
 
@@ -89,7 +139,7 @@ luci-app-onu 只补充主题没有提供的东西，全部集中在 `view/onu/on
 - 容器：`.cbi-map`（主题已为 flex 列 + 1rem 间距），卡片即 `.cbi-section`（白底、圆角、阴影）。
 - 指标网格：`grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr))`，**无需媒体查询即可自适应**；
   仅在 ≤30rem（约 480px）时显式降为单列，避免小屏挤压。
-- 键值列表：`.pon-list` 两列 `minmax(7.5rem, 32%) 1fr`；计数加 `.pon-list--split` 后
+- 键值列表：`.onu-list` 两列 `minmax(7.5rem, 32%) 1fr`；计数加 `.onu-list--split` 后
   ≥48rem（768px）变四列、每行两对，组内间距 1rem、组间 1.5rem，窄屏自动退回一对一行。
 - 表单行：`.cbi-value` + `.cbi-value-title`（右对齐固定宽）+ `.cbi-value-field`，沿用主题表单节奏。
 - 移动端优先：先保证 320px 单列可用，再向上增强为多列。
@@ -99,10 +149,10 @@ luci-app-onu 只补充主题没有提供的东西，全部集中在 `view/onu/on
 | 组件 | 实现 | 状态 |
 | --- | --- | --- |
 | 模式/协议徽章 | `.ifacebadge` | 静态文本（XGS-PON / OMCI / EPON OAM） |
-| 状态指示 | `.pon-state` + `.pon-dot[data-state]` | ok / pending / error / 灰 |
-| 常显指标瓦片 | `dl.pon-tile` + `dt` + `dd`（读数用 `.pon-num` + `.pon-unit`） | 值缺失显示「未知」 |
-| 折叠明细分组 | `details.pon-fold[data-pon-details]` + `.pon-subhead` + `dl.pon-list`（计数段加 `--split`） | 首段「线路详情」无小标题，其后按主题分组的计数段；≥48rem 时每行两对；数字 `tabular-nums` 对齐；轮询重建后保持展开态 |
-| 折叠条目数 | `summary` 上的 `.pon-count` | 纯数字，提示是否值得展开 |
+| 状态指示 | `.onu-state` + `.onu-dot[data-state]` | ok / pending / error / 灰 |
+| 常显指标瓦片 | `dl.onu-tile` + `dt` + `dd`（读数用 `.onu-num` + `.onu-unit`） | 值缺失显示「未知」 |
+| 折叠明细分组 | `details.onu-fold[data-onu-details]` + `.onu-subhead` + `dl.onu-list`（计数段加 `--split`） | 首段「线路详情」无小标题，其后按主题分组的计数段；≥48rem 时每行两对；数字 `tabular-nums` 对齐；轮询重建后保持展开态 |
+| 折叠条目数 | `summary` 上的 `.onu-count` | 纯数字，提示是否值得展开 |
 | 文本输入 | `input.cbi-input-text` | 校验失败加 `.cbi-input-invalid`（主题红色描边） |
 | 操作按钮 | `.cbi-button-action` / `.cbi-button-negative` | 只读权限时 `disabled` |
 
@@ -162,13 +212,13 @@ IPTV 页始终显示；如果配置或后端组件尚未就绪，页面内报告
 
 每张 PON 线路 = **一张卡片**，自上而下两层，密度递减：
 
-1. **常显指标网格** `.pon-grid`（瓦片）：线路状态、光信号、收/发光功率、光模块温度，
+1. **常显指标网格** `.onu-grid`（瓦片）：线路状态、光信号、收/发光功率、光模块温度，
    以及 **ONU 状态 / MPCP 状态**（两个分支各留一个注册状态瓦片，数量对称）。
-   收发光功率与温度用 `.pon-num` + `.pon-unit`，数字压过单位。
-2. **折叠「线路详情」** `details.pon-fold`，默认合上：首段是**无小标题**的键值行列表——
-   线路模式三项、PHY ready、GTC/XGTC 状态、ONU-ID 或 LLID0、数据通路、业务就绪、
+   收发光功率与温度用 `.onu-num` + `.onu-unit`，数字压过单位。
+2. **折叠「线路详情」** `details.onu-fold`，默认合上：首段是**无小标题**的键值行列表——
+   线路模式三项、模块电压/电流、PHY ready、GTC/XGTC 状态、ONU-ID 或 LLID0、数据通路、业务就绪、
    突发发射机就绪；其后接按主题分组的计数行——「链路事件」「帧计数」（ITU-T）或
-   「注册过程」（EPON）、「光模块」。计数段展开后是 `.pon-list--split`（宽屏每行两对）
+   「注册过程」（EPON）、「光模块」。计数段展开后是 `.onu-list--split`（宽屏每行两对）
    而非十几块瓦片。
 
 > **为什么线路详情与计数合成同一个折叠**：两者在同一个时刻被读——瓦片说"这条线有问题"，
@@ -191,13 +241,24 @@ IPTV 页始终显示；如果配置或后端组件尚未就绪，页面内报告
 > O7 Emergency-Stop，全部按英文原样输出（**不套 `_()`**，`.po` 里那五条旧译文已删除）——
 > 它们是协议标识符，不是界面文案。取值由驱动给：O2/O3 靠 SN 请求/已发中断区分（MAC 的
 > `ACTIVATION_ST` 把两者并成一个值）、O6 是丢下行又还持有 ONU-ID 时的软件状态、
-> O7 来自 `Disable_Serial_Number` 的 disable 选项。**旧驱动把 O2 与 O3 并报为 `O2_3`
-> （其余 O1/O4/O5/O7 照报），页面会原样显示 `O2_3`**；要看到 O1–O7 需要 `airoha-xpon`
-> 的“报告七个 ONU 状态”改动（`naoki66/openwrt-pon-drivers`，commit `e19bde0`）。
+> O7 来自 `Disable_Serial_Number` 的 disable 选项，此时上游保持关闭，直到 OLT 重新 enable
+> 串号或重启 PON 接口。完整 O1–O7 由 `airoha-xpon` 的“报告七个 ONU 状态”改动提供
+> （`naoki66/openwrt-pon-drivers-enhanced`，commit `e19bde0`，合并提交 `82708b2`）。
+> 旧驱动把 O2 与 O3 并报为 `O2_3`（其余 O1/O4/O5/O7 照报），页面仍保留该分支做旧驱动
+> 兼容；新驱动已单独上报 O3 与 O6。
 
 > **GTC/XGTC 状态属于线路详情，不属于瓦片。** 它只是 ONU 状态之下的那一层帧同步，
 > 同一信息在 EPON 侧就是详情里的「PCS synchronized」；做进瓦片会让 ITU-T 比 EPON 多一块，
 > 破坏两侧对称。位置沿用改版前/上游的顺序：**PHY ready → GTC/XGTC 状态 → ONU-ID**。
+
+> **模块电压/电流紧接在「配置状态」之后、PHY ready 之前，两值合一行。** 这两项读的是
+> 光模块自己的供电轨与激光偏置（SFF-8472 的 Vcc / Tx bias），属于**模块硬件**状态，
+> 不依赖协议层是否同步，所以放在配置类行之后、链路类行之前；EPON 分支同样落在
+> 「配置状态 → 模块电压/电流 → PCS synchronized」。二者由同一次 8472 读取得到、回答同一个
+> 问题（模块是否在正常供电与被驱动），拆成两行只是把一条信息摊成两条，因此共用一行、
+> 以 ` / ` 分隔，格式沿用总览页卡片：`3.25 V / 12.06 mA`（V 两位小数、mA 两位小数）。
+> 折上时它与其它详情行一样不可见——需要看电压的场景（怀疑模块掉电、激光老化）
+> 本来就要展开详情看光功率。
 
 层级由**密度**表达：瓦片（有边框有阴影）→ 键值行（只有发丝分隔线），折叠只改变可见性、
 不改变语言，因此展开折叠不会突然换一种组件。
@@ -326,24 +387,13 @@ LuCI 的 `form.js` 在 `renderTabContainers()` 里只为 **section 内注册的 
 EPON 与 GPON 的字段集合不同（EPON 多了 ONU 短型号、固件版本、芯片 ID、以太网口数量，
 且各字段长度上限不同），因此分两个 section 而不是合并成一个。
 
-#### 设备型号（model）的位置与两义性
+#### OMCI 设备标识与 EPON 短型号
 
-OMCI 区块里 `model` 紧挨在 `equipment_id` 之下、`hardware_version` 之上，**顺序与上游
-`luci-app-pon` 的 config.js 一致**（上游 EPON/OAM 侧为 `vendor_id` → `model` →
-`equipment_id` → `hardware_version`）。这里放的是铭牌上的设备型号名称（1–20 字节）。
+OMCI 只显示「设备标识」（`equipment_id`），接受 1–20 字节，作为 ONU2-G 的 20 字节
+Equipment ID（属性 1）上报。前端在输入框中预填 `AN7581-XG-PON-ONU`，后端在未配置或留空时
+使用同一个默认值。旧的 OMCI `model` 选项不再参与取值；如需上报铭牌型号，可填写设备标识。
 
-> ⚠️ **两个区块的 `model` 是两个不同的现场，标签与备注必须区分开。**
->
-> | 区块 | UI 标签 | 长度 | 备注（`description`） | 上报位置 |
-> | --- | --- | --- | --- | --- |
-> | OMCI | 设备型号 `Device model` | 1–20 | 铭牌上的设备型号名称，作为 Equipment ID 上报给 OLT | ONU2-G equipment ID 属性（属性 1，20 字节） |
-> | EPON OAM | ONU 短型号 `ONU short model` | 严格 4 | CTC 定义的 4 字符短型号代码，并非铭牌上的设备型号 | CTC OAM 短型号（`oam/ctc.rs` 固定 4 字节） |
->
-> 早期两个 option 共用 `ONU model` / 「ONU 型号」一个标签，用户与维护者都会以为它们
-> 是同一字段的两处展示。**改文案时不要把它们再合并**：长度上限（20 与 4）是二者的硬判据，
-> 备注也必须各自说明「上报到哪」与「不是什么」。
->
-> OMCI 的 `model` 为空时回落到 `equipment_id`，因此不填不会把 equipment ID 属性打成全零。
+EPON OAM 保留「ONU 短型号」（`model`），按 CTC OAM 单独上报固定 4 字节的型号代码。
 
 #### 序列号（SN）从「PON 线路」移到这里
 
@@ -367,33 +417,26 @@ OMCI 区块里 `model` 紧挨在 `equipment_id` 之下、`hardware_version` 之�
 原 configuration 页末尾的「PON board data」上传卡片也已移入硬件身份页**最下面一块**（名字沿用
 "PON board data"：它就是写进 Flash 的板级身份文件，与身份字段同类；config 页只留一行指向说明）。
 
-#### 身份字段留空 = 按设备自报，不是占位常量
+#### 身份字段留空时的取值
 
-硬件身份页的身份字段（`vendor_id` / `equipment_id` / `model` / `hardware_version` /
-`software_version`）留空时**不是**写死成占位值，而是由守护进程按这台设备本身补齐，因此页面上的
-空框读作「按设备真实身份上报」：
+硬件身份页的 OMCI 字段留空时，守护进程按下表取默认值：
 
-| 字段 | 留空时的取值 | 为什么 |
+| 字段 | 取值 | 为什么 |
 | --- | --- | --- |
-| `vendor_id`（厂商 ID） | 注册所用序列号的前四个字节（`xpon/active_serial_number`） | G.988 就把 ONU-G 属性 1 定义为序列号的厂商字节；上报别的值会和 OLT 刚注册的 SN 自相矛盾 |
-| `equipment_id` / `model`（设备标识 / 设备型号） | 板型名称（`/tmp/sysinfo/model`，如 `Gemtek XG2010G`） | 铭牌型号是 OLT 台账要的名字，`AN7581-XG-PON-ONU` 这类占位串不是 |
+| `vendor_id`（厂商 ID） | 注册所用序列号的前四个字节；无法取得时用 `ZTEG` | 对应 ONU-G 的厂商标识 |
+| `equipment_id`（设备标识） | `AN7581-XG-PON-ONU` | 与上游默认值一致，填入 ONU2-G Equipment ID |
 | `hardware_version`（硬件版本） | 板型名称 | 上报 SoC 名（`AN7581`）对 OLT 台账没有意义 |
 | `software_version`（软件版本，即主/备软件版本） | 当前镜像的发布版本（`/etc/openwrt_release`，如 `23.05.4`；开发版取 `DISTRIB_REVISION`） | ME 7 的两个 image 报同一个版本，占位写 `OpenWrt` 等于没有版本信息 |
 
-显式填写的值始终优先；只有连系统也答不上来时，才回落到 `OWRT` / `AN7581-XG-PON-ONU` /
-`AN7581` / `OpenWrt`。OAM 侧同理只补 `vendor_id`、`software_version`、`firmware_version`，
-CTC 的 `model`、`hardware_version`、`chipset_id` 是定长编码，保持各自默认值。
+显式填写的身份字段始终优先。系统无法提供硬件版本或软件版本时，分别使用 `AN7581` 和 `OpenWrt`。
+OAM 侧同理只补 `software_version`、`firmware_version`，CTC 的 `model`、`hardware_version`、
+`chipset_id` 是定长编码，保持各自默认值。
 
-> ⚠️ **厂商 ID 输入框里的默认值必须是 `placeholder`，不能是 `cfgvalue` 派生出来的值。**
-> LuCI 只写控件被改过的字段（`isChanged()` 拿控件值与 `cfgvalue()` 比），把派生值填进框里
-> 会显得"已经设置"，实际 UCI 里仍然是空的——现场表现就是"框里明明写着 `ZTEG`，OLT 读到的
-> 还是 `OWRT`"。占位提示既说清了留空是什么意思，也不会冻结这个值。
->
-> 另外，驱动只在线路 opened 时才把 pending 身份锁存成 active（`airoha-xpon-main.c`
+> 驱动只在线路 opened 时才把 pending 身份锁存成 active（`airoha-xpon-main.c`
 > 的 `identity.active_identity = identity.pending_identity`），守护进程启动时读到的
 > `active_serial_number` 常常还是 `none`。因此厂商 ID 必须与 ONU-G 属性 3 一起刷新：
-> `Mib::set_onu_serial()` 在 `vendor_id` 不是配置里写死的时候，同时把属性 1 更新成该
-> 序列号的前四个字节，晚到的 SN 也能跟上；OAM 侧则在拿到 SN 后重新 adopt 一次。
+> `Mib::set_onu_serial()` 总是把属性 1 更新成该序列号的前四个字节，晚到的 SN 也能跟上；
+> OAM 侧则在拿到 SN 后重新 adopt 一次。
 
 ### ONU 类型与运营商制式：走「ONU 能力」ME，不走 ONU2-G 属性 3
 
@@ -414,14 +457,13 @@ OLT 判断 ONU 大类型读的是运营商规范的 **「ONU 能力」（ONU cap
 
 ONU 类型取值三家一致：`0` SFU / `1` HGU / `2` SBU（电信另有 CBU/MDU/MTU/RSD 的扩展取值）。
 
-#### 落点：`carrier` + `onu_type` 放在「PON 模式」，`carrier_spec` 只走配置文件
+#### 落点：`carrier` + `onu_type` 放在「PON 模式」
 
 它们与线路模式同为**线路注册属性**（描述这条线以什么身份注册），因此 UI 放在「PON 模式」
 板块、线路模式之上，UCI 落在 `xpon` 段，而不是 `omci` 段。后端读取走 `agent.rs` 显式跨段：
 
 ```rust
 identity.set_carrier(line.option("carrier"));
-identity.set_carrier_spec(line.option("carrier_spec"));
 identity.set_onu_type(line.option("onu_type").or_else(|| line.option("onu_capa")));
 ```
 
@@ -431,7 +473,10 @@ identity.set_onu_type(line.option("onu_type").or_else(|| line.option("onu_capa")
 | --- | --- | --- |
 | `carrier` | `auto` / `ctc` / `cuc` / `cmcc`：提供哪家的能力 ME | `auto`（两家都提供） |
 | `onu_type` | 能力 ME 中上报的类别：0 SFU / 1 HGU / 2 SBU | `1`（HGU） |
-| `carrier_spec` | 规范版本字节覆盖（配置文件选项，未进 UI） | 空 = 电信 `0`、联通 `3` |
+
+能力 ME 的 operator ID 与规范版本随制式固定（电信 `CTC` / `0`，联通 `CUC` / `3`），不提供单独配置；
+CTC LOID 认证 ME `0xFFFA` 的 operator ID 同样取自制式（`ctc`/`auto` → `CTC`，`cuc` → `CUC`，
+`cmcc` → `CMCC`），避免同一概念出现第二个配置源。
 
 `auto` 同时上报电信与联通的能力 ME：各 OLT 只读自己那一类，读不到就当未知 ME，所以一份固件
 可以同时兼容两家。`cmcc` 不额外上报任何能力 ME，保持标准 MIB，类型由移动 OLT 自己的模板
@@ -568,7 +613,7 @@ password-only 场景下 O5 反复掉线的根因。
 >
 > - 专用桥接口（上网 bridge 端口、IPTV lan_port、语音 lan_port）两两互斥；
 > - 专用桥接口不能同时是任一页的 trunk 口；语音/IPTV 的两个 trunk 口可以相同；
-> - 语音 VLAN 不得与上网 VLAN、IPTV 业务/组播/IGMP VLAN 及 IPTV `trunk_vlans` 列表重复；
+> - 语音 VLAN 不得与上网 VLAN、IPTV 业务 VLAN、光猫组播 VLAN，以及专用机顶盒口模式的 IGMP VLAN 重复；
 >   反向 IPTV 应用时同样校验语音 VLAN；
 > - 切模式/停用会把旧专用口按「从 `voice_br_dev` 回溯」的方式还回 br-lan，IPTV/上网脚本的
 >   detach 保护名单均已加入 `voice*`/`luci_voice*`；
@@ -629,7 +674,7 @@ SIP 段的字段在 H.248 机器上由 CGI 分支掉、抓不到页面，因此�
 
 ### 上网业务页
 
-`view/onu/internet.js` 是一张 `form.Map('onu-internet')` → 单个 `NamedSection('config')`，与 IPTV 页同一个套路（页面标题已经在 Map 上，section 不带标题）。
+`view/onu/internet.js` 是一张 `form.Map('onu-internet')` → 单个 `NamedSection('config')`，与 IPTV 页同一个套路（页面标题已经在 Map 上，单个 section 不必带标题；IPTV 页因为拆成两个板块才给 section 各自起名）。
 字段按"上网方式 → 各方式自己的参数 → 派生结果"排成一列，用 `depends()` 切换，而不是分 tab：这里的模式开关本身就在隐藏另一半字段，
 再叠一层 tab 只会把字段藏得更深。
 
@@ -642,6 +687,8 @@ UCI schema（`/etc/config/onu-internet`）：
 | `uplink` | `pon0` | 承载运营商 VLAN 的设备；页面不展示，UCI 与后端继续默认 `pon0` |
 | `vlan` | 空（必填） | 上网业务 VLAN，例如 466 |
 | `ports` | list | 桥接模式下加入上网网桥的 LAN 口（多选） |
+| `handoff` | `dedicated` | 桥接交付方式：`dedicated` 将 LAN 口移出 `br-lan` 并无标签交付；`trunk` 保留物理 LAN 口在 `br-lan`，仅让其 VLAN 子接口加入上网网桥 |
+| `trunk_vlan` | 空 | 仅 `handoff=trunk` 且上行 `transparent_mode=untag` 时必填的本地交付 VLAN；TAG 上行自动复用 `vlan` |
 | `ipoe` | `0` | 桥接模式下额外放行原生 IPv4/IPv6（ARP/IP/IPv6） |
 | `ip_version` | `ipv4` | `ipv4` IPv4 only / `ipv4_ipv6` 双栈。**`dhcp` 与 `pppoe` 都提供这两档**，取值相同、来源不同；旧配置的 `ipv6` 仍被接受但不再提供 |
 | `username` / `password` | 空 | PPPoE 凭据（`pppoe` 必填用户名） |
@@ -652,7 +699,7 @@ UCI schema（`/etc/config/onu-internet`）：
 
 | 模式 | 拓扑 | IPv6 从哪来 |
 | --- | --- | --- |
-| `bridge` | `ct-wanup` + 选中 LAN 口 → `br-wanup`（TAG 下 `ct-wanup=pon0.<vlan>`；UNTAG 非桥接下 `ct-wanup`=承载裸 `pon0` 的网桥；**UNTAG 桥接例外见下方说明**） | 不涉及：网桥只转帧，地址由下游路由器拿 |
+| `bridge` | 专用交付：`ct-wanup` + 选中 LAN 口 → `br-wanup`；管理共线：`ct-wanup` + 每个 `lanN.<vid>` → `br-wanup`，`lanN` 的无标签流量仍留给 `br-lan`（TAG 下 `ct-wanup=pon0.<vlan>`；**UNTAG 桥接例外见下方说明**） | 不涉及：网桥只转帧，地址由下游路由器拿 |
 | `dhcp` | `pon0.<vlan>`（`ct-wanup`）→ `network.wan`（proto `dhcp`） | 双栈时**另写一个真实的 `wan6`**（**device 直接绑 `ct-wanup`** + `dhcpv6`，`reqprefix auto`）。不能写 `@wan`：别名要等 wan 协议层 up 后才解析得到设备，IPv4 租约 pending 期间（无光/DHCP 慢）wan6 会 `NO_DEVICE`，LuCI 报"网络设备不存在" |
 | `pppoe` | `pon0.<vlan>`（`ct-wanup`）→ `network.wan`（proto `pppoe`） | **会话自己协商**，netifd 在 ppp 设备上起虚拟 `wan_6`；**不写 `network.wan6`** |
 
@@ -676,7 +723,8 @@ UCI schema（`/etc/config/onu-internet`）：
 > ⚠️ **两种模式都写在 `network.wan` 上，而不是新建一个 `luci_wanup` 接口。** fw4 的 zone 按接口名引用成员，
 > 如果新建名字而把 stock `wan` 收起，zone 里的 `network 'wan'` 就悬空了，每次 reload 都会报 "Zone 'wan' has no device(s)"。
 > 反过来每个确实消失的接口（比如从双栈切回 IPv4 时的 `wan6`）都由 `drop_dead_zone_references()` 从所有 zone 里摘掉，
-> 之后需要时再 `ensure_in_zone()` 加回去。
+> 之后需要时再 `ensure_in_zone()` 加回去。同一个函数也顺手摘掉旧版本留下的 `luci_wanup_uplink`：这个辅助接口
+> 早已不再创建，但升上来的设备 zone 里可能还留着它，fw4 每次 reload 都只能忽略。
 
 > ⚠️ **统一写在 `wan` 而不是另起一个接口名，不代表可以丢掉原来的配置。** stock `wan`/`wan6` 一律 **rename 到 `luci_wanup_stock_wan{,_wan6}`**，
 > 并把 section type 改成私有的 `luci_wanup_stock`：`uci rename` 不动任何 option，因此原本的 proto/device/ipaddr 全都原样保留，
@@ -685,18 +733,16 @@ UCI schema（`/etc/config/onu-internet`）：
 
 #### 桥接模式的二层隔离
 
-- 选中端口要独占 netifd 归属（`detach_ports()`，与 IPTV 的 `detach_lan_port()` 同一套 `device` / `interface` / `bridge-vlan` 遍历）：
+`handoff=shared` 是「无标签 PPPoE（保留 LuCI）」：要求 TAG 上联、关闭 IPoE，且 `br-lan` 未启用 VLAN 过滤。选中的物理 LAN 口留在 `br-lan`，仅加入运营商 802.1Q 子接口 `ct-wanup`，不把 `br-lan` 关联到 WAN zone。独立的 `bridge wanup_shared` 表只允许选中端口与上联交换 PPPoE（0x8863/0x8864），阻止 PON 与 ONU 本机交换流量及非 PPPoE 入桥。规则安装失败时不接入上联。此模式先用软件桥接，未启用桥接 NPU 卸载。
+
+- `handoff=dedicated` 时，选中端口要独占 netifd 归属（`detach_ports()`，与 IPTV 的 `detach_lan_port()` 同一套 `device` / `interface` / `bridge-vlan` 遍历）：
   一端留在 `br-lan` 里，两个网桥会互相抢同一个端口；
-- **摘走得还回去**：三个脚本都有各自的「还口」路径，缺一个就等于让 LAN 口「无桥可归」而彻底失效：
-  - `internet-apply` 的 `reattach_ports()`：在「停用页面」或「切到非桥接模式」时（`ENABLED != 1` 或 `MODE != bridge`），
-    赶在 `remove_managed_network` 清扫之前把 `luci_wanup_bridge.ports` 的端口还回 `br-lan`
-    （跳过上行口与 `ct-wanup`、跳过 IPTV/语音仍占用的端口、并去重）。真机上 `br-lan` 一度只剩一个口即为此证；
-  - `iptv-apply` 的 `find_old_iptv_port()` + `restore_old_lan_port()`：从 `br_iptv_dev`（旧版 `luci_iptv_bridge`）
-    回溯上一个专用口；
-  - `voice-apply` 的 `find_old_voice_port()` + `restore_old_lan_port()`：从 `voice_br_dev` 回溯；
-  - 三者归还时都会跳过 internet 网桥仍在占用的端口（`internet_owns_port()`），
-    避免把别的服务的专用口塞回 `br-lan` 造成两个网桥抢同一端口；
-- 被桥接的端口归入 **wan zone（`input='REJECT'`、`proto='none'` 无 DHCP）**，所以光猫不再给这些口提供地址与管理面，管理必须从**未选中**的口进（这点已写进前端 LAN ports 的警示文案）；
+- `handoff=trunk` 时不把物理口加入第二个桥：`lanN` 保留在 `br-lan`，只创建 `ct-wanup-dN=lanN.<vid>` 加入 `br-wanup`。下游路由器 WAN 必须发送/接收该 VLAN；PPPoE 路径为 `lanN.<vid> → ct-wanup-dN → br-wanup → ct-wanup=pon0.<vlan> → pon0`，无标签帧仍走 `lanN → br-lan` 到管理面。UNTAG 上联改用 `trunk_vlan` 在 LAN 侧做同样的分流。
+- **释放专用口**：上网、IPTV 和语音共用 `onu-lan-ownership.sh`。摘口时记录端口以及
+  `br-lan` 和 `bridge-vlan` 的原成员项；写完新业务拓扑后，仅归还没有其他业务、网桥或手工接口接管的受管端口。
+  优先恢复原成员项（包括 VLAN 标签和 PVID）。无历史记录时，普通 `br-lan` 默认收回，启用 VLAN 过滤时不猜 VLAN。
+  升级时从旧业务桥识别专用口；没有归属记录的独立手工接口不迁移，也不再为闲置端口创建 `proto=none` 接口。
+- 专用交付的端口归入 **wan zone（`input='REJECT'`、`proto='none'` 无 DHCP）**，所以光猫不再给这些口提供地址与管理面；管理共线则只把 VLAN 子接口放进 `br-wanup`，物理 LAN 口仍属于 `br-lan`，可从同一根线上的无标签网络访问管理面；
 - `br-wanup` 永远不合并进 `br-lan`，因此光猫自己的管理面（br-lan、dnsmasq、Web）不受影响；
 - 所有桥接流量按 EtherType 在 **`bridge` 家族**里过滤（见下），只放行会话需要的帧去上行口，其余留在本地；
 - 与 IPTV 机顶盒模式争同一端口时 **`fail`**：一个端口不能同属两个网桥，谁后被 netifd 应用谁胜出，属于会导致静默损坏的一类 bug。UI 侧同样先拦；
@@ -708,7 +754,16 @@ UCI schema（`/etc/config/onu-internet`）：
 table bridge wanup
 flush table bridge wanup
 table bridge wanup {
+	# 仅当内核支持 bridge 家族 flowtable 时才写这一段
+	flowtable wanup_ft {
+		hook ingress priority 0;
+		devices = { "ct-wanup", "lan1" };
+		counter;
+		flags offload;
+	}
 	chain wanup_forward {
+		# 仅当上面那段存在时才有意义
+		ct zone set 1 counter comment "internet-bridge-ct-zone"
 		iifname "lan1" oifname "ct-wanup" ether type { 0x8863, 0x8864 } counter accept
 		iifname "ct-wanup" oifname "lan1" ether type { 0x8863, 0x8864 } counter accept
 		... 每个端口一对，ipoe=1 时再多一对 { arp, ip, ip6 } ...
@@ -717,17 +772,40 @@ table bridge wanup {
 		counter accept                           # LAN 口之间照常二层互通
 	}
 	chain forward {
-		type filter hook forward priority filter; policy accept;
+		type filter hook forward priority filter - 1; policy accept;
 		meta ibrname "br-wanup" jump wanup_forward
+		meta ibrname "br-wanup" meta l4proto { tcp, udp } flow offload @wanup_ft
 	}
 }
 ```
 
 - `0x8863`（PPPoE discovery）/ `0x8864`（PPPoE session）覆盖会话的全部帧：PPPoE 场景下互联网流量都在会话帧里，
   所以按 EtherType 过滤等价于"只放行上网流量"；
+- **UNTAG 桥接要多匹配一层 VLAN**：`transparent_mode=untag` + `mode=bridge` 时 VLAN 由下游路由器自己打，
+  它在 `lanX` 发出的 PPPoE/IPoE 帧外层 EtherType 是 `0x8100`（`0x88a8` 同理），
+  上面那种 `ether type { 0x8863, 0x8864 }` 只匹配**外层**类型，带标签的 PADI 与下行应答都不会命中，
+  随后被 `drop-non-pppoe-*` 吃掉——表现正是"下游拨号无应答"。因此只有 UNTAG 桥接才追加
+  `ether type 0x8100 vlan type { 0x8863, 0x8864 }`（`ipoe=1` 时再加 `vlan type { arp, ip, ip6 }`）；
+  TAG 模式**不能**加：那里标签属于 `ct-wanup`，再放行一层就等于打双标签；
+- 判定顺序要在 `drop` 之前：nftables 链是首个匹配生效，追加到 `drop` 之后的全放行规则永远不可达，
+  不能用"临时加一条 accept 后计数为 0"来证明上行没有回包；
 - 规则由 `firewall.luci_wanup` 这个 `include` 挂载（`position ruleset-append`），与 IPTV 页完全同构；
 - 落盘前先 `nft -c -f` 校验、通过再 `mv` 覆盖，跟 `iptv-apply` 一致，避免一条坏规则把整个 reload 拖死；
 - **不要混用 ebtables**：固件是 fw4（nftables），旧表会各管一半。
+
+硬件卸载那一半（`flowtable wanup_ft` + `forward` 链里的 `flow offload @wanup_ft`，以及只有在有 flowtable 时才有意义的
+`ct zone set 1`）是**可选**的，脚本按运行时探测结果决定是否写进去：
+
+- `bridge` 家族的 flowtable 只有厂商内核补丁才注册（stock 内核只注册 `inet` / `netdev`），所以
+  `probe_bridge_flowtable()` 用 `nft -c` 在 `bridge` 家族里建一个一次性 flowtable 来探测，**不问内核配置、只看行为**；
+- 探测失败（内核没打该补丁的固件，`nft -c` 对 `bridge` 家族的 flowtable 报 `ENOENT`）时只写过滤半张表：
+  EtherType 过滤照旧，卸载回落软件路径，`logger -t internet` 记一条告警；
+- **校验失败不再 `fail`**：`/etc/internet.nft` 是叠加在桥上的过滤，拓扑由 `write_network_config()` 决定，
+  早版本的 `fail` 会在 `network.wan` 还没改写时就退出——页面上已经是「桥接」，`network` 里却还留着上一次
+  PPPoE 的 `wan`/`pppoe-wan`，也没有 `br-wanup`。现在按 过滤+flowtable → 纯过滤 → 只写注释 三级降级，
+  永不因为规则问题放弃拓扑切换；
+- 离开桥接模式（PPPoE/DHCP/停用）时 `reload_runtime()` 会把内核里遗留的 `table bridge wanup` 删掉：
+  `/etc/internet.nft` 只剩注释，注释不会拆表，旧表会一直挂着 `forward` base chain 和计数器。
 
 #### NPU 卸载：什么能卸载，什么不能（已核实）
 
@@ -736,7 +814,7 @@ table bridge wanup {
 | 场景 | 能否进 PPE | 原因 |
 | --- | --- | --- |
 | 系统拨号（PPPoE 本机终结，路由） | ✅ 可以 | 路由路径上有 conntrack → netfilter flowtable → `airoha_eth` → PPE |
-| 桥接模式 + PPPoE（下游拨号） | ✅ 可以（**需内核配置 + conntrack zone**） | 本仓库内核树已带 `generic/pending-6.18/675-0x` 桥卸载补丁系列（明确标注 "Adapted for Airoha AN7581 PPE offload"）：桥 conntrack 能解析内层 PPPoE（`675-07`），flowtable 在桥家族里生成 `FLOW_ACTION_PPPOE_PUSH`。前提是 `CONFIG_BRIDGE_NETFILTER` / `NF_CONNTRACK_BRIDGE` / `NF_FLOW_TABLE` / `NFT_FLOW_OFFLOAD` 全开，且帧进非默认 conntrack zone |
+| 桥接模式 + PPPoE（下游拨号） | ✅ 可以（**需内核配置 + conntrack zone + 一个 sysctl**） | 本仓库内核树已带 `generic/pending-6.18/675-0x` 桥卸载补丁系列（明确标注 "Adapted for Airoha AN7581 PPE offload"）：桥 conntrack 能解析内层 PPPoE（`675-07`），flowtable 在桥家族里生成 `FLOW_ACTION_PPPOE_PUSH`。前提是 `CONFIG_BRIDGE_NETFILTER` / `NF_CONNTRACK_BRIDGE` / `NF_FLOW_TABLE` / `NFT_FLOW_OFFLOAD` 全开、帧进非默认 conntrack zone，且 `bridge-nf-filter-pppoe-tagged=1` |
 | 桥接模式 + IPoE（原生 IP） | ⚠️ 有条件 | 同上；IPoE 无需 conntrack zone（无内层封装），但仍需 `br_netfilter` |
 | 组播 | ❌ | 见上一节，flowtable 不卸组播 |
 
@@ -754,6 +832,14 @@ table bridge wanup {
 - ⚠️ **`675-07` 明确声明 "Using a conntrack zone is a hard requirement"**：桥 conntrack 只在
   `nf_ct_zone_id() != NF_CT_DEFAULT_ZONE_ID` 时才解析内层 PPPoE/802.1q（`nf_conntrack_bridge.c:336`）。
   所以 `internet-apply` 生成的桥规则第一条就是 `ct zone set 1`；
+- ⚠️ **`bridge-nf-filter-pppoe-tagged` 必须为 1**。内核默认是 0（`br_netfilter_sysctl_default()`），
+  此时 `br_nf_pre_routing()` 对带 0x8100 tag 的 0x8863/0x8864 帧**直接放行、不进 netfilter**：
+  这类帧既不会命中 `internet-apply` 的 EtherType 白名单，也不会进桥 flowtable，
+  表现是「桥接能通、但完全没卸载」，实测掉到 ~750 Mbps；置 1 后同一条线路 2547 Mbps
+  （外部复现：`pzzfl/BrightSpeed-XG2010G`，Issue #99）。
+  `internet-apply` 的 `write_bridge_nf_sysctl()` 在桥接模式下置 1 并写
+  `/etc/sysctl.d/90-onu-bridge-nf.conf`（重启后桥先于用户态起来，drop-in 兜住这个窗口），
+  离开桥接模式或关闭本页时恢复原值；内核未编 `br_netfilter` 时只告警、不阻断拓扑变更；
 - 5.13 起 flowtable 会自己解析 VLAN/PPPoE 之下**真实设备**，因此桥上要把真实设备（`lan1`、`pon0`/`ct-wanup`）放进 flowtable；
 - PPE 计数可由 `airoha_ppe_debugfs` 读出：`/sys/kernel/debug/ppe/entries`（全部表项）、`/sys/kernel/debug/ppe/bind`（仅已绑定）。
 
@@ -765,7 +851,10 @@ table bridge wanup {
 > ⚠️ **内核配置是这条路的真正开关。** `generic/config-6.18` 里
 > `BRIDGE_NETFILTER` / `NF_FLOW_TABLE` / `NFT_FLOW_OFFLOAD` / `NF_CONNTRACK_BRIDGE` 默认**全 off**。
 > 本仓库已在 `target/linux/airoha/{an7581,an7583,en7523}/config-6.18` 里打开它们。
-> 若换 target，必须自行确认；否则 `nft -c` 探测失败，firewall4 与 `internet-apply` 都会静默降级到纯软件路径。
+> 若换 target，必须自行确认；否则 `internet-apply` 的 `bridge` 家族 flowtable 探测失败，
+> 桥接模式退化为「只过滤不卸载」（EtherType 过滤仍然生效，日志里有一条告警），**不会**再因为
+> 规则集被内核拒绝而放弃整次 apply。实测过一类常见情况：设备跑的第三方 ImmortalWrt 只带
+> `nf_flow_table_inet.ko`，`bridge` 家族没有 flowtable 类型，`nft -c` 直接返回 `ENOENT`。
 >
 > ⚠️ **MTU 也要跟着改**：PPE egress MTU / WAN MTU 寄存器按「不含 FCS 的 L2 帧长」比较，
 > PPPoE 会话帧比裸 IP 多 `PPPOE_SES_HLEN`(8) 字节。补丁 `920-16` 只加了 `VLAN_ETH_HLEN`，
@@ -824,27 +913,39 @@ bridge fdb show br br-wanup
 
 ### IPTV 页
 
-一张卡片：`form.Map('onu-iptv')` → 单个 `NamedSection('config')`，**section 不带标题**（页面标题已经
-是「IPTV」），卡内四个 tab：
+两张卡片：`form.Map('onu-iptv')` → 两个 `NamedSection('config')`，**没有任何 tab**：
 
-| Tab | 字段 |
+| 卡片 | 内容 |
 | --- | --- |
-| IPTV bridge | PON interfaces（只读）、启用、透传方式、IPTV LAN 口 / Trunk 端口、要透传的 VLAN、上联设备、**业务 VLAN、组播 VLAN、IGMP 上行 VLAN** |
-| IPv4 | 启用 IGMP snooping、启用 IGMP proxy、启用组播查询器 |
-| IPv6 | 启用 MLD snooping、启用 MLD proxy |
-| 组播转单播 | 把组播中继为 HTTP 单播、HTTP 端口、中继地址、**中继 VLAN（仅单线复用）**、上游设备（只读，由中继 VLAN / 组播 VLAN / 代理状态推导）、中继程序设置（rtp2httpd / udpxy / msd_lite 三个跳转按钮） |
+| 「交接与 VLAN」（`Hand-over and VLANs`） | PON interfaces（只读）、启用、透传方式、IPTV LAN 口 / Trunk 端口、上联设备、**IPTV 业务 VLAN、光猫组播 VLAN、IGMP 上行 VLAN（仅专用口）** |
+| 「IPv4 / IPv6 组播」 | 网桥 IGMP snooping / IGMP proxy / 组播查询器、网桥 MLD snooping / MLD proxy |
 
-用 `s.tab()` + `s.taboption()` 分组，而不是拆成多张卡片：运营商光猫的 IGMP 面板就是
-「IPv4 / IPv6 / 组播VLAN」三个小分组挤在一个页面里，tab 既还原了这个结构，又保持「一页一卡片」。
+> **PKG_RELEASE 29 起拆成两张卡片。** 26 起是一个平铺卡片、中间夹一行 `IPv4 / IPv6 multicast`
+> （`form.DummyValue`，`cfgvalue` 返回空串，只看标签）作分隔。那行只是标签列的一行文字，读起来
+> 仍像「更多 VLAN 字段」；现在它升级为**第二张卡片的标题**（原文沿用），组播开关成为独立板块：
+> 第一张回答「业务 VLAN 从哪个口出去」，第二张回答「哪些组被转发、在哪个 VLAN 上」。
+> （tab 从 26 起就没有了：最早是 bridge / IPv4 / IPv6 / 组播转单播四个 tab，中继页先被删、
+> 其余三个随后拆平——拆成两张卡片仍然不引入 tab：卡片是并列可读的，tab 一次只显示一个。）
+>
+> 两张卡片编辑的是**同一个 UCI section**（`onu-iptv.config`），所以 `form.js` 会给两张卡片的
+> `.cbi-section-node` 打上同一个 id（`cbi-onu-iptv-config`）。`render()` 之后把第二张的 id 摘掉，
+> 保持 HTML 合法：没有任何代码按这个 id 查节点（`option.getUIElement()` 用的是
+> `cbi-<config>-<section>-<option>` 这一级），留下重复 id 只是脏标记。
 
-> **组播 VLAN 不单独成 tab，紧跟业务 VLAN。** 它与业务 VLAN 是一对：留空就表示"组播也走业务
-> VLAN"（校验器还会拒绝两者填成同一个值）。拆成独立 tab 会把这个"非此即彼"的关系藏起来，
+> **组播转单播（rtp2httpd）已无页面入口，也不由本页托管。** 中继的实例开关、HTTP 监听、
+> 频道列表与 `upstream_interface` 全部归 luci-app-naoki66-iptvserver 的「服务 → IPTV 转发」页面。
+> 本页对中继的唯一职责是防火墙：`iptv_relay` zone 让本地 join 的组播能进本机协议栈；
+> `iptv-apply` 既不读写 `/etc/config/rtp2httpd`，也不启停 `rtp2httpd`。
+
+> **组播 VLAN 仍紧跟业务 VLAN。** 它与业务 VLAN 是一对：留空就表示"组播也走业务
+> VLAN"（校验器还会拒绝两者填成同一个值），所以两者之间不插任何别的东西，
 > 上游 `luci-app-iptv` 也是把 `multicast_vlan` / `igmp_vlan` 平铺在 `service_vlan` 后面的。
 
-> ⚠️ **页面标题不能重复出现。** `form.Map` 的标题已经是「IPTV」，section 再写一个「IPTV」就是
-> 页面上一个「IPTV」加卡片一个「IPTV」，读起来像两个不同的东西。LuCI 只在 `title != null && != ''`
-> 时才输出 `<h3>`（`form.js` renderContents），所以 section 不传标题是安全的、不会留下空的标题块；
-> 原本挂在 section 上的说明要合并进 Map 的说明，不要删掉内容。
+> **卡片标题不复述页面名。** `form.Map` 的标题已经是「IPTV」，两张卡片各自写自己的内容
+> （「交接与 VLAN」「IPv4 / IPv6 组播」），页面上不再出现第三个「IPTV」。
+> LuCI 只在 `title != null && != ''` 时才输出 `<h3>`（`form.js` renderContents），
+> 所以不给 section 传标题也是安全的、不会留下空的标题块；原本挂在 section 上的说明要合并进
+> Map 的说明，不要删掉内容。
 注意一旦定义了 tab，就必须用 `taboption()`，`option()` 添加的字段不会被渲染。
 
 `depends()` 的语义是这里最容易踩的坑：**一次传对象 = 与**（`o.depends({ enabled: '1', mode: 'trunk' })`），
@@ -856,31 +957,30 @@ bridge fdb show br br-wanup
 | 方式 | 拓扑 | 说明 |
 | --- | --- | --- |
 | `bridge` 机顶盒独占一个端口（BR-IPTV） | `pon0.<vid>` + 选定 LAN 口 → `br-iptv` | 端口被移出 `br-lan`；可用 snooping / querier / proxy |
-| `trunk` 单线复用（MUX-IPTV） | 每个 VLAN 一对 8021q 子接口 + 一个独立网桥 `br-mux-<n>` | 端口**留在** `br-lan`，VLAN 带标签发出；只能 snooping / querier |
+| `trunk` 单线复用（MUX-IPTV） | 两侧业务 VLAN 子接口共用 `br-mux-1`；可另接一个 PON 组播入口 | 端口留在 `br-lan`；交换机侧只交接 IPTV 业务 VLAN |
 
-单线复用必须**一个 VLAN 一个网桥**：8021q 子接口收进来时标签已经被剥掉，
-多个 VLAN 共用一个网桥就再也无法区分，只能靠 nft 按 `iifname/oifname` 配对过滤，规则数随 VLAN 数平方增长。
+**以 10.10.30.1 为例：`service_vlan=297` 是 IPTV 业务 VLAN，`multicast_vlan=4035` 是光猫组播 VLAN。**
+两个值按运营商、地区及实际接入线路填写，都不是默认值。IPTV 是业务名称；这两个 VLAN 分别承载该业务的不同流量。
 
-**受管对象命名**（UCI 段名只允许 `[A-Za-z0-9_]`，内核设备名允许连字符；**名字一律不带 VLAN ID**，
-VLAN 只存在于 8021q 段的 `.vid` 选项和 onu-iptv 配置里）：
+- 机顶盒的 IGMP Join/Leave、认证、点播和快速切台单播按业务路径双向交接：
+  `机顶盒 ↔ 交换机 ↔ lan1.297 (mux-dn1) ↔ br-mux-1 ↔ pon0.297 (mux-up1)`。
+- 下行直播组播：`pon0.4035 (mux-mc1) → br-mux-1 → lan1.297 (mux-dn1) → 交换机 → 机顶盒`。
+  独立组播口只接受目的地址在 224.0.0.0/4 的原生 IPv4 UDP，不转发到 PON 业务口，也不允许从组播口发包。
+- 交换机上联将业务 VLAN 设为 Tagged；机顶盒口将同一 VLAN 设为 Untagged，并设为 PVID。
+  交换机不配置光猫组播 VLAN，也不需要 MVR。没有独立组播 VLAN 的线路把该项留空；
+  例如直播封装在 IPTV PPPoE 会话内时，业务 VLAN 继续透传 PPPoE。
 
-| | bridge（BR-IPTV） | trunk 每个透传 VLAN（MUX-IPTV），`<n>` = 在透传列表中的 1-based 序号 |
-| --- | --- | --- |
-| 8021q device 段 | `br_iptv_svc_vlan` / `br_iptv_mc_vlan` / `br_iptv_igmp_vlan` → 内核名 `ct-iptv-svc` / `-mc` / `-igmp` | `mux_up<n>`（上联侧，内核名 `mux-up<n>`）、`mux_dn<n>`（trunk 口侧，`mux-dn<n>`），`.vid` 存真实 VLAN |
-| bridge device 段 | `br_iptv_dev` → 内核名 `br-iptv` | `mux_br<n>` → 内核名 `br-mux-<n>` |
-| interface 段（LuCI 接口页可见） | `br_iptv`（代理时另加 `br_iptv_mc` / `br_iptv_igmp`） | `mux_iptv_<n>` |
-| firewall | include `iptv_filter`；代理 zone 段 `iptv_zone`（zone 名 `iptv`）；中继 zone 段 `iptv_relay_zone`（zone 名 `iptv_relay`） | 同左，zone 成员换成 `mux_iptv_<n>` |
-| omcproxy | 代理段 `omcproxy.iptv`（uplink `br_iptv_mc`/`br_iptv_igmp`，downlink `br_iptv`） | 代理在 trunk 模式不启用 |
+受管 UCI 段固定为 `mux_up1`、`mux_dn1`、`mux_br1`、`mux_iptv_1`。
+配置独立组播 VLAN 时强制启用网桥组播侦听，关闭下联口的未知组播泛洪和组播路由器标记。
+`iptv-trunk-multicast` 在业务网桥及 nft 方向规则就绪后挂接 `mux-mc1`；接口下线或重配时摘除，
+挂接失败时回滚。netifd 不负责这个入口，因为它不提供所需的端口组播泛洪选项。
+`igmp_vlan` 只用于专用机顶盒口模式；单线复用不读取旧 `trunk_vlans`、`unicast_vlan`，
+应用时清理旧 `mux_*` 受管段。
 
-> 用序号而不是 VLAN ID 命名，是为了不在 LuCI 接口页/设备列表里暴露运营商 VLAN 号；`unicast_vlan`
-> 配置仍保存 VLAN ID（语义值），由 `mux_index_of_vid()` 在 apply 时映射为序号，前端 `unicastUpstream()`
-> 用 `trunkVlanList().indexOf()+1` 做同一映射。全部受管段每次 apply 先整体清扫再重建，所以透传列表
-> 增删/重排只会让序号平移，不产生残留；实测把 `44 3799` 调成 `3799 44`，`.vid` 与中继地址随序号正确换位。
->
-> 历史命名：最早是 `luci_iptv*` / `ct-up<vid>` / `ct-dn<vid>` / `br-iptv-<vid>`，中间版本一度用
-> `mux_*<vid>`（仍带 VLAN 号）。`remove_managed_network()` 对这些旧前缀一律按数字后缀清扫，
-> firewall/omcproxy 段写入前新旧名字都 `delete`，跨版本升级第一次 apply 即完成迁移。
-> bridge 模式的内核名 `br-iptv` / `ct-iptv-*` 故意保留（nft 服务过滤器引用它们，且不含 VLAN 号）。
+从 30.1 的临时方案升级时，先备份并停用本机专用 hotplug 和 nft 规则，摘除旧 `iptv-mc4035`，
+再应用新配置，避免同一个 PON VLAN 被两个子接口争用。包不会清理用户自建的规则。
+真机验收：在 PON 确认 IGMP 上行为业务 VID、直播 UDP 下行为组播 VID；在交换机上联确认 IPTV
+只有业务 VID；连续切换 HD/4K，检查首播、单播到组播的衔接，并在重启和重载后复测。
 
 Trunk 端口不需要移出 `br-lan`：内核 `vlan_do_receive()` 会先把带匹配 VID 的帧交给子接口的 rx handler，
 不会再落到 `br-lan` 的 rx handler 上，所以一根网线上的 untagged 上网流量和 tagged IPTV 流量互不干扰。
@@ -888,6 +988,21 @@ Trunk 端口不需要移出 `br-lan`：内核 `vlan_do_receive()` 会先把带�
 
 代理与单线复用互斥：proxy 必须终结 VLAN（自己发成员报告、自己收组播流），而 trunk 是二层透明透传。
 `resolve_proxy()` 在 `MODE=trunk` 时直接返回并打日志说明原因，UI 上对应开关也已经用 `depends` 隐藏。
+
+#### 默认路由与网关跃点
+
+IPTV 与语音共用运营商接入网，但**默认路由只属于上网 WAN**。两个 apply 脚本在写接口时一并写入：
+
+| 脚本 | 位置 | 写入 |
+| --- | --- | --- |
+| `iptv-apply` | `configure_interface_address()`（`br_iptv` / `br_iptv_mc` / `br_iptv_igmp` / `mux_iptv_1`） | `defaultroute='0'`、`metric=2000`（`IPTV_METRIC`） |
+| `voice-apply` | `write_route_network()`（`voice`） | `defaultroute='0'`、`metric=2100`（`VOICE_METRIC`） |
+
+- `defaultroute='0'`：接口即使拿到或手填了网关，也不作为默认网关发布；
+- `metric` 2000 / 2100：仍然进路由表的条目排在上网 WAN（跃点 0）之后，阶梯值让 IPTV 优先于语音。
+
+> ⚠️ `static` 协议的默认路由由 netifd 的 `gateway` 直接生成，`defaultroute` 不一定被它读取。
+> 语音页的「网关」只用于访问语音网络，真正挡住它抢默认路由的是 2100 的跃点。
 
 #### Option 与 OpenWrt 能力的对应关系（四个开关不是都能独立实现）
 
@@ -907,95 +1022,81 @@ Trunk 端口不需要移出 `br-lan`：内核 `vlan_do_receive()` 会先把带�
 并新建一个全放行的 firewall zone（`iptv_zone`，zone 名 `iptv`）承载内核组播路由的 forward 流量。
 单 VLAN（既无独立组播 VLAN 也无独立 IGMP 上行 VLAN）时无处可终止，脚本打日志并退回透明桥接。
 
+#### 组播 VLAN 端口不学 MAC
+
+组播流的源 MAC 与运营商网关 MAC 相同，而桥 FDB 不区分 VLAN，只有一份。放行学习时，
+后学到的组播口会覆盖单播口：机顶盒发往网关的单播包被转到组播 VLAN，再被
+`block-service-to-multicast` 丢掉，表现为认证/EPG 走不通、机顶盒卡在加载进度。
+
+所以 `iptv-apply` 在「非 proxy + 配了组播 VLAN」时给该端口写 `learning='0'`。
+它写在该端口自己的 `config device` 段上，netifd 建立桥端口时落到 `brport/learning`
+（`system-linux.c` 的 `system_bridge_add_port()`），因此重载网络或改配置后依然生效——
+一次性 `bridge link set` 会被下一次 netifd 重配冲掉。
+IGMP 与组播同一个 VLAN 时也**不必**保留学习：组成员流量按组播 MAC 转发、走泛洪，不查 FDB。
+proxy 模式不适用，因为组播 VLAN 已被移出桥。
+
+#### 已知内核局限：VLAN 子接口当桥端口时 snooping 不转发
+
+外部复现（Issue #99，XG2010G + 四川电信 10G-EPON，`pzzfl/BrightSpeed-XG2010G`）表明：
+`ct-iptv-mc` 这类 VLAN 子接口作为桥端口时，内核 IGMP snooping 登记不进电视频道组，
+手工 `bridge mdb add` 之后转发仍为 0，`multicast_querier=1` 也无效。此时
+`igmp_snooping=1` 实际等价于泛洪（端口 `mcast_flood` 默认 1），全部频道约 90 Mbps
+都推给机顶盒，4K 频道会马赛克。
+
+需要真正收敛时用 proxy 模式（`omcproxy` 终结组播 VLAN），不要在桥上另叠 userspace
+tcpdump 监听：它依赖常驻抓包与硬编码端口名，而且 bridge family 里 `accept` 会终止同一
+hook 的后续基链——与本页 `iptv_forward` 白名单并存时两边互相短路。
+
 #### 组播转单播（rtp2httpd）
 
-本页**只写** rtp2httpd 的两件事：实例是否 `enabled`，以及 `upstream_interface` 绑哪个设备。
-监听地址 `list listen`（即 HTTP 端口）、频道列表、FCC（快速切台）、工作线程等参数留在 rtp2httpd
-自己的页面，本页只放跳转按钮，避免两处写同一个文件互相覆盖。「中继程序设置」一行同时给出
-**rtp2httpd / udpxy / msd_lite** 三个跳转：rtp2httpd 是本页驱动的那个，udpxy 与 msd_lite 是可替换
-的其它中继程序，各有自己的页面、**不由此处配置**（且只有装了对应软件包时跳转才可用）。
+`iptv-apply` **不写** `/etc/config/rtp2httpd`，也**不启停** `rtp2httpd`：中继实例的开关、监听地址
+（`list listen`）、`upstream_interface`、频道列表、FCC（快速切台）、工作线程全部归
+luci-app-naoki66-iptvserver 的「服务 → IPTV 转发」页面。
 
-> ⚠️ **固件里的 rtp2httpd 配置是匿名 `config instance`（`enabled` / `list listen` /
-> `upstream_interface`），不是早期脚本假设的命名 `main` 段 + `disabled` + `port`。**
-> `write_unicast_config()` 先按类型 `instance`（含 `@instance[0]` 匿名段）查找，再回退旧类型；
-> 找不到就自建一个带默认 listen 的 `iptv` 实例。停用时把 `enabled` 置 0 并删掉本页写入的
-> `upstream_interface`（该字段归本页托管）。
+早期版本曾由 `write_unicast_config()` 托管 `enabled` 与 `upstream_interface`（输入来自
+`/etc/config/onu-iptv` 的 `unicast*`），结果与应用页的「启用实例」互相覆盖：`unicast=0` 时任何一次
+`reload_config`（保存 rtp2httpd 设置、网络重载都算）都会把实例置 0 并停掉正在跑的中继
+（2026-11 在 XG-040G 真机复现）。该函数与 `restart_daemon "$UNICAST_INIT"` 调用已整体删除，
+`/etc/init.d/iptv` 的 `service_triggers()` 也撤掉了 `rtp2httpd` 触发器。
 
-`upstream_interface` 必须是**能加入组播组的三层接口**，也就是网桥本身（`br-iptv` 或 `br-mux-<n>`），
+本页对中继只剩防火墙职责：`write_unicast_firewall_zone()` 恒写 `iptv_relay` zone（理由见下）。
+udpxy 与 msd_lite 是可替换的其它中继程序，各有自己的页面、**从来不由此处配置**。
+
+`upstream_interface` 必须是**能加入组播组的三层接口**；未启用组播代理时使用网桥本身（`br-iptv` 或 `br-mux-1`），
 **绝不能是网桥的成员端口**：作为 bridge slave 的端口收上来的帧不会交给本机协议栈，绑上去收不到组播。
 所以中继要生效，网桥必须带 IP（`unicast_addr`），否则没有可用于 join 的源地址。
 
-> **「上游设备」是推导出来的，不是让用户选的**——页面上它是只读的一行。`iptv-apply` 按 VLAN 配置
-> 创建网桥，中继只能绑到已经存在的那个网桥上。
-> ⚠️ 但**推导逻辑必须和 `resolve_unicast()` 逐分支对齐**，否则页面显示的与实际写入的不是同一个接口：
-> 单线复用模式 → `br-mux-<mux_index_of_vid(resolve_relay_vlan())>`；**组播代理激活时** → 代理的上联口
-> （`ct-iptv-igmp` 或 `ct-iptv-mc`，因为该 VLAN 已从 `br-iptv` 里被拿出去终结了）；
-> 其余 → `br-iptv`。早期版本漏了代理分支，代理开启时页面显示 `br-iptv`、脚本却写 `ct-iptv-mc`。
-
-#### 中继 VLAN（`unicast_vlan`，可选）
-
-**仅单线复用模式**：中继监听的**已透传 VLAN**。留空跟随组播 VLAN，组播 VLAN 未配置时跟随业务 VLAN。
-单线复用是唯一存在多个网桥的模式（透传列表中每个 VLAN 一个 `br-mux-<n>`，序号命名不含 VLAN 号），所以只有在这个模式下
-"让中继听在另一个 VLAN 上"才是有意义的需求——例如机顶盒业务走 43、组播走 40，但希望中继听在 41 上
-（41 上有可用的 IPTV 地址、或者专门给中继用）。
-
-| 层 | 行为 |
-| --- | --- |
-| `/etc/config/onu-iptv` | `option unicast_vlan ''`，留空走回落链 |
-| `iptv-apply` `resolve_unicast_vlan()` | 显式值非空时：非 trunk 模式 → 警告并忽略；不是 1–4094 → `fail`；**不在 `TRUNK_VLAN_LIST` 里 → `fail`** |
-| `iptv-apply` `resolve_relay_vlan()` + `mux_index_of_vid()` | 留空时的四级回落：①显式 `unicast_vlan` → ②组播 VLAN（须在透传列表内）→ ③业务 VLAN（须在列表内）→ ④列表第一个 VLAN（warn）。②③被自定义透传列表排除时逐个 warn；确定 VLAN 后再映射为透传列表序号得到 `br-mux-<n>` |
-| UI | `unicast_vlan` 字段 `depends({ enabled:'1', unicast:'1', mode:'trunk' })`；占位符与只读「上游设备」由 `relayFallbackVlan()` 按同一四级链推导，校验器拒绝不在 `trunkVlanList()` 里的值；「上游设备」显示时把 VLAN 映射成 `br-mux-<indexOf+1>` |
-
-> ⚠️ **显式值必须在 `TRUNK_VLAN_LIST` 里，不能只校验取值范围。** 没有透传就没有
-> `br-mux-<n>`，中继绑到一个不存在的网桥上一个包都收不到，而且这种失败是静默的——
-> `rtp2httpd` 照常起来，只是没流。显式值用 `fail`：宁可应用失败，不要留下一个看起来正常的坏配置。
->
-> ⚠️ **回落值（组播/业务）同样可能不在透传列表里。** 只有透传了的 VLAN 才有网桥，所以回落链每一级
-> 都要过一遍 `TRUNK_VLAN_LIST`；都不在时落到列表第一个 VLAN 并 `warn`，而不是盲目跟随一个没透传的 VLAN。
->
-> ⚠️ **非 trunk 模式要 warn 后忽略、不能 fail。** 值本身是合法的，只是当前模式用不上；切回
-> 单线复用时它还要生效。fail 会让用户被迫先清空才能保存别的改动。
->
-> ⚠️ **只在 UI 加下拉而脚本不认，页面就会说谎**——选了 A 实际写 B，比没有这个选项更糟。
-> schema、脚本、UI 三处必须同一次改动落地（前端 `relayFallbackVlan()` 与后端 `resolve_relay_vlan()`）。
+单线复用的中继始终监听 `br-mux-1`。专用口模式启用组播代理时监听代理上联 `ct-iptv-igmp` 或 `ct-iptv-mc`，其余情况监听 `br-iptv`。
 
 中继有**自己的 firewall zone**（`iptv_relay`，只含 `UNICAST_IFACE`）：firewall4 会丢弃没有 zone 的
 接口上的入站流量，不给它 zone 的话 ONU 根本收不到自己 join 的组播。这个 zone 与代理的 `iptv` zone 分开，
 因为两者语义不同——代理需要 `forward ACCEPT` 让内核做组播路由，中继只是在本机收流，所以 `forward REJECT`。
-两者同时启用时中继监听在代理上行口上，该接口已在 `iptv` zone 里（一个接口不能同时属于两个 zone），
-此时不再建 `iptv_relay`。
+
+> ⚠️ **该 zone 无条件创建，不做任何判断**（2026-11 在 XG-040G 真机部署 rtp2httpd 时确诊）：
+> 组播消费端完全可能不由本页托管——例如 naoki66-iptvserver 协调器管理的 rtp2httpd 直接 join 在
+> `br-mux-1` 上，而本页的 relay 选项是关的。此时故障形态非常隐蔽：`mux-mc1` 抓包能看到组播在 VLAN
+> 4035 里正常流动、内核 MDB 与 `ip maddr` 都显示成员关系正常、tcpdump 在 `br-mux-1` 上也能看到包，
+> **但 socket 一个字节都收不到**——fw4 的 input 基础链 `policy drop`，而 `mux_iptv_1` 不属于任何
+> zone，本地递交在 netfilter 阶段被丢弃。因此 `write_unicast_firewall_zone()` 恒写 `iptv_relay` zone：
+> relay 选项开启时指向其上联，关闭时按模式回落到 `mux_iptv_1`（trunk）或 `br_iptv`（bridge）。
+> 对照检查：`uci get firewall.iptv_relay_zone.network`。
 
 HTTP 监听端口不需要额外放行：rtp2httpd 监听 `0.0.0.0`，LAN 侧客户端走 `br-lan` 地址访问，
 落在 lan zone 的 input ACCEPT 上。
 
-#### 硬件加速：本平台没有组播卸载通道（已核实，勿再投入）
+#### 网桥侦听与 PPE 组播
 
-结论：**不要移植 `airoha_sdk/private/{gpon,xpon}_igmp`，也不要为组播找硬件卸载。**
+从 PKG_RELEASE 46 起，IPTV 页面只配置网桥侦听和代理。旧 `xpon_*` 配置不再由
+`iptv-apply` 读取或写入 PON 驱动；驱动诊断仍可用 `ponctl igmp`。独立光猫组播 VLAN
+的单线复用依赖网桥的组成员表（MDB），应用脚本会强制开启网桥侦听。
 
-- 那两个模块是 MediaTek/EcoNet 的内核态组播控制模块（IGMPv1/2/3 + MLDv1/2 的 snooping/proxy、
-  静态与动态白名单 ACL、`check_max_group()` 每端口组数上限、CTC 规范行为、跨 VLAN 组播 VLAN 转换）。
-  硬件部分在 `xpon_igmp/xpon_igmp_hw.c`，把组播流写进 **MediaTek HWNAT 的 FOE**
-  （`hwnat_skb_to_foe_hook`）+ **MT7530** 交换口掩码（`macMT7530LanPortMap2Switch`）。
-- 它们依赖 `ecnt_hook_pon_mac.h`、`ecnt_hook_pon_vlan.h`、`ecnt_hook_xpon_mapping.h`、
-  `lan_port/lan_port_info.h`、`xpon_igmp_ioctl.h`——SDK 里连 `xpon_igmp_ioctl.h` 都没带，编译必然失败。
-  我们的树（openwrt main + `target/linux/airoha`，kernel 6.18）里 `ecnt_hook` **零命中**；
-  SDK 是 `arch/arm/mach-econet` 的 vendor BSP，驱动侧是 clean-room 重写的 `_pbs05-pon-drivers`，不提供这些 hook。
-- 硬件也对不上：AN7581 用的是 **Airoha 自己的 PPE/NPU**（`CONFIG_NET_AIROHA_NPU=y`，mainline `airoha_eth`），
-  XG2010G 设备树里没有 MT7530。
-- 本平台唯一的卸载通道是 **netfilter flowtable → airoha PPE**（`airoha_ppe_flow_offload_cmd`）。
-  flowtable **不卸载组播**（无 conntrack、无反向流），主线 airoha 驱动里除 MIB 统计外没有任何 multicast 卸载代码。
-  rtp2httpd 这一侧同样吃不到：它的流量是本机产生的 HTTP，flowtable 只卸载 forward 的流，本机发出的不卸。
-- 唯一相关的硬件开关是 `airoha_fe_init()` 里 `REG_FE_PCE_CFG` 的 `PCE_MC_EN_MASK`（组播复制一份给 CPU），
-  v7.1 补丁已默认关闭。将来真要做 PPE 组播复制时要重新打开，否则 snooping/proxy 看不到报文。
+AN7581 的 PPE 兼容接口可维护已绑定的组播二层表项，参考厂商 `hw_nat` 的端口掩码、
+更新和退组行为实现。它独立于上网使用的 netfilter flowtable。当前维护路径要求原生
+L2B 表项的入口和出口 VLAN 与报告所用 VLAN 一致；不会为新频道创建表项，也不会把独立
+光猫组播 VLAN 改写成业务 VLAN。跨 VLAN IPTV 继续由上述软件网桥转发，PPE 需单独上板验收。
 
-**CPU 预算**：IPTV 组播通常几十 Mbps，Cortex-A53 软转发足够，不需要硬件卸载。
-
-SDK 里真正值得借鉴的是**功能规格**而非代码：每端口最大组数、组播白名单、IGMPv3 的 SSM 源过滤、
-CTC 的 fast-leave / leave retry。其中只有 fast-leave 能直接用（bridge 的 `multicast_fast_leave`），
-其余需要内核态支持，纯 userspace + Linux bridge 做不到。
-
-两边都要能触发对端重算拓扑：`/etc/init.d/iptv` 的 `service_triggers()` 同时挂了 `iptv` 和 `rtp2httpd`
-两个 reload trigger——任一侧改动都会重新推导一遍网桥/子接口结构。
+`/etc/init.d/iptv` 的 `service_triggers()` 只挂本页自己的 `onu-iptv`：中继的启停与上游接口已不归本页，
+改动 rtp2httpd 不应触发网桥/子接口重算（否则保存中继设置会连带重启 IPTV 拓扑）。
 
 设备名长度受 netifd 与内核限制（≤15 字符）：序号命名后最长情形（4094 个透传 VLAN）
 `br-mux-4094` 10、`mux-up4094` 9，实际透传数量远小于此，均在限制内。
@@ -1008,17 +1109,17 @@ CTC 的 fast-leave / leave retry。其中只有 fast-leave 能直接用（bridge
 | `htdocs/.../view/onu/status.js` | 重构为卡片 + 指标网格 + 状态点；线路详情改为常显键值列表，计数改为分组键值列表并折叠，保留轮询与展开态 |
 | `htdocs/.../view/onu/hardware.js` | 底部由一张「校准数据」卡拆成两块：**「板载身份」**（身份字段按存储目标分组、逐个就地改写）+ **最下面「PON board data」**（移植自上游 `config.js`：目标存储 + 「下载备份」/「上传并写入」，目标多于一个时才出下拉）；两块**永远渲染**、缺数据时写原因；`loadIdentity()` 的每个 field read 各自 `.catch()`，单个字段读失败不再让整块消失；两个合成 section 用不同实例名（`board` / `image`）且 `anonymous = true`；ONU 身份仍按 EPON/GPON 分流 |
 | `htdocs/.../view/onu/config.js` | 移除两个 ONU 身份标签页与「PON board data」上传卡片，只保留线路模式与认证/兼容性 |
-| `htdocs/.../view/onu/iptv.js` | 由 `luci-app-iptv/view/iptv/config.js` 迁入并改为 PON 子页；四个 tab（bridge / IPv4 / IPv6 / 组播转单播），组播 VLAN 与 IGMP 上行 VLAN 归入 bridge tab 紧跟业务 VLAN；section 去掉重复的「IPTV」标题与说明（并入 Map 说明）；新增透传方式、Trunk 端口、要透传的 VLAN、组播转单播四个字段；新增「中继 VLAN」（仅单线复用，校验须在透传列表内）与 `trunkVlanList()`，`unicastUpstream()` 与之对齐；「中继程序设置」一行给出 rtp2httpd / udpxy / msd_lite 三个跳转。**后已改**：派生网桥按透传列表序号显示为 `br-mux-<n>`（不含 VLAN 号，`unicastUpstream()` 内 indexOf+1 映射），新增 `relayFallbackVlan()` 镜像后端四级回落，中继 VLAN 占位符改为显示实际回落 VLAN |**后已改**：本页也读 `onu-internet`/`onu-voice`（原来只 `uci.load('pon')`，连自己的 `onu-iptv` 都没加载）；`lan_port` / `trunk_port` 的候选项过滤掉上网网桥与语音已占用的端口，并各自挂 `validateIptvLanPort` / `validateIptvTrunkPort`（前者连语音 trunk 口也拒绝，后者允许与语音 trunk 口共享） |
-| `htdocs/.../view/onu/internet.js` | 新增：上网业务页（order 35，插在认证配置与 IPTV 之间）。单张 `form.Map('onu-internet')` + `NamedSection('config')`，**不分 tab**，用 `depends()` 切换；字段：启用、上网方式（**桥接 / DHCP / 系统拨号三种**）、上联设备、VLAN、LAN 口（`MultiValue`，校验至少选 1 且与 IPTV 机顶盒口互斥）、IPoE、IP 版本（**IPv4 only / 双栈，DHCP 与 PPPoE 都显示**）、PPPoE 用户名 / 密码、MTU、`derivedDevices()` 只读派生设备行。**硬件卸载开关已移出本页** |**后已改**：UNTAG 时整行隐藏「上网 VLAN」（`depends({enabled:'1',transparent_mode:'tag'})`）而非置灰；LAN 口候选项过滤掉 IPTV/语音已占用的端口，`validatePorts()` 由「只查 IPTV 机顶盒口」扩为查 IPTV 专用口/trunk 口与语音专用口/trunk 口；全部端口被占时给出单独文案 |
+| `htdocs/.../view/onu/iptv.js` | 由 `luci-app-iptv/view/iptv/config.js` 迁入并改为 PON 子页；四个 tab（bridge / IPv4 / IPv6 / 组播转单播），组播 VLAN 与 IGMP 上行 VLAN 归入 bridge tab 紧跟业务 VLAN；section 去掉重复的「IPTV」标题与说明（并入 Map 说明）；新增透传方式、Trunk 端口、要透传的 VLAN、组播转单播四个字段；新增「中继 VLAN」（仅单线复用，校验须在透传列表内）与 `trunkVlanList()`，`unicastUpstream()` 与之对齐；「中继程序设置」一行给出 rtp2httpd / udpxy / msd_lite 三个跳转。**后已改**：派生网桥按透传列表序号显示为 `br-mux-<n>`（不含 VLAN 号，`unicastUpstream()` 内 indexOf+1 映射），新增 `relayFallbackVlan()` 镜像后端四级回落，中继 VLAN 占位符改为显示实际回落 VLAN |**后已改**：本页也读 `onu-internet`/`onu-voice`（原来只 `uci.load('pon')`，连自己的 `onu-iptv` 都没加载）；`lan_port` / `trunk_port` 的候选项过滤掉上网网桥与语音已占用的端口，并各自挂 `validateIptvLanPort` / `validateIptvTrunkPort`（前者连语音 trunk 口也拒绝，后者允许与语音 trunk 口共享） |**后已改**：删除「组播转单播」tab 及其全部字段与 `trunkVlanList()` / `relayFallbackVlan()` / `unicastUpstream()` / `relayButtons()`，中继改由 rtp2httpd 自己的页面配置（`iptv-apply` 仍读既有 `unicast*` 配置）；随后删除全部 tab，bridge 行之后用一行 `form.DummyValue` 分隔行 `IPv4 / IPv6 multicast` 接 IGMP/MLD 开关，全页平铺无 tab |
+| `htdocs/.../view/onu/internet.js` | 新增：上网业务页（order 35，插在认证配置与 IPTV 之间）。单张 `form.Map('onu-internet')` + `NamedSection('config')`，**不分 tab**，用 `depends()` 切换；字段：启用、上网方式（**桥接 / DHCP / 系统拨号三种**）、上联设备、VLAN、LAN 口（`MultiValue`，校验至少选 1 且与 IPTV 机顶盒口互斥）、IPoE、IP 版本（**IPv4 only / 双栈，DHCP 与 PPPoE 都显示**）、PPPoE 用户名 / 密码、MTU、`derivedDevices()` 只读派生设备行。**硬件卸载开关已移出本页** |**后已改**：UNTAG 时整行隐藏「上网 VLAN」（`depends({enabled:'1',transparent_mode:'tag'})`）而非置灰；LAN 口候选项过滤掉 IPTV/语音已占用的端口，`validatePorts()` 由「只查 IPTV 机顶盒口」扩为查 IPTV 专用口/trunk 口与语音专用口/trunk 口；全部端口被占时给出单独文案。**后已改**：透明模式说明改为「UNTAG 自身不打标签、桥接时下游路由器可自行打运营商 VLAN，带标签帧会透传」，与后端的 `vlan type` 放行一致 |
 | `htdocs/.../view/onu/voice.js` | 新增：语音配置页（语音网络 / 语音配置 / H.248 / SIP / 数图配置 / 线路设置 / 编码设置，字段取自真机「宽带电话设置」与 `help.cgi?help=use_sip`）。**后已改**：删掉「线路设置」卡片改为单 FXS 口（三行只读标识 + 端口参数并入 `onu-voice.config`）；删掉无消费者的 `onu-voice.config.enabled`，全页只留 `onu-voice.network.enabled` 一个开关（文案「启用语音业务」）。**语音 VLAN 交付三模式**：新增 `mode`（route/bridge/trunk）、`lan_port`、`trunk_port` 控件与跨页端口/VLAN 校验，IP 四件套改为仅 route 显示，派生设备行随模式显示 ct-voice/br-voice/br-voice-mux |**后已改**：`lan_port` / `trunk_port` 的候选项同样过滤掉被占用端口（保留本页已存值以免静默丢配置），语义与 `validateVoicePort()` 一致——语音 trunk 可与 IPTV trunk 共享，专用口不行 |
 | `root/etc/config/onu-voice` | 新增：`voice` / `h248` / `sip` / `digitmap` 四个配置段与四个 `codec` 段。**后已改为单 FXS 口**：删掉两个 `line` 段，端口参数（`auth_username` / `auth_password` / `phone_number` / `transmit_gain` / `receive_gain` / `echo_cancellation`）并入 `onu-voice.config`，`codec` 段去掉 `line` 字段。**network 段新增** `mode`（route/bridge/trunk，缺省 route）/ `lan_port` / `trunk_port` |
 | `root/etc/config/onu-internet` | 新增：上网业务页的唯一数据源；`enabled` / `mode` / `uplink` / `vlan` / `ports` / `ipoe` / `ip_version` / `username` / `password` / `mtu` / `offload` |
 | `root/usr/libexec/voice-apply` | 新增：把语音网络 UCI 翻译成受管的 `luci_voice_vlan` / `ct-voice` / `voice` 拓扑和 `voice` 防火墙 zone；兼容清理旧版 `network.voice_device` 及实验性 `network.luci_voice`，并对 PON 下层使用 `force_link=1`。**后已改**：按 `mode` 分三种拓扑——route 保持原行为；bridge 写 `voice_br_vlan`/`voice_br_dev`(br-voice)/`voice_bridge` 并把专用口移出 br-lan（停用/切换时从旧 `voice_br_dev` 回溯还口）；trunk 写 `voice_up`/`voice_dn`/`voice_mux_dev`(br-voice-mux)/`voice_mux`，trunk 口留在 br-lan。新增 `check_vlan_conflict()`（含 IPTV `trunk_vlans`）与 `check_port_conflict()`（上网桥接口/IPTV 专用口与 trunk 口互斥矩阵）；zone 仅 route 模式写。**后已改**：主流程把 `check_vlan_conflict()` / `check_port_conflict()` 移到 `config_load network` 之前——它们各自 `config_load onu-*`，会把内存配置换掉，使后面的 `detach_lan_port()` 遍历到错误的包而静默不摘口；新增 `load_internet_info()` / `internet_owns_port()`，`find_old_voice_port()` 归还时跳过上网网桥仍在用的端口 |
-| `root/usr/libexec/internet-apply` | 新增：把上述 UCI 翻译成 network / firewall / nftables 的后端。**三种**模式统一落在 `network.wan` 上；stock `wan`/`wan6` 用 `uci rename` 收起并改为私有 section type（保留原 option且不出现在 LuCI 接口页）而不是删除；生成的 WAN 设 `force_link=1`，允许 PON 下层尚未报告 carrier 时由 netifd 继续创建 VLAN/拨号设备；桥接模式写 `ct-wanup` + `br-wanup` 并生成 `/etc/internet.nft`（`bridge` 家族按 EtherType `0x8863`/`0x8864` 过滤）；`dhcp` 模式写 DHCP，双栈时另写 `wan6`（DHCPv6 客户端）；`pppoe` 模式写 PPPoE **并且不再写 `wan6`**（IPv6 由会话协商，netifd 自起 `wan_6`），同时 `park_wan6()` 停泊现存 `wan6`、离开该模式时 `unpark_wan6()` 还原；**透明模式 `transparent_mode`**（tag/untag，新增 UCI）：服务设备名恒为 `ct-wanup`——TAG 写 802.1q 子接口 `ct-wanup`=<uplink>.<vlan>，UNTAG 写 `ct-wanup` 为承载裸 <uplink> 的桥设备；桥接模式把 `ct-wanup` 作为成员端口并入 `br-wanup`（TAG 下 `ct-wanup=pon0.<vlan>`，UNTAG 非桥接下 `ct-wanup`=承载裸 pon0 的网桥）；**UNTAG 桥接例外**：Airoha 内核禁止桥中桥（`ip link set <bridge> master <bridge>` 报 `Symbolic link loop`），故不建 `ct-wanup`，直接把裸 `pon0` 内联进 `br-wanup`，nft 规则与桥接端口均引用 `pon0`；PPPoE 卸载锚定统一采用 zone `list device`（TAG 与 UNTAG 非桥接为 `ct-wanup`；UNTAG 非桥接下 `ct-wanup` 为承载 pon0 的网桥，hw/sw offload 均可沿网桥展开到 pon0），是 zone 的 device 引用而非 UCI 接口，永不出现在 LuCI 接口页（旧 `luci_wanup_uplink` 辅助接口已删除），由 `purge_managed_zone_devices()` 在每次写入前清扫 `ct-wanup` 与 `pon0`；`firewall.luci_wanup` 为 `include`；页面关闭时按 `luci_wanup*` 前缀一键清扫并还原 stock 接口。**语音三模式加入后**：`load_voice_port()` 把语音专用口/trunk 口纳入桥接端口校验，detach 保护名单加入 `voice*`。**后已改**：`load_iptv_port()` 同时给出 IPTV 的专用口与 trunk 口（上网只有桥接模式占端口，故两者都不可选），新增 `port_owned_elsewhere()` 供 `validate_config` 与 `reattach_ports()` 共用 |
+| `root/usr/libexec/internet-apply` | 新增：把上述 UCI 翻译成 network / firewall / nftables 的后端。**三种**模式统一落在 `network.wan` 上；stock `wan`/`wan6` 用 `uci rename` 收起并改为私有 section type（保留原 option且不出现在 LuCI 接口页）而不是删除；生成的 WAN 设 `force_link=1`，允许 PON 下层尚未报告 carrier 时由 netifd 继续创建 VLAN/拨号设备；桥接模式写 `ct-wanup` + `br-wanup` 并生成 `/etc/internet.nft`（`bridge` 家族按 EtherType `0x8863`/`0x8864` 过滤）；`dhcp` 模式写 DHCP，双栈时另写 `wan6`（DHCPv6 客户端）；`pppoe` 模式写 PPPoE **并且不再写 `wan6`**（IPv6 由会话协商，netifd 自起 `wan_6`），同时 `park_wan6()` 停泊现存 `wan6`、离开该模式时 `unpark_wan6()` 还原；**透明模式 `transparent_mode`**（tag/untag，新增 UCI）：服务设备名恒为 `ct-wanup`——TAG 写 802.1q 子接口 `ct-wanup`=<uplink>.<vlan>，UNTAG 写 `ct-wanup` 为承载裸 <uplink> 的桥设备；桥接模式把 `ct-wanup` 作为成员端口并入 `br-wanup`（TAG 下 `ct-wanup=pon0.<vlan>`，UNTAG 非桥接下 `ct-wanup`=承载裸 pon0 的网桥）；**UNTAG 桥接例外**：Airoha 内核禁止桥中桥（`ip link set <bridge> master <bridge>` 报 `Symbolic link loop`），故不建 `ct-wanup`，直接把裸 `pon0` 内联进 `br-wanup`，nft 规则与桥接端口均引用 `pon0`；PPPoE 卸载锚定统一采用 zone `list device`（TAG 与 UNTAG 非桥接为 `ct-wanup`；UNTAG 非桥接下 `ct-wanup` 为承载 pon0 的网桥，hw/sw offload 均可沿网桥展开到 pon0），是 zone 的 device 引用而非 UCI 接口，永不出现在 LuCI 接口页（旧 `luci_wanup_uplink` 辅助接口已删除），由 `purge_managed_zone_devices()` 在每次写入前清扫 `ct-wanup` 与 `pon0`；`firewall.luci_wanup` 为 `include`；页面关闭时按 `luci_wanup*` 前缀一键清扫并还原 stock 接口。**语音三模式加入后**：`load_voice_port()` 把语音专用口/trunk 口纳入桥接端口校验，detach 保护名单加入 `voice*`。**后已改**：`load_iptv_port()` 同时给出 IPTV 的专用口与 trunk 口（上网只有桥接模式占端口，故两者都不可选），新增 `port_owned_elsewhere()` 供 `validate_config` 与 `reattach_ports()` 共用。**后已改**：UNTAG 桥接再放行单层 802.1Q 标签内的会话——`ether type 0x8100 vlan type {0x8863,0x8864}`（`ipoe=1` 时 `vlan type {arp,ip,ip6}`），TAG 模式不加以免双标签，否则下游路由器自己打 VLAN 拨号时上下行都不命中 `ether type` 而被 `drop-non-pppoe-*` 丢弃 |
 | `root/etc/init.d/internet` | 新增：`START=18`（早于 network/firewall，与 sibling `iptv` 同构），procd 服务 + `procd_add_reload_trigger "onu-internet"` |
 | `root/usr/share/luci/menu.d/luci-app-onu.json` | 顶层标题 PON → ONU、order 85 → 5（排到「接口」之前）；子页本次新增 `admin/onu/internet`，order **35**（认证配置 30 与 IPTV 40 之间） |
 | `root/usr/share/rpcd/acl.d/luci-app-onu.json` | 并入原 `luci-app-iptv` 的 UCI 与 network.device 权限，并授权 `onu-internet` / `onu-iptv` / `onu-voice` |
-| `root/etc/config/onu-iptv`、`root/etc/init.d/iptv`、`root/usr/libexec/iptv-apply` | 由 `luci-app-iptv` 整包迁入；新增 `mode` / `trunk_port` / `trunk_vlans` / `unicast` / `unicast_port` / `unicast_addr` / `unicast_vlan`，`iptv-apply` 重写为按模式推导拓扑，新增 `resolve_unicast_vlan()` 校验中继 VLAN 在 `TRUNK_VLAN_LIST` 内，并写 `/etc/config/rtp2httpd`。**后已改**：受管段重命名（`luci_iptv*` → `br_iptv*`，trunk 侧 `mux_up/dn/br<n>` / `mux_iptv_<n>`、内核设备 `mux-up/dn<n>` / `br-mux-<n>`，**按透传列表序号命名、不带 VLAN ID**，`mux_index_of_vid()` 做 VLAN→序号映射，firewall/omcproxy 段改名），清扫兼容历史前缀（含中间态 `mux_*<vid>`）；中继 VLAN 留空回退改由 `resolve_relay_vlan()` 四级回落（回落值也要在透传列表内）；修复 rtp2httpd 写入——真机为匿名 `config instance`（`enabled`/`upstream_interface`），旧代码写 `main.disabled` 一直 Invalid argument 且从未生效。**语音三模式加入后**：新增 `load_voice_info()` / `check_voice_port()`（专用口互斥、仅两 trunk 口可共用）/ `check_voice_vlan()`（trunk 列表与 svc/mc/igmp 均不得撞语音 VLAN），detach 保护名单加入 `voice*`。**后已改**：补齐缺失的第三个方向——新增 `load_internet_info()` / `check_internet_port()`，机顶盒口与 trunk 口都不得占用上网网桥的端口（否则 `detach_from_device()` 会把端口从 `luci_wanup_bridge` 里抢走）；`find_old_iptv_port()` 归还时同样跳过上网网桥在用的端口 |
+| `root/etc/config/onu-iptv`、`root/etc/init.d/iptv`、`root/usr/libexec/iptv-apply` | 由 `luci-app-iptv` 整包迁入；新增 `mode` / `trunk_port` / `trunk_vlans` / `unicast` / `unicast_port` / `unicast_addr` / `unicast_vlan`，`iptv-apply` 重写为按模式推导拓扑，新增 `resolve_unicast_vlan()` 校验中继 VLAN 在 `TRUNK_VLAN_LIST` 内，并写 `/etc/config/rtp2httpd`。**后已改**：受管段重命名（`luci_iptv*` → `br_iptv*`，trunk 侧 `mux_up/dn/br<n>` / `mux_iptv_<n>`、内核设备 `mux-up/dn<n>` / `br-mux-<n>`，**按透传列表序号命名、不带 VLAN ID**，`mux_index_of_vid()` 做 VLAN→序号映射，firewall/omcproxy 段改名），清扫兼容历史前缀（含中间态 `mux_*<vid>`）；中继 VLAN 留空回退改由 `resolve_relay_vlan()` 四级回落（回落值也要在透传列表内）；修复 rtp2httpd 写入——真机为匿名 `config instance`（`enabled`/`upstream_interface`），旧代码写 `main.disabled` 一直 Invalid argument 且从未生效。**语音三模式加入后**：新增 `load_voice_info()` / `check_voice_port()`（专用口互斥、仅两 trunk 口可共用）/ `check_voice_vlan()`（trunk 列表与 svc/mc/igmp 均不得撞语音 VLAN），detach 保护名单加入 `voice*`。**后已改**：补齐缺失的第三个方向——新增 `load_internet_info()` / `check_internet_port()`，机顶盒口与 trunk 口都不得占用上网网桥的端口（否则 `detach_from_device()` 会把端口从 `luci_wanup_bridge` 里抢走）；`find_old_iptv_port()` 归还时同样跳过上网网桥在用的端口 |**后已改**：`write_unicast_firewall_zone()` **无条件**写 `iptv_relay` zone（不做 relay/模式/proxy 判断）——naoki66-iptvserver 托管的 rtp2httpd 在 `unicast=0` 时 join `br-mux-1`，无 zone 则 fw4 input `policy drop` 静默丢弃本地递交的组播（真机确诊：tcpdump 可见包、MDB 正常、socket 无数据）；relay 关闭时 zone 回落到 `mux_iptv_1`（trunk）或 `br_iptv`（bridge）；测试补齐 relay 开/关与 bridge 模式三种 zone 断言。**后已改**：`write_unicast_config()` 整体删除——中继启停与 `upstream_interface` 归 luci-app-naoki66-iptvserver，`iptv-apply` 不再读写 `/etc/config/rtp2httpd`、不再重启 `rtp2httpd`；`service_triggers()` 撤掉 `rtp2httpd` 触发器 |
 | `Makefile` | 新增 `+firewall4 +kmod-nft-bridge +omcproxy` 依赖（IPTV 迁入），本次再加 `+kmod-nft-offload +ppp-mod-pppoe`（卸载与拨号），`PKG_RELEASE` 6 → 7 |
 | `po/zh_Hans/onu.po` | 新增与更新译文，并入原 `iptv.po`；补齐单线复用与组播转单播的 27 条译文；本次再补上网业务页约 26 条（上网方式 / 桥接 / 系统拨号 / Internet VLAN / LAN ports / 硬件卸载 / Derived devices 等） |
 | `luci-app-iptv/` | 整包删除 |
@@ -1058,3 +1159,313 @@ CTC 的 fast-leave / leave retry。其中只有 fast-leave 能直接用（bridge
 > 手动清一次即可：
 > `rm -rf /www/luci-static/resources/view/pon /usr/share/rpcd/acl.d/luci-app-pon.json`
 > 再清索引缓存 `/etc/init.d/rpcd reload`（这一步包的 `postinst` 已经自带）。
+
+## 11. 诊断页：VLAN 探测
+
+现场最常见的一类"拨不上号"不是固件坏了，而是**上游没告诉 ONU 该用哪个 VLAN**：EPON 侧
+OAM 通常不下发业务 VLAN，GPON 侧没走 OMCI 配置时同样为空。此时手工办法是逐个 VLAN 试到
+BRAS 应答为止——正是这条手工路径被做成了诊断页上的一张卡片。
+
+**卡片位置**：`PON line diagnostics`（调试开关）与 `Diagnostic operations`（打包/重启）之间，
+标题就一个字面量 `VLAN detection`。
+
+### 边界：探测只给建议，不写配置
+
+扫描**不写任何 UCI**。命中结果只通过查询参数把值交给《上网业务页》
+（`admin/onu/internet?vlan=466&mode=pppoe`，无标签命中则 `?untag=1`），该页把这些值填进字段
+并弹一条提示，其余字段（上网方式、账号、LAN 口）仍要人确认，最后照常点保存。理由是探测只能
+证明"这个 VLAN 上有人应答"，不能证明"这条就是你的业务"——直接写盘等于替用户做决定，而且
+写错了要等他发现上不了网才知道。
+
+`internet.js` 侧的填充顺序不能反：`depends()` 在每次 change 时重建行，所以必须
+启用 → 透明模式 → 上网方式 → VLAN 逐级等待元素出现（`whenElement()` 每 50ms 重试），
+不能一次性 `getElementById` 完事。页面只读（无写权限）时不填充，避免只改 DOM 不改配置。
+
+### 三段探针，顺序有理由
+
+| 探针 | 干什么 | 为什么排这个位置 |
+| --- | --- | --- |
+| 被动侦听 | `tcpdump -p -i pon0 -e -nn -t -Q in`，一次抓包读出**标签链（单层/双层）+ 流量类型** | 零注入、无风险，先做；但**只能看到有泛洪的 VLAN**（管理/IPTV/广播域），纯本用户单播的 VLAN 永远看不到，所以只作为"下行观察"一栏，永不作为结果。组播 VLAN 只有这一路能看见——见下一节 |
+| PPPoE 发现 | 临时 802.1q 子接口 + `pppoe-discovery -a 1 -t 1` | 只到 PADI/PADO：**不发 PADR、不建会话、不提交凭据**，是唯一"问一句就走"的主动探针；带回 `Access-Concentrator` 名字，是结果表里唯一能区分两条命中的信息 |
+| DHCP 请求 | 同一子接口上 `udhcpc -f -n -q -R` | 只在 IPoE 线路上才有意义（那种线路完全没有 PPPoE 服务器）；会真实申请一次租约并 `-R` 释放 |
+
+另有第四种情况单独探：**无标签上行**（结果里记为 VLAN 0），对应上网页的 UNTAG 模式。
+这一条只做 PPPoE 发现——裸上行没有独立子接口可换 MAC，DHCP 客户端会与在用业务抢同一个接口
+地址，风险不对等。
+
+### 为什么是「一个一个来」，而不是并发扫（这条推翻了初版设计）
+
+初版按实测速度定参数：`pppoe-discovery -a 1 -t 1` 单 VLAN 1.08s，32 路并发跑 32 个 VLAN 也只要
+1s，于是打算 32 并发把全量 1–4094 压进三分钟。**这个设计是错的**，现场总结给出了直接证据：
+
+> 短时间发出 40+ 个 VLAN 的 PADI 之后，**连原本能拿到 PADO 的 VLAN 11 也变成零响应**，
+> 持续 10–15 分钟才恢复。
+
+BRAS 对发现报文限速，而扫描器要的正是「有应答 / 无应答」这个二值结论——被限速之后**每一次
+探测都会得到假阴性**，整轮扫描的结论全废，还会把用户正在用的线路一起拖哑。慢只是难看，
+假阴性是错误答案。
+
+因此：
+
+| 项 | 值 | 理由 |
+| --- | --- | --- |
+| 单 VLAN 超时 | 2s | 实测一次发现约 1.1s，留 1s 余量 |
+| VLAN 之间 | 2s | 平均速率压到 ~15 个/分钟以内，再靠批间静默摊薄 |
+| 每批 | 10 个 | 与现场脚本一致（10–15 个/批） |
+| 批间静默 | 30s | 折算约 **8 个/分钟**，低于触发限速的量级 |
+
+代价必须写清楚：**全量 1–4094 要按小时计**（约 8 小时）。所以卡片默认档是「运营商常见
+VLAN」（47 个，几分钟出结果），全量是显式选项且旁边就写着「小时级」——把"慢"和"可能被限速"
+都摊开给用户看，而不是替他选一个看起来很爽、实则会把线路打哑的默认值。
+
+全量档的列表还按**可能性排序**（1–99 → 100–299 → 300–999 → 1000–4094），不按数字升序：
+答案几乎总在前一百个里，用户在答案出现时就能停，不必等整轮跑完。
+
+### 金丝雀：把已知的失败模式变成可检测的条件
+
+限速最要命的地方是**它不报错**，只是安静。所以扫描器一旦有命中，就把那条 VLAN 当探测器用：
+**每批结束后重探一次**，如果它在上一次还能应答、现在不响了，说明 BRAS 已经不听这条线了，
+立刻停扫并把原因写进 `state=stopped` + `error`，前端原样显示。
+
+```sh
+canary_vlan() {        # 第一条 PPPoE 命中（VLAN 0 不算）
+	awk -F'|' '$2 == "pppoe" && $1 != "0" { print $1; exit }' "$HITS_FILE"
+}
+```
+
+只在已有 PPPoE 命中时才启用：DHCP 服务本来就可能时有时无，拿它当探针会误报。没有命中之前
+没有可靠的对照物，此时只能靠保守节奏兜底。
+
+### 组播 VLAN：只能看，不能问
+
+**主动探针永远打不到组播 VLAN**：它上面没有 BRAS（PADI 无人应答），通常也没有 DHCP
+（现场那条线 VLAN 40/43 都是"有下行计数、无 DHCP"）。所以组播 VLAN 只能靠被动侦听，
+而被动侦听只在**那一刻真的在推流**时才看得见——这是链路的性质，不是实现的缺陷。
+
+三个由此而来的决定：
+
+1. **一次抓包同时读两层标签。** 组播业务经常是 QinQ（外层业务标签 + 内层地域标签），
+   只看第一层会漏掉一半。`vlan A, p 0, ethertype 802.1Q, vlan B` 解析成链 `A/B`，
+   结果表按「外层 / 内层」显示；JSON 里是 `vlan` + `inner` 两个字段。
+2. **按协议分类，不按组播地址段猜。** 各地 IPTV 的组地址跨度极大（239.x 只是常见，
+   并不通用），任何"按 239.0.0.0/8 判断"的写法都会在别的省份失效。因此只认协议：
+   `igmp`（IGMP 报文）、`mcast`（IP 组播目的地，且排除 224.0.0.0/24 这段人人都有的
+   链路本地控制流量）、`pppoe`、`dhcp`、`other`。组播地址只作证据取样（每条链最多 2 个），
+   不参与判断。
+   > 注意 `tcpdump` 打印的是小写 `igmp`，用 `/IGMP/` 匹配会漏——第一版就是这么错的。
+3. **"什么都没抓到"必须说成窗口内没流量，不能说成没有组播 VLAN。** 卡片在空结果时写的是
+   「侦听期间上行没有任何下行帧……打开机顶盒或换个台，再侦听一次」。
+
+不做的另一件事：**主动发 IGMP Membership Report 加入组去验证**。那会在 OLT 上建立组播
+复制条目、可能触发运营商的 IGMP 鉴权/计费，副作用比 PADI 大一个量级，风险不对等。
+
+### 卡片的样子：不是 form 行，也不是 `.table`
+
+这一块一开始用 `.cbi-value` 拼（和别的表单行一致）并套 `<table class="table">` 放结果，
+实际渲染出来是坏的：`depends` 之外的裸 `.cbi-value` 没有对齐关系（标签与控件各自排），
+而 Argon 会把 `.table` 在小屏重排成块级行、并把 `thead` 藏起来，四列的结果表直接散架。
+
+现在的做法：
+
+- **行是 `.onu-scan__row` 网格**：固定 5.5rem 标签列 + 自适应内容列，说明文字
+  `grid-column: 2` 缩进在内容列下。这样单选/复选/输入框永远在同一条竖线上。
+- **结果列表是 `.onu-scan__hit` 网格**，不是 `<table>`；可用的表格语义用
+  `role="table" / "row" / "cell"` 补回去，不为视觉去和主题打架。
+- **进度条是内缩胶囊 + 右侧百分比**：`border-radius: 999px`、高 12px（6px 太细，
+  在 1080p 上像条发丝线，用户第一次就否了），左右内缩、旁边固定 3.25rem 显示 `45%`。
+  通栏的横条会被读成"分隔线"而不是"数值"；宽度变化用 `cubic-bezier` 过渡，
+  运行中叠一层 1.8s 的扫光（`::after` + `@keyframes`），`prefers-reduced-motion` 下关掉。
+  轨道色用新增的 `--pon-track`（`--pon-chip` 在暗色下等于卡片底色，当轨道看不见）。
+- **上游设备单独一条**：`Upstream device` 下面是不同 BRAS 的 `Access-Concentrator` 名 +
+  AC MAC（去重）。有 PPPoE 命中就只列 BRAS——DHCP 服务器不是"谁终止了业务"，只在一条
+  都没拨通时才退而列出。没有命中时这一条也在，写「无应答」，因为"找不到"本身就是要给的信息。
+  > OLT 的名字在用户面根本不可见：PPPoE 只能问出 BRAS。所以这一条不叫 OLT。
+- **卡片的所有直属子块都要自己吃 `--section-inset`**（见下一条），所以按钮行、进度行、
+  汇总行、上游条用的是同一个左边线；窄屏把计数器换成单独一行，否则它和按钮会一起顶出卡片。
+- 状态色只有三档：运行中主色、正常结束主色、带原因中断（限速）转 `--warning`。
+
+### 线路上下文：先看哪一层坏了，再决定要不要扫
+
+扫描只回答"哪个 VLAN"，而现场真正要先回答的是"现在坏在哪一层"。报告里那台机器花了
+很久才分清三件事——VLAN 错、密码错、`ppp-up` 崩溃——所以卡片顶部常驻一排状态胶囊，
+全部来自**已有的运行时**，不碰线路：
+
+| 胶囊 | 数据源 | 想说明什么 |
+| --- | --- | --- |
+| `业务` | `ubus call network.interface.wan status` 的 proto/up/pending/uptime | 现在是拨号、DHCP 还是网桥；起没起来 |
+| `收发` | `/sys/class/net/ct-wanup/statistics/{tx,rx}_packets` | TX 有而 RX 为 0 时，优先检查线路和 VLAN；计数器本身不能证明 VLAN 设置错误 |
+| `路由` | `ip route show default` + `/tmp/resolv.conf.d/resolv.conf.auto` | 是否有默认路由和 DNS |
+
+严重度只染数值颜色（warn 橙 / error 红），胶囊底色保持中性，一排仍然是一条。
+独立的「PPPoE 拨号诊断」卡显示 WAN 当前连接状态及最近一次可归属的失败。
+后端按 netifd 的 WAN 拨号进程关联 `pppd` 日志，区分 PADO/PADS、认证拒绝、认证超时、
+PPP 链路协商和明确的 `ppp-up` 脚本故障；只返回分类和记录时间，不返回原始日志。
+卡片与胶囊共用 `onu-vlan-scan context`，只在**页面加载**及**手动刷新**时读取，
+WAN 已连接或不是 PPPoE 时跳过日志读取。
+
+### 排版上踩到的坑（都是量出来的，不是看出来的）
+
+1. **样式表缓存**：LuCI 的 `L.resource()` 只带 `?v=<luci-base 版本>`，手工替换
+   `/www/luci-static/resources/view/onu/onu.css` 后 URL 不变，浏览器继续用旧样式——
+   表现是"新 JS + 旧 CSS"：进度条没胶囊、按钮溢出、结果表散架。现在 `ensureStylesheet()`
+   自己带 `STYLESHEET_REV`（改 `onu.css` 就 bump），等于给这个文件一个独立的缓存键。
+2. **`.cbi-section` 自己没有内边距**：Argon 把 `padding: 0 var(--section-inset)`
+   只挂在它认识的元素上（`> h3` 标题、首段 `> p`、`.cbi-value` 行）。手写卡片的
+   `.onu-scan__row` 不是这三者，于是标题缩进 20px、行却贴着卡片边——看起来就是
+   "Range / Probes / Also probe 溢出板块"。修法：`.onu-scan > *:not(h3):not(.cbi-section-descr)`
+   统一吃 `var(--section-inset, 1.25rem)`，并对 `:last-child` 补 `var(--field-gap)` 下边距。
+   **判断"有没有对齐"要看文字的起点，不是元素盒子的 left**——子块盒子本来就横跨整卡，
+   量盒子会得出"都从 0 开始"的假结论（我第一次就这么量错了）。
+3. **内边距只缩内容、不缩背景**：上游设备条（`.onu-scan__upstream`）自带底色，
+   给它 `padding` 只会把字往中间推，灰条仍然顶到卡片两边 = "同样溢出"。
+   这类"自己画背景"的块要从统一规则里排除，改用 `margin: 0 var(--section-inset)` 定位，
+   内层再留 `0.75rem` 的字距。量下来灰条起点 20px、文字起点 32px，和其它行的文字 20px 对齐。
+4. **主题给 section 里每个 `<p>` 加了上下 padding**（`.cbi-section p { padding: var(--field-gap) var(--section-inset) }`）。
+   这张卡片是手写布局、纵向节奏自己管，于是"探明上行 / 跳过 466 / 无标签提示"三行小字
+   每行都被撑成 51px 高的盒子（字只有 19px），相邻行之间空 36px，整卡虚胖 300px。
+   修法：`#pon-vlan-scan p:not(.cbi-section-descr):not(.onu-scan__upstream)` 把上下 padding 归零，
+   间距交给 margin；**描述段和上游条要排除**——前者要和别的卡片长得一样，后者要留自己的底色内边距。
+5. **长串不会换行，窄屏直接被裁**：`JS-NJ-GL-vBRAS-CP-02.CTC.NMAN.V6000` 是一个没有断点的
+   token，360px 手机上答案列只有 73px（`scrollWidth` 141px），尾巴被无声截掉。
+   修法：答案块 `overflow-wrap: anywhere`（唯一能在 token 内部断行的值）。
+   进一步，≤`32rem` 时按钮独占一行（`grid-column: 2` 右对齐）——三列布局下按钮要 ~140px，
+   留给名字的只剩 73px，会折成四行；两行布局能给它 242px。
+   **量法**：`scrollWidth > clientWidth` 才是被裁，`getBoundingClientRect` 恒等于列宽、看不出来。
+6. **主题在 ≤600px 会把表单控件整体左移 0.2rem**（`position: relative; left: -0.2rem`，
+   id 级选择器，为的是让控件的字形和正文对齐）。卡片在窄屏没有内边距，第一个单选框因此
+   被卡片边缘切掉一半。用 `#pon-vlan-scan` 提高特异性关掉这个偏移，不用 `!important`。
+   同一档还发现主题会把文本输入拉成 100% 宽，所以范围输入改用 `flex: 0 0 4.25rem`
+   固定基宽，否则 `1` 和 `4094` 会各占一行。
+
+### 其它实测结论
+
+- **`-a 1` 必须写**：漏掉时 `pppoe-discovery` 自己重试，`-t 2` 实测跑满 **14s** 才退出。
+- `-t` 只有整秒粒度，所以超时只能取整。
+- DHCP 探针只在 **PPPoE 没有应答** 的 VLAN 上跑（现场脚本也是这么做的）：PPPoE 线路上没
+  必要在四千个 VLAN 上多问一遍 DHCP，IPoE 线路则由它兜住。
+- `status` 里的 `progress` 现在是**按 VLAN** 更新的（早期版本按批），因为批内也要等十几次
+  探测，按批更新会让进度条长时间不动。
+
+### 临时设备与 MAC
+
+每个 VLAN 建一个 `vscan<vid>` 子接口，**并把它改成 `02:50:4e:00:<vid hi>:<vid lo>`**：
+- 不这么改，子接口继承 `pon0` 的 MAC，BRAS 可能把探测当成在用会话，DHCP 探针更会用同一
+  身份去续在用的租约；
+- 命名带固定前缀，`stop`/启动前都能按前缀清残留（扫描被杀时设备会留在系统里）。
+
+`ip link add link pon0 ... vid N` 在 **(pon0,N) 已有设备时报 EEXIST**（`ct-wanup` 就是
+pon0.466）。所以扫描器先建 `(lower,vid) → 设备名` 表（`ip -d link show` 的
+`vlan protocol 802.1Q id N`），命中就复用该设备——但**只跑 PPPoE 发现，不跑 DHCP**，
+而且在用的 VLAN 默认直接跳过。
+
+### 安全约束（踩过坑，写进代码）
+
+- **停止只 `kill -TERM <pid>`，绝不按进程组杀**。早期版本 `kill -TERM -$pid`，pid 文件里
+  留的是上一轮的 pid，被复用时那个组号可能属于完全无关的进程——实测把整台设备打出网络。
+  现在杀之前先核对 `/proc/<pid>/cmdline` 里有没有 `onu-vlan-scan worker`，且 `pid > 1`。
+- 扫描是 `setsid` 脱离 rpcd 的后台作业，`start` 只等约 1s 确认已起，真正的进度靠 `status`
+  轮询（全量要几分钟，同步 exec 会先撞上 ubus 超时）。
+- 前端 `poll` 每 2s 一次，`document.hidden` 时直接返回——探测本身在路由器上跑，隐藏的标签页
+  只是不必重绘。
+
+### GPON 假阴性：负结果不能写成"没有业务"
+
+GPON 的上行 GEM 由 OLT 按 VLAN 分类，**OLT 没映射的 VLAN 本来就不会回包**，扫不到不代表
+那条 VLAN 上没业务。所以卡片上常驻一句说明，且结果表为空时写的是"暂无应答"，不是"未发现
+可用 VLAN"。同理，`status` 里的 `lines[]`（`pon0 (xgpon)` 之类）会显示在卡片上，让人知道
+这条结论是在什么模式下得出的。
+
+### 后端接口
+
+`/usr/libexec/onu-vlan-scan`（shell，0755）：
+
+    onu-vlan-scan context         # 业务/收发/路由/拨号日志的即时快照（0.1s）
+    onu-vlan-scan status          # 单条 JSON：
+                                  #   state / error / elapsed / eta / progress / config
+                                  #   lines[]（设备+模式） / inuse_vlan / hits[] / observed[]
+    onu-vlan-scan start '<spec>'  # 一个分号分隔的参数串，见下
+    onu-vlan-scan stop
+    onu-vlan-scan cleanup
+
+    spec: common|full|custom;range=1-200;proto=pppoe,dhcp;untagged=1;inuse=0
+          timeout=2;gap=2;batch=10;batch_gap=30;passive=8
+
+`hits[]` 每条是 `{vlan, proto, ac, acmac, service, ip, gateway, dns, server}`；
+`observed[]` 每条是 `{vlan, inner, frames, multicast, igmp, pppoe, dhcp, other, groups[]}`——
+`inner` 非空即双层标签，`groups` 是最多两个组地址取样。
+
+状态放 `/tmp/onu-vlan-scan/`：`state` 只是一个词的文件，`hits` 是 `|` 分隔的追加行，
+`status` 每次现拼 JSON——不写"半截文档"，所以任何时候读都不会读到坏状态。节奏参数虽然能从
+spec 覆盖，但前端不暴露：它属于「不要让人手调坏」的那一类。
+
+`common` 档用 `2 10 11 20 30 33-48 50 60 100 101 120 200 201 210 220 230-235 240 250 300
+400 466 500 600 700 800 900 1000`（47 个，按运营商实际习惯挑的，含现场实测到的 11 / 40 /
+43 / 45 / 232 / 466）。
+
+### 诊断包
+
+`/usr/libexec/airoha-pon-debug collect` 新增 `vlan-scan/`：`status.json` 快照 + `state` /
+`log` / `hits` / `observed` / `vlans`。同一轮改动把 `onu-internet` 也加进了 `config/`
+（原来漏了，导致报告里最关键的那份配置不在包里）。
+
+### ACL 与依赖
+
+- ACL：读 `/usr/libexec/onu-vlan-scan status`，写 `start *` / `stop`（扫描要写 `/tmp` 下的
+  状态文件，但走的是 root 侧脚本，不需要额外 file 写权限）。
+- 依赖新增 `+pppoe-discovery +tcpdump +ip-full`。**`pppoe-discovery` 是独立小包**，
+  `ppp-mod-pppoe` 并不带它，漏了就是"探测助手一启动就报 pppoe-discovery 不存在"。
+
+## 12. 翻译（po）与审计脚本
+
+**源语言是英文**，所有界面文字在视图里写成 `_('English text')`，`msgid` 即英文原文；中文放在
+`po/zh_Hans/onu.po`。LuCI 不给英文单独建目录，切到英文时就是 msgid 本身，所以"英文页面"不存在
+缺翻译的问题——要保证的是**每一处界面文字都经过 `_()`**，否则两种语言下都改不了它。
+
+当前规模：8 个视图 + 菜单标题共 **816 条文案**，po 里 **709 条词条 + 头部**，零缺失、零空译文、
+占位符（`%s` / `%d`）与原文一一对应。
+
+`tools/po-audit.py` 维持这个状态，两种用法：
+
+    python3 tools/po-audit.py           # 审计：缺词条 / 空译文 / 未被引用的词条
+    python3 tools/po-audit.py --prune   # 顺手删掉源码里已经不存在的词条
+
+它做三件事：把 `_()` 的实参按 JS 规则反转义（`\'`、`\n`）、把折行拼接的字面量拼回整串
+（`'a' + 'b'`），然后以 `(msgctxt, msgid)` 为键与 po 比对；反过来再找 po 里有、源码里没有任何
+引用的词条。解析时按引号感知地切参数，行内注释里提到的 `_()` 不算调用——这两点写错过一次，
+分别导致"带逗号的句子全被判成空译文"和"status.js 多出一条空词条"。
+
+**编译 `.lmo`：`tools/po2lmo.py`**
+
+LuCI 不在运行时读 `.po`，读的是 `/usr/lib/lua/luci/i18n/<pkg>.<lang>.lmo`。这个二进制**由构建期
+生成**，所以在真机上手工改了 po 是不会生效的——表现就是"新加的卡片整块还是英文"，而老条目正常。
+（这条踩过一次：真机 `onu.zh-cn.lmo` 是 10 月 23 日的，10 月 25 日加的 VLAN 探测卡片一条都没有。）
+
+`tools/po2lmo.py` 是 luci-base `src/po2lmo.c` 的逐行移植（哈希取自 `src/lib/lmo.c` 的
+`sfh_hash`，即 Paul Hsieh 的 SuperFastHash），格式：
+
+    [ 译文块：每条 NUL 结尾、4 字节对齐 ]
+    [ 索引：key_id, val_id, offset, length，4×uint32 大端，按 key_id 升序 ]
+    [ 索引起始偏移，uint32 大端 ]
+
+    python3 tools/po2lmo.py po/zh_Hans/onu.po onu.zh-cn.lmo
+    ssh root@10.10.10.1 'cat > /usr/lib/lua/luci/i18n/onu.zh-cn.lmo' < onu.zh-cn.lmo
+
+三个必须知道的细节：
+
+1. **译文与原文哈希相同的条目会被丢掉**（C 工具里 `if (key_id != val_id)`），所以 `PPPoE`、
+   `VLAN`、`OMCI` 这类专有名词本来就不在 lmo 里，查不到属于正常。
+2. **读侧会先归一化空白再哈希**（`lmo_canon_hash`：连续空白压成一个空格、去掉尾部空格），
+   写侧哈希的是**原始 msgid**。两者对"首尾无空格、内部无连续空格"的 msgid 才一致——所以
+   msgid 里不能有多余空格，否则译文永远命中不到。
+3. lmo 里同时装着**所有包**的目录，`lmo_translate` 返回第一个命中的归档。`None` / `Note` /
+   `Off` / `Active` / `Manual` / `IP address` / `Traffic` 这类通用词在 luci-base、其它 app 里也有，
+   最终显示哪一个取决于归档遍历顺序——这不是我们这份目录缺失，是 LuCI 的跨包优先级。
+
+**验证方式**（不需要 LuCI 会话）：真机上 `lua` 和 `/usr/lib/lua/luci/i18n.lua` 都在，直接用
+LuCI 自己的读取器跑一遍：
+
+    lua -e 'local i=require "luci.i18n"; i.setlanguage("zh-cn"); print(i.translate("Start scan"))'
+
+实测：po 里 676 条非同名词条，**664 条**在真机上返回的正是 po 里的 msgstr，剩余 12 条是上一条
+说的跨包通用词（`Traffic` → 收发、`Active` → 活动、`Note` → 备注 等）。
+

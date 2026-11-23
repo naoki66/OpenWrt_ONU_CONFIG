@@ -155,10 +155,30 @@ copy_config() {
 	local name
 
 	mkdir -p "$WORK_DIR/config"
-	for name in pon airoha-pon-debug network firewall dhcp onu-iptv rtp2httpd; do
+	for name in pon airoha-pon-debug network firewall dhcp onu-internet onu-iptv rtp2httpd; do
 		[ -r "/etc/config/$name" ] || continue
 		cp "/etc/config/$name" "$WORK_DIR/config/$name"
 	done
+}
+
+# The VLAN sweep of the diagnostics page answers "which VLAN does this line
+# actually serve", so its result belongs in the bundle: a report about a line
+# that would not dial is worth much less without the VIDs that did and did not
+# answer. luci-app-onu is not a dependency of this package, hence the guard.
+capture_vlan_scan() {
+	local source="/tmp/onu-vlan-scan"
+	local directory="$WORK_DIR/vlan-scan"
+	local name
+
+	[ -d "$source" ] || return 0
+	mkdir -p "$directory"
+	for name in state log hits observed vlans; do
+		[ -r "$source/$name" ] || continue
+		cp "$source/$name" "$directory/$name" 2>/dev/null || true
+	done
+	if [ -x /usr/libexec/onu-vlan-scan ]; then
+		write_command "$directory/status.json" /usr/libexec/onu-vlan-scan status
+	fi
 }
 
 collect_bundle() {
@@ -204,6 +224,7 @@ collect_bundle() {
 	write_command "$WORK_DIR/dmesg.txt" dmesg
 	write_command "$WORK_DIR/logread.txt" logread
 	capture_bridge_state
+	capture_vlan_scan
 
 	if [ -d "$CAPTURE_DIR" ]; then
 		mkdir -p "$WORK_DIR/pcap"

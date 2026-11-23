@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use super::config::{fixed_width, fixed_width_right, OamConfig};
+use super::config::{fixed_width, OamConfig};
 use crate::wire::{Reader, Writer};
 
 const INFO_TYPE_ORGANIZATION_SPECIFIC: u8 = 0xfe;
@@ -128,6 +128,7 @@ impl CtcSession {
 
         let has_version_list = length > 7;
         if has_version_list {
+            self.reset_negotiation();
             self.state = DiscoveryState::Offered;
             self.selected_version = None;
             let mut response = Writer::with_capacity(7 + config.ctc_versions.len() * 4);
@@ -172,8 +173,7 @@ impl CtcSession {
             ]));
         }
 
-        self.state = DiscoveryState::PassiveWait;
-        self.selected_version = None;
+        self.reset_negotiation();
         Ok(Some(vec![
             INFO_TYPE_ORGANIZATION_SPECIFIC,
             7,
@@ -183,6 +183,14 @@ impl CtcSession {
             0,
             tlv[6],
         ]))
+    }
+
+    fn reset_negotiation(&mut self) {
+        self.state = DiscoveryState::PassiveWait;
+        self.selected_version = None;
+        self.authentication = "not-requested";
+        self.authentication_failure = None;
+        self.vlan = None;
     }
 
     pub fn handle_organization_pdu(
@@ -285,8 +293,7 @@ impl CtcSession {
                 if auth_type == AUTH_TYPE_LOID_PASSWORD {
                     response.be16(0x0025);
                     response.u8(AUTH_TYPE_LOID_PASSWORD);
-                    // CTC stores the LOID right-aligned in a 24-byte field.
-                    response.bytes(&fixed_width_right(&config.loid, 24));
+                    response.bytes(&config.loid_padding.encode(&config.loid));
                     response.bytes(&fixed_width(&config.loid_password, 12));
                 } else {
                     response.be16(2);
@@ -468,17 +475,7 @@ impl CtcSession {
         }
 
         match leaf {
-            LEAF_ONU_SN if object.is_none() => {
-                let mut value = fixed_width(&config.vendor_id, 4);
-                value.extend_from_slice(&fixed_width(&config.model, 4));
-                value.extend_from_slice(&source_mac);
-                value.extend_from_slice(&fixed_width(&config.hardware_version, 8));
-                value.extend_from_slice(&fixed_width(&config.software_version, 16));
-                if self.selected_version.unwrap_or(0) >= 0x30 {
-                    value.extend_from_slice(&fixed_width(&config.equipment_id, 16));
-                }
-                Ok(value)
-            }
+            LEAF_ONU_SN if object.is_none() => Ok(config.onu_serial(source_mac).to_vec()),
             LEAF_FIRMWARE_VERSION if object.is_none() => {
                 Ok(config.firmware_version.iter().copied().take(127).collect())
             }
@@ -669,6 +666,84 @@ fn vlan_ids(configuration: &VlanConfiguration) -> Vec<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn authenticated_session(config: &OamConfig) -> CtcSession {
+        let mut session = CtcSession::new();
+        session
+            .handle_information_tlv(
+                &[0xfe, 11, 0x11, 0x11, 0x11, 1, 0, 0x11, 0x11, 0x11, 0x21],
+                config,
+            )
+            .unwrap();
+        session
+            .handle_information_tlv(&[0xfe, 7, 0x11, 0x11, 0x11, 1, 0x21], config)
+            .unwrap();
+        session
+            .handle_organization_pdu(&[0x11, 0x11, 0x11, 5, 3, 0, 0], config, [0; 6])
+            .unwrap();
+        assert_eq!(session.snapshot().authentication, "accepted");
+        session
+    }
+
+    #[test]
+    fn authentication_response_uses_configured_loid_padding() {
+        for (option, offset) in [("", 21), ("auto", 21), ("trailing", 0)] {
+            let input = "config oam 'test'\n\toption loid 'ABC'\n\toption loid_password 'pw'\n";
+            let input = if option.is_empty() {
+                input.to_owned()
+            } else {
+                format!("{input}\toption loid_padding '{option}'\n")
+            };
+            let uci = crate::config::PonConfig::parse(&input).unwrap();
+            let config = OamConfig::from_section(uci.section("test", "oam").unwrap()).unwrap();
+            let mut session = authenticated_session(&config);
+            let response = session
+                .handle_authentication(&[AUTH_REQUEST, 0, 1, AUTH_TYPE_LOID_PASSWORD], &config)
+                .unwrap()
+                .response
+                .unwrap();
+            let mut expected = [0; 24];
+            expected[offset..offset + 3].copy_from_slice(b"ABC");
+            assert_eq!(&response[8..32], &expected);
+            assert_eq!(&response[32..], b"pw\0\0\0\0\0\0\0\0\0\0");
+        }
+    }
+
+    #[test]
+    fn renewed_discovery_drops_authentication_and_old_vlan_state() {
+        let config = OamConfig::default();
+        let mut session = authenticated_session(&config);
+        session.vlan = Some(VlanConfiguration {
+            object_index: 1,
+            mode: 1,
+            raw: vec![1, 0, 0, 0, 100],
+        });
+        session
+            .handle_information_tlv(
+                &[0xfe, 11, 0x11, 0x11, 0x11, 1, 0, 0x11, 0x11, 0x11, 0x21],
+                &config,
+            )
+            .unwrap();
+        let snapshot = session.snapshot();
+        assert_eq!(snapshot.discovery_state, "version-offered");
+        assert_eq!(snapshot.authentication, "not-requested");
+        assert!(snapshot.vlan_mode.is_none());
+        assert!(snapshot.vlan_ids.is_empty());
+        assert!(session
+            .handle_organization_pdu(&[0x11, 0x11, 0x11, 5, 3, 0, 0], &config, [0; 6])
+            .is_err());
+    }
+
+    #[test]
+    fn losing_the_negotiated_version_drops_authentication() {
+        let config = OamConfig::default();
+        let mut session = authenticated_session(&config);
+        session
+            .handle_information_tlv(&[0xfe, 7, 0x11, 0x11, 0x11, 0, 0x99], &config)
+            .unwrap();
+        assert_eq!(session.snapshot().discovery_state, "passive-wait");
+        assert_eq!(session.snapshot().authentication, "not-requested");
+    }
 
     #[test]
     fn vlan_set_records_object_leaf_result_and_value() {

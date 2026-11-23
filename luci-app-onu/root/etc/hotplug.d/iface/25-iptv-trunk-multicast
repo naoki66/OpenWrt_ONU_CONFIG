@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: Apache-2.0
+
+if [ "${INTERFACE:-}" = mux_iptv_1 ]; then
+	case "${ACTION:-}" in
+		ifup|ifupdate)
+			sh /usr/libexec/iptv-trunk-multicast sync ||
+				logger -t iptv "Could not attach IPTV multicast input"
+			;;
+		ifdown)
+			sh /usr/libexec/iptv-trunk-multicast stop ||
+				logger -t iptv "Could not detach IPTV multicast input"
+			;;
+	esac
+fi

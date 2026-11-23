@@ -27,10 +27,22 @@ LUCI_TITLE:=LuCI ONU configuration
 # flow sits in a non-default conntrack zone. internet-apply sets that zone on
 # every frame crossing br-wanup; without this package the `nft -c` probe fails
 # and the bridge silently stays in the software path.
+# ucode is no longer named here: the Intranet page and its onu-online-hosts
+# helper moved to luci-app-clients (now its own app in the luci-app-airoha
+# feed), and every remaining script in this package
+# is /bin/sh. luci-base still pulls ucode in, so nothing that shells out to it
+# would break either way.
+#
+# The VLAN detection card on the diagnostics page drives three helpers that are
+# not part of luci-base: pppoe-discovery (its own tiny package - ppp-mod-pppoe
+# does NOT pull it in), udhcpc (busybox) and tcpdump for the passive listen.
+# ip-full is needed for `ip link add ... type vlan`, which ip-tiny may build
+# without. Each of them is also probed at runtime, so a stripped image degrades
+# to "not installed" instead of failing the page.
 LUCI_DEPENDS:=+luci-base +airoha-ponctl +airoha-pond \
 	+mtd +ubi-utils +nand-utils +jshn +jsonfilter \
 	+firewall4 +kmod-nft-bridge +kmod-nft-offload +kmod-nf-conntrack-bridge \
-	+omcproxy +ppp-mod-pppoe
+	+omcproxy +ppp-mod-pppoe +pppoe-discovery +tcpdump +ip-full +ip-bridge +flock
 PKG_VERSION:=0.1.0
 # 10: the shipped voice configuration drops the two line sections - the board has
 # a single FXS port, so its parameters moved into the voice profile.
@@ -75,7 +87,118 @@ PKG_VERSION:=0.1.0
 # wrong UCI package and silently detaches nothing. Every script skips ports
 # another service still bridges when handing ports back to br-lan, and all
 # three pages drop taken ports from their pickers.
-PKG_RELEASE:=25
+# 26: the IPTV and voice links no longer compete with the internet WAN for the
+# default route: both write defaultroute=0 and a high gateway metric (IPTV 2000,
+# voice 2100). The IPTV page drops its tabs and its multicast-to-unicast tab:
+# the bridge rows, then the IGMP/MLD switches, now sit in one flat card, and the
+# relay is driven by rtp2httpd's own page.
+# 27: internet-apply probes the running kernel for a bridge-family flowtable
+# instead of assuming the vendor patch is present, and never aborts on a rule
+# set the kernel rejects. Switching the page back to bridge used to leave
+# network.wan on the previous PPPoE session with no br-wanup at all: the bridge
+# ruleset carries a flowtable, the kernel answered it with ENOENT, and the
+# failure happened before the network config was rewritten. The filter half is
+# now written on its own (offload degrades to the software path with a log
+# line), and leaving bridge mode drops the leftover table bridge wanup.
+# 28: the PON status page puts the optical module's supply voltage and TX bias
+# current in the line details, right after the configuration state and before
+# PHY ready: both drive the module rather than the protocol, so they stay
+# readable while the line is still hunting for a signal.
+# 29: the IPTV page is two cards instead of one flat list. The IPv4/IPv6
+# multicast caption row becomes the title of the second card, which now holds
+# every IGMP/MLD switch; the first card keeps the hand-over topology and its
+# VLANs. The multicast strings had no Chinese translation at all, and one po
+# entry had lost its separator line.
+# 30: onu.css followed the system preference only, so with argon.mode forced to
+# dark on a light-preference machine the tiles stayed white on a dark card. The
+# --pon-* palette now keys on data-argon-mode (dark / light / normal), and the
+# media query is used only for the "normal" and non-Argon cases.
+# 31: the Intranet page (admin/onu/hosts, order 47) ports the online-host table
+# of the carrier firmware's status overview. Its data comes from a ucode helper
+# over ARP and conntrack accounting instead of the vendor's luci.client-rates
+# rpcd object, which this firmware does not ship; rates are differentiated in
+# the browser, and "Reserve IP" writes a dhcp host section.
+# 32: the Intranet page gains the four summary figures of the carrier overview
+# (active connections, online users, total up/down bandwidth), the vendor icons
+# that page puts in front of each hostname (the oui bundle is shipped under
+# resources/onu-oui, with its own notices), and DHCPv6/SLAAC colouring of IPv6
+# addresses. SLAAC addresses are discovered from the NDP neighbour cache, which
+# the kernel maintains anyway; the helper gained one `ip -6 neigh show` call.
+# 33: the Intranet page loses its "Static lease" column and with it every write:
+# the dhcp UCI read/write grant is withdrawn from the ACL and the page is now
+# read-only. DHCPv6/SLAAC colours move to a blue/orange pair with a colour bar
+# per address, a DUID-keyed DHCPv6 lease is folded back into its MAC row so one
+# device shows both kinds of address, and the two bandwidth tiles switch to Mbps.
+# Per-host counters scale their unit and their decimals with the magnitude, so a
+# 999.9 KiB/s reading no longer paints over the next column.
+# 34: the Intranet page gains an optional traffic history with its own settings
+# card at the bottom: /etc/config/onu-hosts carries enabled / retention (days) /
+# path, the helper grew `status` and `store` subcommands, and the page flushes
+# this session's deltas every 30 seconds. Unlike the carrier firmware, which
+# keeps its totals in /tmp for the lifetime of a boot and offers no controls, both
+# the location and the retention are configurable, and entries are pruned on
+# write.
+# 35: the Intranet page has no settings card and no UCI at all: the history path
+# (/tmp) and its 7-day retention are constants, so nothing on this page can be
+# pointed at flash. The history now also keeps the hostname and address, which
+# lets a host that left the LAN keep a greyed "offline" row - the same mechanism
+# the carrier firmware gets from its lease history. The OUI table is regenerated
+# from the IEEE MA-L/MA-M/MA-S registries by tools/build-oui.py: 8712 -> 19783
+# prefixes, 42 -> 278 vendors, and 15 more brand icons (Simple Icons, CC0).
+# 36: every column of the Intranet table sorts from its header - click toggles the
+# direction, a different column starts ascending, missing values always sink, and
+# the choice is remembered in localStorage. Addresses sort by value (IPv4 as an
+# integer, IPv6 expanded to eight hextets) rather than by text.
+# 37: IPv4 addresses carry their assignment source the way IPv6 ones already do:
+# a DHCP lease (green), a static lease from the DHCP configuration (violet) or an
+# address set on the device itself (rose). The dhcp host sections are read for
+# the middle case, because this firmware reports a reserved host with an ordinary
+# lease expiry, so the lease table cannot separate it from a dynamic one; the
+# grant is read-only and the page stays unable to change a reservation.
+# 38: the diagnostics page gains a "VLAN detection" card between the line
+# diagnostics and the operations card. /usr/libexec/onu-vlan-scan walks the
+# uplink one VLAN at a time with pppoe-discovery (discovery only, no session),
+# falls back to udhcpc where no BRAS answers, probes the untagged uplink and
+# counts the tags the OLT already floods, and reports the access concentrator or
+# the offered lease per hit. The pace is deliberately slow and batched: a BRAS
+# rate-limits PADI, and roughly 40 in a couple of minutes silence the whole line
+# for 10-15 minutes - which would turn every further probe into a false
+# negative. Once a VLAN has answered it is re-probed after every batch and the
+# scan stops itself if it goes quiet. The passive pass reads one *or two* 802.1q
+# tags out of the same capture (QinQ is how a multicast service is often built)
+# and classifies each chain as IGMP / multicast / PPPoE / DHCP / other instead of
+# guessing from a group address range, which differs by region; the group
+# addresses are only sampled as evidence. A multicast VLAN can never be probed -
+# it answers no PADI and usually no DHCP - so it only ever shows up in that
+# observed list, and only while it is streaming. A hit only pre-fills the
+# internet page through a query argument: nothing is written to UCI by the scan.
+# The collect bundle now carries the scan state and log, and onu-internet.
+# 39: the Intranet page (admin/onu/hosts) and its onu-online-hosts helper are
+# gone: the page moved to luci-app-clients (now in the luci-app-airoha feed),
+# which serves it - plus a LAN/WAN
+# traffic split and a DNS query tab - on targets that never install this
+# package. +ucode left the dependency list with it, as did the luci-rpc
+# lease/hint grants that nothing else here used. onu.css still carries the
+# .onu-hosts rules nothing references now; they are dead weight to drop the next
+# time that file is opened.
+# 40: finish the cleanup 39 promised. onu.css drops the 43 .onu-hosts rules
+# nothing referenced any more (1189 -> 894 lines), DESIGN.md loses section 10 and
+# the menu-table row, onu.po loses the 25 entries only that page used (709 ->
+# 684), and the 501 KB OUI icon bundle leaves the package for luci-app-clients -
+# it was the last thing here that another page reached into.
+# 41: Internet bridge offers a management-trunk hand-over. It keeps the raw
+# LAN port in br-lan for untagged ONU access and bridges its VLAN child to the
+# PON service, so a VLAN-aware downstream router can dial PPPoE and still reach
+# LuCI over the same cable. Dedicated-port bridge remains the default.
+# 42: add untagged PPPoE hand-over with management on the same LAN port.
+# 43: restore released internet ports and their LAN VLAN membership.
+# 44: share released LAN port ownership across all three ONU services.
+# 45: merge downstream PON multicast into the IPTV service VLAN in single cable mode.
+# 46: keep bridge snooping in LuCI and leave PPE experiments to the driver CLI.
+# 48: add a read-only PPPoE diagnosis card with manual refresh.
+# 49: enable bridge-nf-filter-pppoe-tagged while bridging (PPPoE offload) and
+#     disable MAC learning on every downstream multicast VLAN port.
+PKG_RELEASE:=51
 
 PKG_LICENSE:=Apache-2.0 GPL-2.0-only
 

@@ -5,6 +5,32 @@
 'require uci';
 'require view';
 
+var STYLESHEET = 'view/onu/onu.css';
+var STYLESHEET_REV = '20261118e';
+
+/*
+ * The PON views follow luci-theme-argon: cards, form rows and buttons all come
+ * from the theme. Only the small helper stylesheet is ours.
+ */
+function ensureStylesheet() {
+	var href;
+
+	if (document.querySelector('link[data-onu-stylesheet]'))
+		return;
+
+	href = (typeof L.resource == 'function') ? L.resource(STYLESHEET) : null;
+
+	if (!href)
+		href = ((L.env && L.env.base_url) || '/luci-static/resources') + '/' + STYLESHEET;
+
+	/* Same cache key in every PON view: bump it whenever onu.css changes. */
+	document.head.appendChild(E('link', {
+		'rel': 'stylesheet',
+		'href': href + '?v=' + STYLESHEET_REV,
+		'data-onu-stylesheet': ''
+	}));
+}
+
 /* Printable ASCII keeps JavaScript character counts equal to wire byte counts. */
 function validatePrintableAscii(value, minimum, maximum) {
 	if (value == null || value === '')
@@ -28,6 +54,46 @@ function asciiLength(minimum, maximum) {
 	return function(sectionId, value) {
 		return validatePrintableAscii(value, minimum, maximum);
 	};
+}
+
+function configureLoidPadding(option) {
+	option.default = 'auto';
+	option.rmempty = true;
+	option.value('auto', _('Protocol default'));
+	option.value('leading', _('Leading zeros (right-aligned LOID)'));
+	option.value('trailing', _('Trailing zeros (left-aligned LOID)'));
+	option.description = _('OMCI defaults to trailing zeros, and EPON CTC defaults to leading zeros.');
+}
+
+/*
+ * ponctl accepts a text Registration-ID of at most 36 bytes, a raw 72-digit
+ * hex value, or the explicit hex: form. Keep the browser check on the same
+ * contract: a raw 72-digit value is the common operator format and must not be
+ * rejected by the 36-byte text limit.
+ */
+function validateRegistrationId(value) {
+	var text, raw;
+
+	if (value == null || value === '')
+		return true;
+
+	if (!/^[\x20-\x7e]+$/.test(value))
+		return _('Only printable ASCII characters are allowed.');
+
+	raw = value.match(/^hex:(.*)$/);
+	if (raw) {
+		return /^[0-9a-fA-F]{72}$/.test(raw[1]) ? true :
+			_('The hex Registration-ID must contain exactly 72 hex digits.');
+	}
+
+	if (/^[0-9a-fA-F]{72}$/.test(value))
+		return true;
+
+	text = value.replace(/^text:/, '');
+	if (text.length < 1 || text.length > 36)
+		return _('The Registration-ID must contain between 1 and 36 bytes of text, or 72 hex digits.');
+
+	return true;
 }
 
 function isEponMode(mode) {
@@ -119,9 +185,33 @@ function toggleModeSections(node, modeOption) {
 	update();
 }
 
+function markPageTitle(node, icon) {
+	var h2 = node && node.querySelector(':scope > h2[name="content"]');
+
+	if (h2)
+		h2.setAttribute('data-onu-icon', icon);
+}
+
+function markSectionIcons(node, mapping) {
+	var key, icon, card, section, h3;
+
+	for (key in mapping) {
+		icon = mapping[key];
+		card = node.querySelector('#cbi-' + key) ||
+			node.querySelector('[id^="cbi-' + key + '"]');
+		section = card && (card.classList.contains('cbi-section') ? card : card.closest('.cbi-section'));
+		h3 = section && section.querySelector(':scope > h3');
+
+		if (h3)
+			h3.setAttribute('data-onu-icon', icon);
+	}
+}
+
 return view.extend({
 	render: function() {
 		var m, s, o, modeOption;
+
+		ensureStylesheet();
 
 		m = new form.Map('pon', _('Authentication'),
 			_('PON line mode and credentials used to register the ONU with the OLT.'));
@@ -161,10 +251,13 @@ return view.extend({
 		o = s.option(form.ListValue, 'mode', _('Line mode'));
 		o.default = 'xgpon';
 		o.rmempty = false;
-		o.value('gpon', _('GPON 2.5G/1.25G'));
+		/*
+		 * GPON 2.5G/1.25G and EPON 1G/1G are masked out of this build: only the
+		 * 10G line modes are offered. Both values stay valid in the daemons, so a
+		 * board configured with either one still runs.
+		 */
 		o.value('xgpon', _('XG-PON 10G/2.5G'));
 		o.value('xgspon', _('XGS-PON 10G/10G'));
-		o.value('epon-1g', _('EPON 1G/1G'));
 		o.value('epon-10g-1g', _('10G-EPON 10G/1G'));
 		o.value('epon-10g-10g', _('10G-EPON 10G/10G'));
 		o.description = _('Choose the mode according to the carrier\'s requirements.');
@@ -197,10 +290,27 @@ return view.extend({
 	 * LOID of an installation that never learned the option.
 	 */
 	o = s.taboption('authentication', form.Value, 'loid', _('LOID'));
+	/*
+	 * The field stays removable so a legacy password-only configuration can
+	 * save without one; the validator below is what requires it in LOID mode.
+	 */
 	o.rmempty = true;
 	o.depends('auth_mode', 'loid');
 	o.depends('auth_mode', '');
-	o.validate = asciiLength(1, 24);
+	o.validate = function(sectionId, value) {
+		var mode = this.section.formvalue(sectionId, 'auth_mode');
+
+		/*
+		 * LOID authentication without a LOID sends an all-zero credential and
+		 * always fails at the OLT. Requiring it here keeps that state out of
+		 * UCI; a line that authenticates by registration ID selects password
+		 * mode instead.
+		 */
+		if (mode === 'loid' && !value)
+			return _('LOID is required when LOID authentication is selected.');
+
+		return validatePrintableAscii(value, 1, 24);
+	};
 
 	o = s.taboption('authentication', form.Value, 'loid_password', _('LOID password'),
 		_('Leave empty for pure LOID authentication; set it only when the OLT asks for a password next to the LOID.'));
@@ -213,20 +323,19 @@ return view.extend({
 	/*
 	 * The registration ID is an authentication credential, so it belongs with the
 	 * LOID it competes with rather than next to the line's serial number. The
-	 * value still stored on the line is shown until it is saved here.
+	 * legacy xpon location is migrated by /etc/init.d/pon, so this field only
+	 * reads and writes the OMCI section.
 	 */
 	o = s.taboption('authentication', form.Value, 'registration_id', _('Registration-ID'));
-	o.password = true;
 	o.rmempty = true;
 	o.depends('auth_mode', 'password');
-	o.validate = asciiLength(1, 36);
-	o.cfgvalue = function(sectionId) {
-		var line = uci.get('pon', sectionId, 'line');
-
-		return uci.get('pon', sectionId, 'registration_id') ||
-			uci.get('pon', line, 'registration_id') || '';
+	o.validate = function(sectionId, value) {
+		return validateRegistrationId(value);
 	};
-	o.description = _('Optional; sent as all zeros when empty.');
+	o.cfgvalue = function(sectionId) {
+		return uci.get('pon', sectionId, 'registration_id') || '';
+	};
+	o.description = _('Leave empty to use the driver default. Enter none to send an all-zero Registration-ID.');
 
 	/*
 	 * The OMCC version tells the OLT which OMCI baseline the ONU speaks. The
@@ -247,11 +356,18 @@ return view.extend({
 	o.default = '0';
 	o.rmempty = true;
 
+	o = s.taboption('compatibility', form.Flag, 'disable_ctc_loid_auth', _('Hide CTC LOID Authentication (0xFFFA)'));
+	o.default = '0';
+	o.rmempty = true;
+
 	o = s.taboption('compatibility', form.Value, 'alloc_id_timeout', _('Alloc-ID wait timeout'));
 		o.datatype = 'uinteger';
 		o.placeholder = '30';
 		o.rmempty = true;
 		o.description = _('Seconds a data path may wait for PLOAM to assign its Alloc-ID before it is reported as failed. The ONU keeps waiting afterwards; 0 disables the timeout.');
+
+	o = s.taboption('compatibility', form.ListValue, 'loid_padding', _('LOID padding'));
+	configureLoidPadding(o);
 
 	s = m.section(form.TypedSection, 'oam', _('EPON OAM settings'),
 		_('The ONU identity reported over OAM is configured on the hardware identity page.'));
@@ -281,8 +397,18 @@ return view.extend({
 	o.validate = asciiLength(1, 12);
 	o.description = _('Enter the LOID password provided by your ISP. Leave empty if not required.');
 
+	o = s.option(form.ListValue, 'loid_padding', _('LOID padding'));
+	configureLoidPadding(o);
+	o.depends('operator', 'ctc');
+
 		return m.render().then(function(node) {
 			toggleModeSections(node, modeOption);
+			markPageTitle(node, 'key-round');
+			markSectionIcons(node, {
+				'pon-xpon': 'radio-tower',
+				'pon-omci': 'settings-2',
+				'pon-oam': 'settings-2'
+			});
 
 			return node;
 		});

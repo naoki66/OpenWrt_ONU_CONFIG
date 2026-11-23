@@ -19,6 +19,7 @@ mod security;
 use std::collections::{BTreeSet, VecDeque};
 use std::io;
 use std::path::Path;
+use std::time::Instant;
 
 use self::backend::DataPathBackend;
 use self::control::{start_server, StatusHub};
@@ -68,12 +69,27 @@ fn cache_insert(cache: &mut VecDeque<CachedResponse>, frame: &[u8], response: &R
     });
 }
 
+fn reconcile_provisioning(
+    backend: &mut DataPathBackend,
+    mib: &Mib,
+    status: &StatusHub,
+    cache: &mut VecDeque<CachedResponse>,
+) {
+    let provisioning = mib.provisioning_snapshot();
+    if backend.reconcile(&provisioning) {
+        // A new MAC epoch must not reuse responses from an older transaction.
+        cache.clear();
+    }
+    status.record_provisioning(provisioning, mib.data_path_graph(), backend.status());
+}
+
 pub fn run_agent(
     interface: &str,
     mut identity: IdentityConfig,
     control_socket: &Path,
 ) -> io::Result<()> {
-    let loid_configured = !identity.loid.is_empty();
+    let reported_loid = identity.loid_credentials().0.to_vec();
+    let loid_configured = !reported_loid.is_empty();
     let loid_auth = identity.auth_mode;
     /* Whether the OLT gets to see the ME it writes the LOID result into. */
     let ctc_loid_advertised = identity.advertise_ctc_loid_auth();
@@ -83,22 +99,12 @@ pub fn run_agent(
     if let Some(serial) = backend.active_serial_number()? {
         identity.serial_number = serial.to_vec();
     }
-    /*
-     * The remaining identity fields describe the unit itself, and the serial
-     * number has just been learned from the registration, so the vendor bytes
-     * can be taken from it.
-     */
+    // Use active serial bytes as the vendor default when available.
     identity.adopt_system_identity(&HostIdentity::detect());
-    /*
-     * What the OLT is about to read, and whether the vendor code was decided
-     * here: a vendor ID that follows the serial number can only be taken from
-     * it once the driver has latched that identity at line open.
-     */
     println!(
-        "OMCI identity: vendor_id={} vendor_id_configured={} model={} software_version={} serial_known={}",
+        "OMCI identity: vendor_id={} equipment_id={} software_version={} serial_known={}",
         String::from_utf8_lossy(&identity.vendor_id),
-        identity.vendor_id_configured,
-        String::from_utf8_lossy(&identity.model),
+        String::from_utf8_lossy(&identity.equipment_id),
         String::from_utf8_lossy(&identity.software_version),
         !identity.serial_number.is_empty()
     );
@@ -107,6 +113,7 @@ pub fn run_agent(
     let status = StatusHub::new(
         interface,
         loid_configured,
+        String::from_utf8_lossy(&reported_loid).into_owned(),
         loid_auth.name(),
         ctc_loid_advertised,
     );
@@ -124,34 +131,35 @@ pub fn run_agent(
     let mut unreachable_loid_requests = BTreeSet::<u8>::new();
 
     println!(
-        "OMCI agent started: interface={} control_socket={} loid_configured={} auth_mode={} ctc_loid_advertised={} omcc_version=0x{:02x} disable_enhanced_security={}",
+        "OMCI agent started: interface={} control_socket={} loid_configured={} loid_length={} auth_mode={} ctc_loid_advertised={} omcc_version=0x{:02x} disable_enhanced_security={}",
         interface,
         control_socket.display(),
         loid_configured,
+        reported_loid.len(),
         loid_auth.name(),
         ctc_loid_advertised,
         omcc_version,
         disable_enhanced_security
     );
 
+    let mut next_recheck = Instant::now() + backend.recheck_interval();
     loop {
-        if let Some(interval) = backend.recheck_interval() {
-            match socket.wait_readable(interval) {
-                Ok(true) => {}
-                Ok(false) => {
-                    // The kernel may have applied deferred paths since the last OMCI request.
-                    let provisioning = mib.provisioning_snapshot();
-                    backend.reconcile(&provisioning);
-                    status.record_provisioning(
-                        provisioning,
-                        mib.data_path_graph(),
-                        backend.status(),
-                    );
-                    continue;
-                }
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) => return Err(error),
+        // An absolute deadline cannot be postponed by requests or retransmissions.
+        if Instant::now() >= next_recheck {
+            if !socket.interface_present() {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotConnected,
+                    "OMCI interface was removed or replaced; agent must reattach",
+                ));
             }
+            reconcile_provisioning(&mut backend, &mib, &status, &mut cache);
+            next_recheck = Instant::now() + backend.recheck_interval();
+        }
+        match socket.wait_readable(next_recheck.saturating_duration_since(Instant::now())) {
+            Ok(true) => {}
+            Ok(false) => continue,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
         }
         let received = match socket.receive(&mut receive_buffer) {
             Ok(frame) => frame,
@@ -240,9 +248,7 @@ pub fn run_agent(
                     }
                 }
                 let attribute_value_changes = mib.take_attribute_value_changes();
-                let provisioning = mib.provisioning_snapshot();
-                backend.reconcile(&provisioning);
-                status.record_provisioning(provisioning, mib.data_path_graph(), backend.status());
+                reconcile_provisioning(&mut backend, &mib, &status, &mut cache);
                 cache_insert(&mut cache, received.bytes, &response);
                 (response, false, attribute_value_changes)
             }

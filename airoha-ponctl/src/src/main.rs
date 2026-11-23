@@ -2,7 +2,10 @@
 use std::env;
 use std::error::Error;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::Duration;
 
 mod netlink;
 mod status;
@@ -13,8 +16,15 @@ const NET_CLASS: &str = "/sys/class/net";
 const ARPHRD_NONE: &str = "65534";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const PROJECT_URL: &str = "https://github.com/pbs05/openwrt-pon-userspace/tree/main/airoha-ponctl";
+/// Line modes this build can select; the driver has no 1G mode entry, so GPON
+/// 2.5G/1.25G and EPON 1G/1G are not offered here.
+const SETTABLE_MODES: &str = "xgpon, xgspon, epon-10g-1g, epon-10g-10g";
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
+const EBUSY: i32 = 16;
+const BUSY_RETRIES: usize = 3;
+const BUSY_RETRY_DELAY: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Clone)]
 struct PonDevice {
@@ -24,12 +34,30 @@ struct PonDevice {
 }
 
 fn read_trimmed(path: &Path) -> Result<String> {
-    Ok(fs::read_to_string(path)?.trim().to_owned())
+    Ok(retry_while_busy(|| fs::read_to_string(path))?.trim().to_owned())
 }
 
 fn write_value(path: &Path, value: &str) -> Result<()> {
-    fs::write(path, format!("{value}\n"))?;
+    let payload = format!("{value}\n");
+    retry_while_busy(|| fs::write(path, &payload))?;
     Ok(())
+}
+
+/// The driver answers -EBUSY instead of waiting for state_lock while it
+/// re-initializes the line.  A save that lands inside that window should still
+/// succeed, so retry briefly before surfacing the busy state; every other
+/// error is reported immediately.
+fn retry_while_busy<T>(mut operation: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let mut attempt = 0;
+    loop {
+        match operation() {
+            Err(error) if error.raw_os_error() == Some(EBUSY) && attempt < BUSY_RETRIES => {
+                attempt += 1;
+                thread::sleep(BUSY_RETRY_DELAY);
+            }
+            result => return result,
+        }
+    }
 }
 
 fn discover_pon_devices() -> Result<Vec<PonDevice>> {
@@ -146,6 +174,10 @@ fn normalize_registration_id(input: &str) -> Result<String> {
     if input.is_empty() || input.eq_ignore_ascii_case("default") {
         return Ok("default".to_owned());
     }
+    /* The driver clears the pending credential on this explicit token. */
+    if input.eq_ignore_ascii_case("none") {
+        return Ok("none".to_owned());
+    }
 
     if let Some(raw) = input.strip_prefix("hex:") {
         if raw.len() == 72 && raw.bytes().all(|byte| byte.is_ascii_hexdigit()) {
@@ -164,7 +196,25 @@ fn normalize_registration_id(input: &str) -> Result<String> {
     Ok(hex_encode_padded(text.as_bytes(), 36))
 }
 
+fn add_registration_identity(device: &PonDevice, snapshot: &mut status::Snapshot) {
+    /*
+     * The netlink reply only carries the configured flags. Read the latched
+     * credential here so status can print the value the PLOAM message actually
+     * sends; older drivers lack the attribute and are skipped.
+     */
+    let Ok(value) = read_trimmed(&device.xpon_path.join("active_registration_id")) else {
+        return;
+    };
+
+    snapshot
+        .entry("registration".to_owned())
+        .or_default()
+        .insert("registration_id".to_owned(), status::Value::Text(value));
+}
+
 fn show_identity(device: &PonDevice) -> Result<()> {
+    let registration = read_trimmed(&device.xpon_path.join("registration_id"))?;
+
     println!(
         "serial_number: {}",
         read_trimmed(&device.xpon_path.join("serial_number"))?
@@ -173,10 +223,22 @@ fn show_identity(device: &PonDevice) -> Result<()> {
         "active_serial_number: {}",
         read_trimmed(&device.xpon_path.join("active_serial_number"))?
     );
-    println!(
-        "registration_id: {}",
-        read_trimmed(&device.xpon_path.join("registration_id"))?
-    );
+    println!("registration_id: {registration}");
+    /*
+     * registration_id above is the pending credential: it is armed when the
+     * line next starts. Print the latched one next to it so a value that has
+     * been stored but not yet transmitted cannot look like it is in use.
+     */
+    match read_trimmed(&device.xpon_path.join("active_registration_id")) {
+        Ok(active) => {
+            println!("active_registration_id: {active}");
+            println!(
+                "registration_id_pending_reload: {}",
+                if active == registration { "no" } else { "yes" }
+            );
+        }
+        Err(_) => println!("active_registration_id: unavailable"),
+    }
     Ok(())
 }
 
@@ -318,8 +380,8 @@ fn print_help() {
          \x20 ponctl [--device ponX] status [--json]\n\
          \x20 ponctl [--device ponX] control|identity\n\
          \x20 ponctl [--device ponX] mode [show]\n\
-         \x20 ponctl [--device ponX] mode set MODE\n\
-         \x20 ponctl [--device ponX] identity set [--serial SN] [--registration-id ID]\n\
+         \x20 ponctl [--device ponX] mode set MODE ({SETTABLE_MODES})\n\
+         \x20 ponctl [--device ponX] identity set [--serial SN] [--registration-id ID|none]\n\
          \x20 ponctl [--device ponX] data-path [show]\n\
          \x20 ponctl [--device ponX] igmp [show]\n\
          \x20 ponctl [--device ponX] igmp set [--enable 0|1] [--snooping 0|1] [--mld 0|1] [--fast-leave 0|1] [--mvlan 0|1] [--mvlan-strict 0|1]\n\
@@ -382,7 +444,8 @@ fn run() -> Result<()> {
     let device = select_pon_device(requested_device.as_deref())?;
     match command {
         "status" if arguments.len() == 1 || (arguments.len() == 2 && arguments[1] == "--json") => {
-            let snapshot = netlink::get_status(line_ifindex(&device)?)?;
+            let mut snapshot = netlink::get_status(line_ifindex(&device)?)?;
+            add_registration_identity(&device, &mut snapshot);
             if arguments.len() == 2 {
                 println!("{}", status::json(&snapshot));
             } else {
@@ -404,8 +467,9 @@ fn run() -> Result<()> {
             if arguments.len() != 3 {
                 return Err("mode set requires one mode name".into());
             }
-            let mode = LineMode::parse(&arguments[2])
-                .ok_or("mode must be gpon, xgpon, xgspon, epon-1g, epon-10g-1g, or epon-10g-10g")?;
+            let mode = LineMode::parse(&arguments[2]).ok_or_else(|| {
+                format!("mode must be {SETTABLE_MODES}; this build has no GPON 2.5G/1.25G or EPON 1G/1G line mode")
+            })?;
             netlink::set_line(line_ifindex(&device)?, mode)?;
             show_mode(&device)?;
         }

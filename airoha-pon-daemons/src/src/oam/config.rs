@@ -2,16 +2,15 @@
 
 use std::io;
 
-use crate::config::Section;
+use crate::config::{LoidPadding, Section};
 use crate::runtime::HostIdentity;
 
-/// Vendor code reported when neither the configuration nor the serial number
-/// names one.
+/// Vendor code reported while the serial number is not known yet.
 ///
 /// The CTC ONU serial number is reported as vendor bytes followed by the model
 /// code, so an unset vendor ID follows the serial number this ONU registers
 /// with instead of contradicting it.
-const VENDOR_ID_FALLBACK: &[u8] = b"OWRT";
+const VENDOR_ID_FALLBACK: &[u8] = b"ZTEG";
 
 /// Software version reported when the running image does not name itself.
 const SOFTWARE_VERSION_FALLBACK: &[u8] = b"OpenWrt";
@@ -21,14 +20,9 @@ pub struct OamConfig {
     pub operator: String,
     pub ctc_oui: [u8; 3],
     pub ctc_versions: Vec<u8>,
+    /// Resolved vendor ID reported over OAM.
     pub vendor_id: Vec<u8>,
-    /// Whether `vendor_id` came from the configuration.
-    ///
-    /// A vendor ID that follows the serial number has to keep following it: the
-    /// driver latches the registration identity when the line opens, which can
-    /// be after this agent starts, so the serial number may still be missing
-    /// when the identity is first adopted.
-    pub vendor_id_configured: bool,
+    vendor_id_override: Option<Vec<u8>>,
     pub model: Vec<u8>,
     pub equipment_id: Vec<u8>,
     pub hardware_version: Vec<u8>,
@@ -36,8 +30,10 @@ pub struct OamConfig {
     pub firmware_version: Vec<u8>,
     pub chipset_id: [u8; 8],
     pub loid: Vec<u8>,
+    pub(crate) loid_padding: LoidPadding,
     pub loid_password: Vec<u8>,
     pub ge_ports: u8,
+    pub active_serial_number: Option<[u8; 8]>,
 }
 
 impl Default for OamConfig {
@@ -47,7 +43,7 @@ impl Default for OamConfig {
             ctc_oui: [0x11, 0x11, 0x11],
             ctc_versions: vec![0x21, 0x30],
             vendor_id: Vec::new(),
-            vendor_id_configured: false,
+            vendor_id_override: None,
             model: b"AN75".to_vec(),
             equipment_id: b"AN75".to_vec(),
             hardware_version: b"AN7581".to_vec(),
@@ -55,8 +51,10 @@ impl Default for OamConfig {
             firmware_version: Vec::new(),
             chipset_id: [0x00, 0x00, 0x75, 0x81, 0x00, 0x00, 0x00, 0x00],
             loid: Vec::new(),
+            loid_padding: LoidPadding::Leading,
             loid_password: Vec::new(),
             ge_ports: 1,
+            active_serial_number: None,
         }
     }
 }
@@ -70,11 +68,11 @@ impl OamConfig {
     /// than pinned as constants. The CTC model and hardware fields are narrow
     /// fixed-width codes, so they keep their own defaults.
     pub fn adopt_system_identity(&mut self, host: &HostIdentity, serial: Option<&[u8; 8]>) {
-        if !self.vendor_id_configured {
-            self.vendor_id = serial
-                .map(|serial| serial[..4].to_vec())
-                .unwrap_or_else(|| VENDOR_ID_FALLBACK.to_vec());
-        }
+        self.vendor_id = self
+            .vendor_id_override
+            .clone()
+            .or_else(|| serial.map(|serial| serial[..4].to_vec()))
+            .unwrap_or_else(|| VENDOR_ID_FALLBACK.to_vec());
 
         let firmware = host
             .firmware
@@ -90,6 +88,8 @@ impl OamConfig {
 
     pub fn from_section(section: &Section) -> io::Result<Self> {
         let mut config = Self::default();
+        config.loid_padding = LoidPadding::from_section(section, config.loid_padding);
+        config.vendor_id_override = crate::runtime::vendor_id_override(section.option("vendor_id"));
 
         if let Some(value) = section.option("operator").filter(|value| !value.is_empty()) {
             config.operator = value.to_owned();
@@ -106,7 +106,6 @@ impl OamConfig {
             }
         }
         for (name, destination) in [
-            ("vendor_id", &mut config.vendor_id),
             ("model", &mut config.model),
             ("equipment_id", &mut config.equipment_id),
             ("hardware_version", &mut config.hardware_version),
@@ -119,10 +118,6 @@ impl OamConfig {
                 *destination = value.as_bytes().to_vec();
             }
         }
-        /* A vendor ID written into the configuration is a decision, an empty
-         * one is not: the serial number decides what the vendor code is. */
-        config.vendor_id_configured = !config.vendor_id.is_empty();
-
         if let Some(value) = section
             .option("chipset_id")
             .filter(|value| !value.is_empty())
@@ -158,19 +153,35 @@ impl OamConfig {
     pub fn ctc_enabled(&self) -> bool {
         self.operator == "ctc"
     }
+
+    pub fn onu_serial(&self, source_mac: [u8; 6]) -> [u8; 8] {
+        if let Some(serial) = self.active_serial_number {
+            return serial;
+        }
+
+        let mut serial = [0u8; 8];
+        /*
+         * The enhanced tree leaves vendor_id empty until adopt_system_identity
+         * fills it from the line identity; mirror that resolution chain here
+         * instead of assuming the upstream "OWRT" default.
+         */
+        let vendor = if self.vendor_id.is_empty() {
+            self.vendor_id_override
+                .clone()
+                .unwrap_or_else(|| VENDOR_ID_FALLBACK.to_vec())
+        } else {
+            self.vendor_id.clone()
+        };
+        serial[..4].copy_from_slice(&fixed_width(&vendor, 4));
+        serial[4..].copy_from_slice(&source_mac[2..]);
+        serial
+    }
 }
 
 pub fn fixed_width(value: &[u8], width: usize) -> Vec<u8> {
     let mut output = vec![0; width];
     let copied = value.len().min(width);
     output[..copied].copy_from_slice(&value[..copied]);
-    output
-}
-
-pub fn fixed_width_right(value: &[u8], width: usize) -> Vec<u8> {
-    let mut output = vec![0; width];
-    let copied = value.len().min(width);
-    output[width - copied..].copy_from_slice(&value[..copied]);
     output
 }
 
@@ -280,7 +291,7 @@ mod tests {
     }
 
     #[test]
-    fn a_configured_identity_is_never_overwritten() {
+    fn configured_vendor_id_and_versions_take_precedence() {
         let config = PonConfig::parse(
             "config oam 'line0_oam'\n\
              \toption line 'line0'\n\
@@ -324,9 +335,9 @@ mod tests {
         oam.adopt_system_identity(&HostIdentity::default(), None);
         assert_eq!(oam.vendor_id, VENDOR_ID_FALLBACK);
 
-        oam.adopt_system_identity(&HostIdentity::default(), Some(b"ZTEG\x10\x50\x2e\x88"));
+        oam.adopt_system_identity(&HostIdentity::default(), Some(b"GTKM\x10\x50\x2e\x88"));
 
-        assert_eq!(oam.vendor_id, b"ZTEG");
+        assert_eq!(oam.vendor_id, b"GTKM");
     }
 
     #[test]
@@ -344,5 +355,31 @@ mod tests {
         assert!(!oam.ctc_enabled());
         assert_eq!(oam.ctc_oui, OamConfig::default().ctc_oui);
         assert_eq!(oam.ctc_versions, OamConfig::default().ctc_versions);
+    }
+
+    #[test]
+    fn onu_serial_uses_active_line_identity() {
+        let mut config = OamConfig::default();
+        config.active_serial_number = Some(*b"HWTC1234");
+
+        assert_eq!(config.onu_serial([0; 6]), *b"HWTC1234");
+    }
+
+    #[test]
+    fn onu_serial_falls_back_to_vendor_and_mac() {
+        let mut config = OamConfig::default();
+
+        // The enhanced default follows adopt_system_identity: ZTEG until the
+        // line identity fills in the real vendor code.
+        assert_eq!(
+            config.onu_serial([0x02, 0x11, 0x22, 0x33, 0x44, 0x55]),
+            *b"ZTEG\x22\x33\x44\x55"
+        );
+
+        config.vendor_id = b"GEMK".to_vec();
+        assert_eq!(
+            config.onu_serial([0x02, 0x11, 0x22, 0x33, 0x44, 0x55]),
+            *b"GEMK\x22\x33\x44\x55"
+        );
     }
 }

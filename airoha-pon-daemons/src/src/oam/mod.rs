@@ -7,10 +7,11 @@ mod control;
 mod ctc;
 mod frame;
 mod ieee;
+mod recovery;
 
-use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::runtime::{active_serial, parent_interface_mac, parent_xpon_attribute, HostIdentity};
 use crate::transport::{line_is_down, PacketSocket, PACKET_OUTGOING};
@@ -22,8 +23,10 @@ use self::frame::{
     CODE_ORGANIZATION_SPECIFIC, CODE_VARIABLE_REQUEST, FLAGS_STABLE,
 };
 use self::ieee::IeeeSession;
+use self::recovery::{sync_service_ready, LinkMonitor};
 
 const RECEIVE_BUFFER_LEN: usize = 2048;
+const LINK_RECHECK_INTERVAL: Duration = Duration::from_secs(1);
 
 pub use self::config::OamConfig;
 
@@ -32,7 +35,9 @@ pub fn run_agent(interface: &str, mut config: OamConfig, control_socket: &Path) 
     /*
      * The vendor code follows the serial number the line registers with. A
      * driver that cannot report one leaves the identity at its own default
-     * instead of stopping the agent.
+     * instead of stopping the agent.  Upstream a903fcc additionally feeds the
+     * same serial into OamConfig.active_serial_number, which CTC leaf 0x0001
+     * reports as the 8-byte ONU serial; keep both consumers on one source.
      */
     let serial = match active_serial(interface) {
         Ok(serial) => serial,
@@ -41,19 +46,21 @@ pub fn run_agent(interface: &str, mut config: OamConfig, control_socket: &Path) 
             None
         }
     };
+    config.active_serial_number = serial;
     let mut serial = serial;
     let host = HostIdentity::detect();
     config.adopt_system_identity(&host, serial.as_ref());
     let socket = PacketSocket::open(interface)?;
     let service_ready = parent_xpon_attribute(interface, "service_ready")?;
     publish_service_ready(service_ready.as_deref(), false);
-    let mut published_service_ready = false;
+    let mut link = LinkMonitor::new(PathBuf::from(format!("/sys/class/net/{interface}")));
     let mut ieee = IeeeSession::new();
     let mut ctc = CtcSession::new();
     let status = StatusHub::new(
         interface,
         &config.operator,
         !config.loid.is_empty(),
+        String::from_utf8_lossy(&config.loid).into_owned(),
         ctc.snapshot(),
     );
     let _control_server = start_server(control_socket, status.clone())?;
@@ -67,15 +74,42 @@ pub fn run_agent(interface: &str, mut config: OamConfig, control_socket: &Path) 
     );
 
     loop {
+        let readable = match socket.wait_readable(LINK_RECHECK_INTERVAL) {
+            Ok(readable) => readable,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        if !socket.interface_present() {
+            return Err(io::Error::new(
+                io::ErrorKind::NotConnected,
+                "OAM interface was removed or replaced; agent must reattach",
+            ));
+        }
+        if link.refresh()? {
+            // Carrier loss does not necessarily produce ENETDOWN on AF_PACKET.
+            // Even a fast deregistration/reregistration needs fresh authentication.
+            reset_sessions(&mut ieee, &mut ctc, &status);
+            serial = None;
+            config.active_serial_number = None;
+            status.record_event(
+                "line",
+                "EPON registration changed; OAM sessions reset".to_owned(),
+            );
+        }
+        publish_service_ready(
+            service_ready.as_deref(),
+            link.is_up() && ctc.snapshot().authentication == "accepted",
+        );
         /*
          * The driver latches the registration identity when the line opens,
          * which can be after this agent starts: until the serial number is
          * there, the vendor code cannot be taken from it, so the identity is
          * adopted again as soon as it appears.
          */
-        if serial.is_none() {
+        if serial.is_none() && link.is_up() {
             if let Ok(Some(found)) = active_serial(interface) {
                 serial = Some(found);
+                config.active_serial_number = serial;
                 config.adopt_system_identity(&host, serial.as_ref());
                 println!(
                     "OAM identity: serial number latched, vendor_id={}",
@@ -83,10 +117,15 @@ pub fn run_agent(interface: &str, mut config: OamConfig, control_socket: &Path) 
                 );
             }
         }
+        if !readable {
+            continue;
+        }
         let received = match socket.receive(&mut receive_buffer) {
             Ok(frame) => frame,
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(error) if line_is_down(&error) && socket.interface_present() => {
+                reset_sessions(&mut ieee, &mut ctc, &status);
+                publish_service_ready(service_ready.as_deref(), false);
                 status.record_event("line", "PON control netdev is down".to_owned());
                 continue;
             }
@@ -164,16 +203,15 @@ pub fn run_agent(interface: &str, mut config: OamConfig, control_socket: &Path) 
             }
         };
         let ctc_snapshot = ctc.snapshot();
-        let current_service_ready = ctc_snapshot.authentication == "accepted";
-        if current_service_ready != published_service_ready {
-            publish_service_ready(service_ready.as_deref(), current_service_ready);
-            published_service_ready = current_service_ready;
-        }
+        let current_service_ready = link.is_up() && ctc_snapshot.authentication == "accepted";
+        publish_service_ready(service_ready.as_deref(), current_service_ready);
         status.update_ctc(ctc_snapshot);
 
         if let Some(response) = response {
             if let Err(error) = socket.send(&response) {
                 if line_is_down(&error) {
+                    reset_sessions(&mut ieee, &mut ctc, &status);
+                    publish_service_ready(service_ready.as_deref(), false);
                     status.record_event("line", "PON control netdev is down".to_owned());
                     continue;
                 }
@@ -185,10 +223,13 @@ pub fn run_agent(interface: &str, mut config: OamConfig, control_socket: &Path) 
 }
 
 fn publish_service_ready(path: Option<&Path>, ready: bool) {
-    let Some(path) = path else {
-        return;
-    };
-    if let Err(error) = fs::write(path, if ready { "1\n" } else { "0\n" }) {
+    if let Err(error) = sync_service_ready(path, ready) {
         println!("PON service LED state update failed: {error}");
     }
+}
+
+fn reset_sessions(ieee: &mut IeeeSession, ctc: &mut CtcSession, status: &StatusHub) {
+    *ieee = IeeeSession::new();
+    *ctc = CtcSession::new();
+    status.reset_sessions(ctc.snapshot());
 }
