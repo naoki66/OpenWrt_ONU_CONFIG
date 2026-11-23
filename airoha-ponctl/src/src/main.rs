@@ -16,9 +16,8 @@ const NET_CLASS: &str = "/sys/class/net";
 const ARPHRD_NONE: &str = "65534";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const PROJECT_URL: &str = "https://github.com/pbs05/openwrt-pon-userspace/tree/main/airoha-ponctl";
-/// Line modes this build can select; the driver has no 1G mode entry, so GPON
-/// 2.5G/1.25G and EPON 1G/1G are not offered here.
-const SETTABLE_MODES: &str = "xgpon, xgspon, epon-10g-1g, epon-10g-10g";
+/// Line modes exposed by the enhanced driver's six-mode ABI.
+const SETTABLE_MODES: &str = "gpon, xgpon, xgspon, epon-1g, epon-10g-1g, epon-10g-10g";
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -468,7 +467,7 @@ fn run() -> Result<()> {
                 return Err("mode set requires one mode name".into());
             }
             let mode = LineMode::parse(&arguments[2]).ok_or_else(|| {
-                format!("mode must be {SETTABLE_MODES}; this build has no GPON 2.5G/1.25G or EPON 1G/1G line mode")
+                format!("mode must be {SETTABLE_MODES}")
             })?;
             netlink::set_line(line_ifindex(&device)?, mode)?;
             show_mode(&device)?;

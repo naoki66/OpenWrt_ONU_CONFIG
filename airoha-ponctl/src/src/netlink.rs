@@ -87,15 +87,13 @@ pub enum LineMode {
 impl LineMode {
     /// Parse a line-mode name the CLI accepts.
     ///
-    /// GPON 2.5G/1.25G and EPON 1G/1G are not part of this build: the driver
-    /// carries no line mode for them, so asking for either is refused here
-    /// instead of failing later in the kernel.  Both stay reachable through
-    /// `from_id()` and `name()`, which is what a board already configured with
-    /// one of them needs to report its state.
+    /// Numeric IDs stay compatible with the kernel's six-mode ABI.
     pub fn parse(name: &str) -> Option<Self> {
         match name {
+            "gpon" => Some(Self::Gpon),
             "xgpon" => Some(Self::Xgpon),
             "xgspon" => Some(Self::Xgspon),
+            "epon-1g" => Some(Self::Epon1g),
             "epon-10g-1g" => Some(Self::Epon10g1g),
             "epon-10g-10g" => Some(Self::Epon10g10g),
             _ => None,
@@ -129,6 +127,31 @@ impl LineMode {
 pub struct LineState {
     pub configured: LineMode,
     pub active: Option<LineMode>,
+}
+
+#[cfg(test)]
+mod mode_tests {
+    use super::LineMode;
+
+    #[test]
+    fn all_six_modes_keep_the_kernel_abi() {
+        for (id, name) in [
+            (1, "gpon"),
+            (2, "xgpon"),
+            (3, "xgspon"),
+            (4, "epon-1g"),
+            (5, "epon-10g-1g"),
+            (6, "epon-10g-10g"),
+        ] {
+            let mode = LineMode::parse(name).expect("selectable line mode");
+            assert_eq!(mode as u8, id);
+            assert_eq!(LineMode::from_id(id), Some(mode));
+            assert_eq!(mode.name(), name);
+        }
+        assert_eq!(LineMode::parse("epon"), None);
+        assert_eq!(LineMode::from_id(0), None);
+        assert_eq!(LineMode::from_id(7), None);
+    }
 }
 
 struct NetlinkSocket(c_int);
