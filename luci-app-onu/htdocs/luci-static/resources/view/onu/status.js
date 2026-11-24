@@ -6,6 +6,7 @@
 'require poll';
 'require uci';
 'require view';
+'require view.onu.mode as ponMode';
 
 var STYLESHEET = 'view/onu/onu.css';
 var STYLESHEET_REV = '20261122a';
@@ -64,7 +65,7 @@ function getLineModes(item) {
 		configured: configured,
 		active: active,
 		shown: active || configured,
-		pending: line.mode_pending === true
+		pending: line.mode_pending === true || ponMode.needsReboot(line, configured)
 	};
 }
 
@@ -983,9 +984,9 @@ function modeRows(mode) {
 	return [
 		listRow(_('Current line mode'), modeLabel(mode.active)),
 		listRow(_('Configured line mode'), modeLabel(mode.configured)),
-		listRow(_('Configuration state'), !mode.active ? _('Line stopped') :
-			(mode.pending ? _('Takes effect after interface restart') : _('Applied')),
-			mode.pending && mode.active ? 'pending' : '')
+		listRow(_('Configuration state'), mode.pending ? _('System reboot required') :
+			(!mode.active ? _('Line stopped') : _('Applied')),
+			mode.pending ? 'pending' : '')
 	];
 }
 
@@ -1333,8 +1334,11 @@ function renderOam(item) {
 
 function renderStatus(data) {
 	var nodes = [];
+	var warning = ponMode.banner(data.lines);
 	var activeModes = {};
 	var registrations = {};
+	if (warning)
+		nodes.push(warning);
 
 	data.lines.forEach(function(item) {
 		var rendered = renderLine(item);

@@ -201,7 +201,9 @@ PKG_VERSION:=0.1.0
 # 52: add a link health card, cross-page VLAN checks and a quick setup; keep a
 #     user static relay address and make the downstream multicast flood opt-in.
 #     Translate health details using stable status codes and format arguments.
-PKG_RELEASE:=52
+# 53: explain that PON mode changes require a system reboot, show pending mode
+#     warnings and offer an explicit reboot confirmation after changes are applied.
+PKG_RELEASE:=53
 
 PKG_LICENSE:=Apache-2.0 GPL-2.0-only
 

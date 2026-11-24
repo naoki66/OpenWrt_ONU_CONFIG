@@ -7,6 +7,7 @@
 'require uci';
 'require ui';
 'require view';
+'require view.onu.mode as ponMode';
 
 var STYLESHEET = 'view/onu/onu.css';
 var STYLESHEET_REV = '20261122a';
@@ -527,7 +528,7 @@ return view.extend({
 		 * both ONU identity blocks.
 		 */
 		s = m.section(form.TypedSection, 'xpon', _('PON Mode'),
-			_('Line mode and registration identity take effect after the PON interface restarts.'));
+			_('Changing the PON line mode requires a system reboot. Save and apply the configuration before rebooting.'));
 		s.anonymous = true;
 		s.addremove = false;
 
@@ -540,7 +541,7 @@ return view.extend({
 		o.value('epon-1g', _('EPON 1G/1G'));
 		o.value('epon-10g-1g', _('10G-EPON 10G/1G'));
 		o.value('epon-10g-10g', _('10G-EPON 10G/10G'));
-		o.description = _('Choose the mode according to the carrier\'s requirements.');
+		o.description = _('Choose the mode according to the carrier\'s requirements. Changing it requires a system reboot; restarting the PON interface is insufficient.');
 		modeOption = o;
 
 		s = m.section(form.TypedSection, 'omci', _('ONU identity — OMCI'),
@@ -665,7 +666,7 @@ return view.extend({
 				'pon-pon_identity': 'cpu'
 			});
 
-			return node;
+			return ponMode.attach(node);
 		});
 	},
 

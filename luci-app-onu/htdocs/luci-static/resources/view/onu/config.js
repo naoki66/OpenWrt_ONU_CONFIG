@@ -4,6 +4,7 @@
 'require form';
 'require uci';
 'require view';
+'require view.onu.mode as ponMode';
 
 var STYLESHEET = 'view/onu/onu.css';
 var STYLESHEET_REV = '20261122a';
@@ -220,7 +221,7 @@ return view.extend({
 		s = m.section(form.TypedSection, 'xpon', _('PON Mode'));
 		s.anonymous = true;
 		s.addremove = false;
-		s.description = _('Line mode and registration identity take effect after the PON interface restarts.');
+		s.description = _('Changing the PON line mode requires a system reboot. Save and apply the configuration before rebooting.');
 
 		/*
 		 * The ONU class travels in the carrier ONU capability ME, and the
@@ -257,7 +258,7 @@ return view.extend({
 		o.value('epon-1g', _('EPON 1G/1G'));
 		o.value('epon-10g-1g', _('10G-EPON 10G/1G'));
 		o.value('epon-10g-10g', _('10G-EPON 10G/10G'));
-		o.description = _('Choose the mode according to the carrier\'s requirements.');
+		o.description = _('Choose the mode according to the carrier\'s requirements. Changing it requires a system reboot; restarting the PON interface is insufficient.');
 		modeOption = o;
 
 	s = m.section(form.TypedSection, 'omci', _('OMCI settings'),
@@ -407,7 +408,7 @@ return view.extend({
 				'pon-oam': 'settings-2'
 			});
 
-			return node;
+			return ponMode.attach(node);
 		});
 	}
 });
