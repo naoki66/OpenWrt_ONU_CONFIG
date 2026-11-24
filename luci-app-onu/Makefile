@@ -198,7 +198,9 @@ PKG_VERSION:=0.1.0
 # 48: add a read-only PPPoE diagnosis card with manual refresh.
 # 49: enable bridge-nf-filter-pppoe-tagged while bridging (PPPoE offload) and
 #     disable MAC learning on every downstream multicast VLAN port.
-PKG_RELEASE:=51
+# 57: share the four released mode choices and confirmed system reboot flow;
+#     GPON/1G EPON remain available only on keep-gpon-epon.
+PKG_RELEASE:=57
 
 PKG_LICENSE:=Apache-2.0 GPL-2.0-only
 

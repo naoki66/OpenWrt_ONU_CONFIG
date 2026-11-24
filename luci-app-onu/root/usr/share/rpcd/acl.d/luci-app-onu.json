@@ -28,7 +28,8 @@
 			"cgi-io": [ "upload" ],
 			"uci": [ "pon", "airoha-pon-debug", "onu-internet", "onu-iptv", "onu-voice" ],
 			"ubus": {
-				"file": [ "exec", "write" ]
+				"file": [ "exec", "write" ],
+				"system": [ "reboot" ]
 			},
 			"file": {
 				"/tmp/pon-board-data.bin": [ "write" ],

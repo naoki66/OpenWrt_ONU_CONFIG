@@ -881,8 +881,8 @@ msgstr "没有可用的存储目标。"
 msgid "Line stopped"
 msgstr "线路已停止"
 
-msgid "Takes effect after interface restart"
-msgstr "接口重启后生效"
+msgid "System reboot required"
+msgstr "需要重启系统"
 
 msgid "Stopped"
 msgstr "已停止"
@@ -941,8 +941,41 @@ msgstr "尚未下发"
 msgid "Read failed"
 msgstr "读取失败"
 
-msgid "Line mode and registration identity take effect after the PON interface restarts."
-msgstr "线路模式和注册身份在 PON 接口重启后生效。"
+msgid "Changing the PON line mode requires a system reboot. Save and apply the configuration before rebooting."
+msgstr "更改 PON 线路模式需要重启系统。请先保存并应用配置，再重启设备。"
+
+msgid "Choose the mode according to the carrier's requirements. Changing it requires a system reboot; restarting the PON interface is insufficient."
+msgstr "请按运营商要求选择模式。更改模式需要重启系统，仅重启 PON 接口无法生效。"
+
+msgid "Save and apply all pending changes before rebooting. Saving alone does not apply the selected PON mode."
+msgstr "请先保存并应用所有待处理的更改，再重启设备。仅点击“保存”不会使所选 PON 模式生效。"
+
+msgid "Reboot to apply PON mode?"
+msgstr "重启系统以应用 PON 模式？"
+
+msgid "The device will reboot and temporarily disconnect management and network services. The saved PON mode will be used after startup."
+msgstr "设备将重启，管理连接和网络服务会暂时中断。启动后将使用已保存并应用的 PON 模式。"
+
+msgid "Reboot later"
+msgstr "稍后重启"
+
+msgid "Reboot now"
+msgstr "立即重启"
+
+msgid "The selected PON mode differs from the current hardware mode. Save and apply the configuration, then reboot the device. Restarting the PON interface cannot change the line mode."
+msgstr "所选 PON 模式与当前硬件模式不同。请先保存并应用配置，再重启设备；重启 PON 接口无法切换线路模式。"
+
+msgid "Reboot to apply mode"
+msgstr "重启以应用模式"
+
+msgid "The reboot command failed with code %d"
+msgstr "重启命令执行失败，错误码为 %d"
+
+msgid "Rebooting…"
+msgstr "正在重启…"
+
+msgid "Waiting for device..."
+msgstr "正在等待设备恢复连接…"
 
 msgid "Last start error"
 msgstr "最近启动错误"

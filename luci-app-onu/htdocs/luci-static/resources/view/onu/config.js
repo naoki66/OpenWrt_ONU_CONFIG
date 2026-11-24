@@ -4,6 +4,7 @@
 'require form';
 'require uci';
 'require view';
+'require view.onu.mode as ponMode';
 
 var STYLESHEET = 'view/onu/onu.css';
 var STYLESHEET_REV = '20261118e';
@@ -220,7 +221,7 @@ return view.extend({
 		s = m.section(form.TypedSection, 'xpon', _('PON Mode'));
 		s.anonymous = true;
 		s.addremove = false;
-		s.description = _('Line mode and registration identity take effect after the PON interface restarts.');
+		s.description = _('Changing the PON line mode requires a system reboot. Save and apply the configuration before rebooting.');
 
 		/*
 		 * The ONU class travels in the carrier ONU capability ME, and the
@@ -249,18 +250,7 @@ return view.extend({
 		o.description = _('ONU class reported to the OLT in the capability ME: 0 SFU, 1 HGU (default), 2 SBU.');
 
 		o = s.option(form.ListValue, 'mode', _('Line mode'));
-		o.default = 'xgpon';
-		o.rmempty = false;
-		/*
-		 * GPON 2.5G/1.25G and EPON 1G/1G are masked out of this build: only the
-		 * 10G line modes are offered. Both values stay valid in the daemons, so a
-		 * board configured with either one still runs.
-		 */
-		o.value('xgpon', _('XG-PON 10G/2.5G'));
-		o.value('xgspon', _('XGS-PON 10G/10G'));
-		o.value('epon-10g-1g', _('10G-EPON 10G/1G'));
-		o.value('epon-10g-10g', _('10G-EPON 10G/10G'));
-		o.description = _('Choose the mode according to the carrier\'s requirements.');
+		ponMode.configureModeOption(o);
 		modeOption = o;
 
 	s = m.section(form.TypedSection, 'omci', _('OMCI settings'),
@@ -410,7 +400,7 @@ return view.extend({
 				'pon-oam': 'settings-2'
 			});
 
-			return node;
+			return ponMode.attach(node);
 		});
 	}
 });
