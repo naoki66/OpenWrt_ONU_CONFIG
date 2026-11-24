@@ -1153,8 +1153,23 @@
 
 /* Keep settings readable within their card at narrow widths and high zoom. */
 .onu-settings {
-	--onu-select-width: 16rem;
-	--onu-input-width: 18rem;
+	/* One measure for every single-line control. Selects, text fields and
+	 * secret fields used to be sized separately (16rem / 18rem / 18rem minus
+	 * the reveal button), so a column of mixed controls ended in three
+	 * different right edges. A single token gives the whole field column one
+	 * straight right boundary - the "align it straight" fix. */
+	--onu-field-width: 18rem;
+
+	/*
+	 * Argon reserves 23rem for the label column (12rem at this viewport) and
+	 * right-aligns its text. The longest label we actually ship measures
+	 * 112px, so that column wasted ~80px and every label's text started at a
+	 * different x - the "left side is ragged" complaint. Narrow the column to
+	 * fit real content and start-align the text, so all labels share one left
+	 * edge and the controls follow immediately after.
+	 */
+	--onu-label-width: 9rem;
+	--form-label-width: var(--onu-label-width);
 }
 
 .onu-settings,
@@ -1178,6 +1193,16 @@
 	line-height: 1.6;
 }
 
+/*
+ * Start-align the label text so every row begins on the same vertical line.
+ * Scoped inside the card's @container: below 40rem Argon already stacks the
+ * label above the field and sets text-align:start itself, so this is a no-op
+ * there - no extra narrow-screen rule needed.
+ */
+.onu-settings .cbi-value > .cbi-value-title {
+	text-align: start;
+}
+
 .onu-settings .cbi-value-title {
 	white-space: normal;
 	line-height: 1.5;
@@ -1194,25 +1219,35 @@
 	max-inline-size: 100%;
 }
 
-.onu-settings .cbi-value-field :is(select, .cbi-dropdown) {
-	width: var(--onu-select-width);
-	inline-size: var(--onu-select-width);
+/*
+ * All single-line controls share one width so their right edges line up,
+ * regardless of widget type. :is() keeps the four selectors at one specificity.
+ */
+.onu-settings .cbi-value-field :is(select, .cbi-dropdown, input.cbi-input-text, input.cbi-input-password) {
+	width: var(--onu-field-width);
+	inline-size: var(--onu-field-width);
 	min-width: 0;
 	max-width: 100%;
+	box-sizing: border-box;
 }
 
-.onu-settings .cbi-value-field :is(input.cbi-input-text, input.cbi-input-password),
+/* The reveal button is a sibling of the password input inside .control-group;
+ * the GROUP is the control that must match the field width, not the bare input. */
 .onu-settings .cbi-value-field .control-group:has(> .cbi-input-password) {
-	width: var(--onu-input-width);
-	inline-size: var(--onu-input-width);
+	width: var(--onu-field-width);
+	inline-size: var(--onu-field-width);
 	min-width: 0;
 	max-width: 100%;
+	box-sizing: border-box;
 }
 
+/* Inside that group the input flexes to fill what the reveal button leaves.
+ * box-sizing:border-box here keeps its border inside the flexed track. */
 .onu-settings .cbi-value-field .control-group > input.cbi-input-password {
 	flex: 1 1 0;
 	width: 0;
 	inline-size: 0;
+	box-sizing: border-box;
 }
 
 .onu-settings .cbi-section-table {
@@ -1229,8 +1264,16 @@
 	overflow-wrap: anywhere;
 }
 
+/*
+ * The service toggle keeps its accent line, but as an inset shadow rather
+ * than a border: a border adds 3px to the row's box and pushed this row's
+ * label 3px right of every other row (443 vs 440 on device). An inset shadow
+ * paints the identical line without occupying layout, so all label edges
+ * land on the same column.
+ */
 .onu-settings .onu-service-toggle {
-	border-inline-start: 3px solid var(--primary, #5e72e4);
+	border-inline-start: 0;
+	box-shadow: inset 3px 0 0 var(--primary, #5e72e4);
 }
 
 .onu-settings .onu-service-toggle .cbi-value-title {

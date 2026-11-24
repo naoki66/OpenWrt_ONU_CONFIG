@@ -8,7 +8,7 @@
 'require view.onu.fields as onuFields';
 
 var STYLESHEET = 'view/onu/onu.css';
-var STYLESHEET_REV = '20261125f';
+var STYLESHEET_REV = '20261125h';
 
 /* Fully qualified name of the protocol list: <config>.<section>.<option>. */
 var PROTOCOL_OPTION = 'onu-voice.config.protocol';
