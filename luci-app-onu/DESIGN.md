@@ -1,5 +1,105 @@
 # luci-app-onu 界面设计说明
 
+## ONU 身份页整合（2026-11-24）
+
+当前实现以本节为准；后文保留早期设计记录。hardware 和 config 已合并为
+`view/onu/identity.js`，菜单仅显示「ONU 身份」（`admin/onu/identity`）；旧路由与模块继续作为别名。
+
+- 线路区统一维护六种模式、运营商、ONU 类型和注册 SN。SN 直接保存到 `pon` 的 `xpon.serial_number`，
+  留空使用板载 SN，GPON 与 EPON 共用同一入口。
+- 协议卡片分为「认证 / 上报身份 / 兼容性」标签；按当前线路模式显示 OMCI 或 OAM。
+  两套表单均先渲染，切换后即刻显示已有值；不适用的选项跳过校验并保留存储值。
+- 板载身份区沿用字段校验、Flash 读回验证及完整镜像备份/恢复流程。合并后仍先采集板载字段，
+  再保存 UCI；纯 Flash 写入不触发空 UCI apply。虚拟板载字段不写入 UCI。
+- 保存后的表单重绘同样恢复协议卡片显隐和图标；模式修改仍需保存并应用后确认重启。
+- 从 EPON 选择空的「驱动默认模式」时，以表单的空值为准，同时切换卡片及校验规则；
+  仅在表单控件尚不存在时回退到存储值，避免显示 OMCI 却仍校验 OAM。
+- `airoha-pond` 订阅 `pon` 配置重载事件，利用 procd 的配置文件变更检测刷新代理；
+  应用认证及上报身份后进程也读取新值，避免只有 UCI 和内核生效而 OMCI/OAM 仍使用旧配置。
+- 协议修复跟进上游 `a903fcc`：CTC SN 叶子 `0x0001` 返回实际生效的 8 字节 SN，
+  不再返回组合身份块。厂商覆写不改已生效 SN；未读到 SN 时回退到厂商 ID 加 MAC 末四字节。
+  OAM 中不再由该叶子承载的型号、设备标识和硬件/软件版本仍保存，固件版本继续由 `0x0002` 上报。
+
+回归入口：`node --test tools/test-identity.cjs tools/test-mode-reboot.cjs`、
+`python3 tools/po-audit.py`、`python3 tools/check-duplicates.py`；协议测试运行
+`cargo test --manifest-path airoha-pon-daemons/src/Cargo.toml`。真实 OLT 注册和业务仍需上机验证。
+
+### 刷机与旧配置恢复
+
+页面合并不改变配置包名和字段存储：仍使用 `/etc/config/pon`，它已经在 `airoha-ponctl`
+的 conffiles 中。保留配置刷机可继续恢复该文件；清空配置刷机需用户先恢复其备份。
+
+`airoha-ponctl` 安装 `/etc/uci-defaults/70-pon-identity`，与 `pon` 的 start/reload 共用
+`/lib/functions/pon-identity.sh`。首次启动和之后导入旧配置再重载 PON 都会执行：
+
+- 旧 `xpon.registration_id` 移到该线路关联的 OMCI 段；现有非空新字段优先，`none` 仍表示显式清零。
+  UCI 把空字符串当作未设置，因此模板中的空新字段不会遮盖旧凭据。缺少关联 OMCI 段时保留旧字段。
+- 缺少/空 `auth_mode` 时沿用后端规则：有 LOID 则选 LOID，否则选 Password，不改显式选择。
+- `onu_type` 缺少/为空时接收有效的旧 `onu_capa`（0/1/2），保留旧别名和其它自定义字段。
+- 保留模式、注册 SN、两套凭据、厂商、版本、端口数和 LOID 补零配置。旧空模式在页面上显示
+  「驱动默认模式」，保存其它字段不会改成 XG-PON；缺失的 OAM 端口数沿用后端默认 1。
+- 仅有实际变更才提交，并先把本次原文件备份到 `/etc/pon.pre-identity-migration`（0600）。
+  存在用户暂存的 PON 修改则延后；写入、备份或提交失败会撤销本轮暂存，后续启动/重载可重试。
+
+LuCI 本身也可读取尚未迁移的字段，修改或清空 Registration-ID 时同步清理旧位置，避免凭据复活。
+迁移回归使用真实 OpenWrt UCI CLI：`bash airoha-ponctl/tests/identity-migration.sh`，覆盖旧字段、
+多线路和匿名段、重复运行、新值优先、备份权限、不泄露凭据、暂存变更及失败回滚。
+
+### XG2010G 实机回归（2026-11-24）
+
+部署到 `192.168.1.1` 的 Gemtek XG2010G（AN7581，aarch64/musl），固件为
+`ImmortalWrt naoki66 XG2010G 20261124-5b1c4628`。本轮热部署 LuCI、协议代理、
+初始化脚本和迁移库；通过旧配置恢复、首次启动入口及正常 PON 重载路径测试迁移，未重新刷写固件。
+
+按发布固件范围，只测试 XG-PON、XGS-PON、XE-PON 10/1、XE-PON 10/10。
+四种模式的 12 个有向切换全部通过（行表示切换前，列表示切换后）：
+
+| 从 / 到 | XG-PON | XGS-PON | XE-PON 10/1 | XE-PON 10/10 |
+| --- | --- | --- | --- | --- |
+| XG-PON | — | 通过 | 通过 | 通过 |
+| XGS-PON | 通过 | — | 通过 | 通过 |
+| XE-PON 10/1 | 通过 | 通过 | — | 通过 |
+| XE-PON 10/10 | 通过 | 通过 | 通过 | — |
+
+每步保存后调用 `reload_config`，确认配置模式更新、待重启标志置位，实际模式和 PCS 仍为原值；
+重启后配置模式、实际模式、PCS 一致，待重启标志清除、启动错误为 0，OMCI/OAM 选择正确。
+除模式外的整份 `pon` 配置每次均与原始备份的 UCI 输出哈希一致，包含两套凭据及自定义字段。
+单次恢复 SSH 与代理服务耗时 119.9–127.1 秒。明细保存在本地
+`.build/device-test-20261124/four-mode-results.json`。
+
+另外重复一次 XGS-PON→XG-PON，最终保留 XG-PON。四种模式下均确认内核实际 SN 与
+配置 SN 相同且无待重载 SN。XG-PON 下恢复旧 `onu_capa`、移除 `auth_mode` 后走正常
+PON 重载，迁移保留身份、生成私有备份、重复执行不变；测试结束后恢复完整原配置（模式保留 XG-PON）。
+认证方式保存后经 `reload_config` 能被 OMCI 代理读取，测试后恢复原认证配置；
+设备上 11 个关键部署文件的 SHA256 与最终部署包逐一一致。
+
+真实 UCI 的隔离迁移回归在设备及 WSL 均通过，并增加了四种发布模式的旧字段迁移、
+两套凭据保留、迁移结果与当前模式无关及重复运行不变的检查。
+设备无光信号，本轮结论覆盖配置、模式启动和协议进程；OLT 注册、加密及业务流量仍需接光验证。
+
+## 侧栏图标刷新修复（2026-11-24）
+
+六个 ONU 子菜单的图标原本随 ONU 视图动态加载；直接刷新普通 LuCI 页面时缺少样式。
+现将侧栏样式独立为 `htdocs/luci-static/resources/menu.d/onu.css`，所有选择器限定在
+`#mainmenu`。固件仓库通过现有的
+`patches/feeds/argon/ucode/template/themes/argon/102-head-menu-stylesheets.patch`
+修补上游 Argon 的 `head.ut`，在所有已登录页面的头部加载 `resources/menu.d/*.css`，
+按文件时间及大小生成缓存版本，无需等待视图脚本或 RPC。本包发布号为 `60`；
+主题继续来自 `jerrykuku/luci-theme-argon`，不依赖另建的主题 fork。
+
+固件侧沿用 `scripts/apply-feed-patches.sh` 和 `prepare-tmpinfo` 构建钩子。
+图标补丁在 Argon 3.1.4、3.2.0 均可应用并被重复执行识别；两版模板/菜单回归
+分别通过 9、17 项。当前 3.2.0 的原有默认配置补丁同步重基，保留其新增配置项。
+设备原始 `head.ut` 应用本补丁后已重新部署，实际 ucode 的 6 项渲染检查通过。
+
+ONU 内容样式继续按页加载，通过 CSS import 保留旧版主题访问 ONU 页面时的图标兼容；
+六个视图的样式缓存版本统一更新为 `20261124b`。登录页不加载菜单扩展。
+
+已部署到 `192.168.1.1`，保留界面备份 `/root/onu-icon-fix-20261124/before/ui.tar.gz`。
+设备实际 ucode 渲染 ONU 身份、状态总览、网络接口三类页面及其登录态共 6 项检查通过；
+主题模板与菜单回归 9 项、ONU 页面回归 26 项通过，8 个静态资源的 HTTP 内容与源码
+SHA256 一致，部署前后 `pon` 配置哈希相同。浏览器仍在登录页，连续刷新的视觉实测待登录。
+
 ## 0. 命名约定（2026-11-07 冻结）
 
 组件前缀统一为 `onu-*`，`pon-` 不再是组件前缀。这一层只覆盖**样式与 DOM 组件标识**：
@@ -425,12 +525,13 @@ EPON OAM 保留「ONU 短型号」（`model`），按 CTC OAM 单独上报固定
 | --- | --- | --- |
 | `vendor_id`（厂商 ID） | 注册所用序列号的前四个字节；无法取得时用 `ZTEG` | 对应 ONU-G 的厂商标识 |
 | `equipment_id`（设备标识） | `AN7581-XG-PON-ONU` | 与上游默认值一致，填入 ONU2-G Equipment ID |
-| `hardware_version`（硬件版本） | 板型名称 | 上报 SoC 名（`AN7581`）对 OLT 台账没有意义 |
-| `software_version`（软件版本，即主/备软件版本） | 当前镜像的发布版本（`/etc/openwrt_release`，如 `23.05.4`；开发版取 `DISTRIB_REVISION`） | ME 7 的两个 image 报同一个版本，占位写 `OpenWrt` 等于没有版本信息 |
+| `hardware_version`（硬件版本） | `V2.0` | 未设置和留空使用同一默认版本 |
+| `software_version`（软件版本，即主/备软件版本） | `V2.0` | ME 7 的两个 image 报同一个默认版本 |
 
-显式填写的身份字段始终优先。系统无法提供硬件版本或软件版本时，分别使用 `AN7581` 和 `OpenWrt`。
-OAM 侧同理只补 `software_version`、`firmware_version`，CTC 的 `model`、`hardware_version`、
-`chipset_id` 是定长编码，保持各自默认值。
+显式填写的身份字段始终优先。OMCI 和 OAM 的硬件版本、软件版本均默认 `V2.0`，
+OAM 独立的 `firmware_version` 也默认 `V2.0`，不再从板型或运行镜像推导这些版本。
+前端五个版本输入框以 `V2.0` 为占位符，并明确提示留空时的上报值。保留原有定长
+校验；CTC 的 `model`、`chipset_id` 保持各自默认值。
 
 > 驱动只在线路 opened 时才把 pending 身份锁存成 active（`airoha-xpon-main.c`
 > 的 `identity.active_identity = identity.pending_identity`），守护进程启动时读到的
@@ -913,12 +1014,33 @@ bridge fdb show br br-wanup
 
 ### IPTV 页
 
-两张卡片：`form.Map('onu-iptv')` → 两个 `NamedSection('config')`，**没有任何 tab**：
+表单仍是 `form.Map('onu-iptv')` → 两个 `NamedSection('config')`，**没有任何 tab**；`renderContents()` 之后在表单上方插入一张只读的链路健康卡片，所以页面上是三张卡片。这是对「两卡」约定的有意偏离：健康卡片只读、不写 UCI，回答的是「现在通不通」，与两张配置卡片不构成第三个编辑板块。
 
 | 卡片 | 内容 |
 | --- | --- |
-| 「交接与 VLAN」（`Hand-over and VLANs`） | PON interfaces（只读）、启用、透传方式、IPTV LAN 口 / Trunk 端口、上联设备、**IPTV 业务 VLAN、光猫组播 VLAN、IGMP 上行 VLAN（仅专用口）** |
-| 「IPv4 / IPv6 组播」 | 网桥 IGMP snooping / IGMP proxy / 组播查询器、网桥 MLD snooping / MLD proxy |
+| 「IPTV 链路健康」（`IPTV link health`，渲染后插入） | 三个指标瓦片（交接状态、下联 TX 速率、过滤器命中）+ 检查项键值列表 + 刷新 / 重新应用交接；数据来自 `/usr/libexec/iptv-status status`，每 10 秒轮询，页面隐藏时跳过 |
+| 「交接与 VLAN」（`Hand-over and VLANs`） | PON 上联（只读）、快速设置、启用、透传方式、IPTV LAN 口 / Trunk 端口、**IPTV 业务 VLAN、光猫组播 VLAN、IGMP 上行 VLAN（仅专用口）** |
+| 「IPv4 / IPv6 组播」 | 网桥 IGMP snooping / 组播泛洪 / IGMP proxy / 组播查询器；MLD snooping / MLD proxy 收进「高级组播」折叠 |
+
+> **PKG_RELEASE 52 起的页面补充。** 「快速设置」只切换透传方式与组播查询器，不写入任何 VLAN 号；
+> VLAN 仍按运营商要求手填。`mcast_flood` 默认关闭，只在单线复用且配置了独立光猫组播 VLAN 时出现，
+> 打开后 `iptv-trunk-multicast` 把下联口设为 `mcast_flood on mcast_router 1`，用于直播约四分钟后
+> 中断的线路。健康卡片的检查项 id 固定为 `config` / `mux-up1` / `br-mux-1` / `mux-dn1` / `filter` /
+> `mux-mc1` / `relay-zone` / `fdb`；专用口模式下同一组 id 描述 `br-iptv` 与该模式的下联口。
+> 三个 VLAN 字段与语音 VLAN 的冲突在页面保存前就会拦下（后端 `check_voice_vlan()` 仍是最后一道）。
+
+> **2026-11-24 XG2010G 实机复验。** `rc.common` 的实际入口是 `restart()`，没有
+> `restart_service()` 钩子；已验证删除 nft 表与 `mux-mc1` 后 restart 能恢复交接。
+> 健康脚本读取 `brport/multicast_flood`，下联 RX 表示机顶盒发来的流量，TX 用于页面下联速率；
+> 无载波显示待检查，端口必须属于目标网桥，无独立组播 VLAN 的 trunk 不要求分流过滤表。
+> 页面在 `renderContents()` 后重建附加控件，保存与重置保留健康卡片；隐藏字段使用 `retain`
+> 保留原配置。实机未接光纤，未覆盖运营商 A/B 认证、真实节目流及长时间播放。
+>
+> 健康脚本为每条检查补充稳定的 `code` 与 `args`，LuCI 使用中文翻译模板格式化；
+> `detail` 保留原始诊断文字，供命令行和未知消息回退使用。链路状态、配置错误、
+> 过滤器与下联设备详情均由页面翻译，接口名、VLAN 号和 MAC 地址保持原值。
+> `node tests/iptv-i18n.js` 检查本页译文覆盖与诊断格式；`tests/iptv-status.sh`
+> 在空网络命名空间中检查状态码、参数和 JSON 转义。
 
 > **PKG_RELEASE 29 起拆成两张卡片。** 26 起是一个平铺卡片、中间夹一行 `IPv4 / IPv6 multicast`
 > （`form.DummyValue`，`cfgvalue` 返回空串，只看标签）作分隔。那行只是标签列的一行文字，读起来
@@ -1123,6 +1245,7 @@ L2B 表项的入口和出口 VLAN 与报告所用 VLAN 一致；不会为新频�
 | `Makefile` | 新增 `+firewall4 +kmod-nft-bridge +omcproxy` 依赖（IPTV 迁入），本次再加 `+kmod-nft-offload +ppp-mod-pppoe`（卸载与拨号），`PKG_RELEASE` 6 → 7 |
 | `po/zh_Hans/onu.po` | 新增与更新译文，并入原 `iptv.po`；补齐单线复用与组播转单播的 27 条译文；本次再补上网业务页约 26 条（上网方式 / 桥接 / 系统拨号 / Internet VLAN / LAN ports / 硬件卸载 / Derived devices 等） |
 | `luci-app-iptv/` | 整包删除 |
+| `root/usr/libexec/iptv-status`、`root/usr/libexec/iptv-trunk-multicast`、`root/etc/init.d/iptv`、`view/onu/iptv.js`、`view/onu/onu.css`、`root/etc/config/onu-iptv` | **PKG_RELEASE 52**：新增链路健康脚本（`status` 只读 / `fix` 重新同步交接，输出单行 JSON，ACL 只授权这两个子命令）；`iptv.js` 增加 PON 上联只读行、跨页语音 VLAN 校验、快速拓扑预设、高级组播折叠与健康卡片；`mcast_flood`（默认 0）由 `iptv-trunk-multicast` 落实为下联口 `mcast_flood on mcast_router 1`；`init.d/iptv` 覆盖 `restart()` 走 `iptv-apply restart`，避免 `rc.common` 的 restart 落到 boot 路径；`iptv-apply` 新增 `capture_static_address()`，重写受管段前保留用户手填的静态地址 |
 
 > 硬件身份页的依赖条件从「存在 `/tmp/pon-board-identity.available`」放宽为「存在 `pon` 配置」，
 > 否则合并后没有板级身份的机型会整个丢掉 ONU 身份入口。板级身份与校准数据各自独立降级：

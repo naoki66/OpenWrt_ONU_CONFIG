@@ -6,6 +6,12 @@
 An OpenWrt userspace stack for Airoha PON SoCs (EN75xx): an OMCI/OAM agent, line control,
 diagnostics, and a top-level **ONU** LuCI menu for identity, authentication, internet, IPTV, VoIP and LAN hosts.
 
+`keep-gpon-epon` 跟进 `main`，额外开放实验性的 `gpon`、`epon-1g` 模式；
+六种模式沿用内核编号 1–6。必须搭配固件及增强驱动仓库的同名分支，
+包含支持低速档位的 PCS 内核补丁。2026-11-24 完成编译和软件回归，
+XG2010G 尚未接光验证注册、加密及业务。首次启动后的线路模式保持锁定，
+修改模式后需重启设备。
+
 > Fork 自 [pbs05/openwrt-pon-userspace](https://github.com/pbs05/openwrt-pon-userspace)，之后做了大量
 > 重构与扩展（分叉点 `cce9d75`）。
 > Forked from [pbs05/openwrt-pon-userspace](https://github.com/pbs05/openwrt-pon-userspace) and heavily
@@ -23,17 +29,24 @@ diagnostics, and a top-level **ONU** LuCI menu for identity, authentication, int
 | `airoha-pond` | 0.3.0 | OMCI（GPON/XG/XGS-PON）与 OAM（EPON/10G-EPON）协议代理 / OMCI and OAM agent |
 | `airoha-ponctl` | 0.2.0 | 线路模式、身份、状态与数据通路配置 / Line control |
 | `airoha-pon-debug` | 0.1.0 | 状态、日志与抓包诊断 / Diagnostics and capture |
-| `luci-app-onu` | 0.1.0 | ONU 菜单：状态、硬件身份、认证、上网、IPTV、语音、内网主机、诊断 / LuCI ONU menu |
+| `luci-app-onu` | 0.1.0 | ONU 菜单：状态、ONU 身份、上网、IPTV、语音、诊断 / LuCI ONU menu |
 | `luci-app-pon-status` | 0.1.0 | 状态概览页 PON 卡片：光模块指标、端口速率、连接卸载数 / PON card on the status overview page |
 
 ## 主要特性 / Highlights
 
 - **认证模式**：LOID 与 Password（Registration-ID）显式区分；默认上报 CTC LOID ME，可在兼容性设置中隐藏。
   / Explicit LOID vs Password auth; the CTC LOID ME is advertised by default and can be hidden in Compatibility.
-- **顶级 ONU 菜单**（`admin/onu`）八个子页，不依赖 UCI/rpcd 状态始终可见，完整简体中文翻译。
-  / A top-level ONU node with eight pages, always registered, fully localized into Simplified Chinese.
-- **硬件身份**：Flash 身份字段（SN/MAC）就地改写，与板级身份镜像整份备份/写入同一入口。
-  / In-place Flash identity editing plus full-image backup/restore.
+- **顶级 ONU 菜单**（`admin/onu`）六个子页，不依赖 UCI/rpcd 状态始终可见，完整简体中文翻译。
+  / A top-level ONU node with six pages, always registered, fully localized into Simplified Chinese.
+- **ONU 身份**（`admin/onu/identity`）：合并 hardware 与 config，统一配置线路模式、注册 SN、
+  认证、协议身份和兼容选项；同页编辑 Flash 身份字段（SN/MAC）及备份/恢复完整板级镜像。
+  旧的 hardware/config 地址仍可访问。
+  / One editor for line mode, registration SN, credentials, protocol identity and compatibility,
+  plus in-place Flash identity editing and full-image backup/restore. Legacy URLs remain available.
+- **旧配置兼容**：继续使用 `/etc/config/pon`（保留配置刷机时随备份恢复），首次启动或 PON 重载时
+  自动迁移旧 Registration-ID、认证模式及 `onu_capa`。迁移前备份到
+  `/etc/pon.pre-identity-migration`（权限 0600）；保留线路模式、SN、LOID、版本与自定义字段。
+  / First boot and PON reload migrate legacy options in place with a private backup. Existing line settings remain intact.
 - **上网**：桥接 / DHCP / PPPoE 三种上联与业务 VLAN；nftables EtherType 过滤、stock WAN 可逆停泊、
   PPE flowtable 硬件卸载。
   / Bridge, DHCP or PPPoE uplink with EtherType filtering, reversible WAN parking and PPE offload.
@@ -70,6 +83,9 @@ diagnostics, and a top-level **ONU** LuCI menu for identity, authentication, int
   / Added internet and voice pages with backends; expanded IPTV.
 - 重构硬件身份页与 Argon 风格状态页；协议代理新增 `auth_mode` 并修正空 LOID 误上报。
   / Reworked hardware/status pages; added `auth_mode` and fixed empty-LOID advertisement.
+- 2026-11-24 核对上游 main（最新 `a903fcc`，2026-11-16），恢复 CTC `0x0001` 叶子的
+  8 字节实际注册 SN 应答，保留本地 V2.0 默认值、厂商配置及链路恢复逻辑。
+  / Restored upstream active-serial reporting in CTC leaf 0x0001 while retaining local identity defaults and recovery.
 
 ## 致谢 / Acknowledgments
 

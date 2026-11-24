@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 use crate::config::{LoidPadding, Section};
-use crate::runtime::HostIdentity;
+use crate::runtime::DEFAULT_IDENTITY_VERSION;
 
 /// Vendor code reported while the serial number is not known yet.
 ///
@@ -10,14 +10,8 @@ use crate::runtime::HostIdentity;
 /// the vendor on every line that has one.
 const VENDOR_ID_FALLBACK: &[u8] = b"ZTEG";
 
-/// Software version reported when the running image does not name itself.
-const SOFTWARE_VERSION_FALLBACK: &[u8] = b"OpenWrt";
-
 /// Default value for the 20-byte ONU2-G Equipment ID.
 const DEFAULT_EQUIPMENT_ID: &[u8] = b"AN7581-XG-PON-ONU";
-
-/// Hardware version reported when the board does not name itself.
-const HARDWARE_VERSION_FALLBACK: &[u8] = b"AN7581";
 
 /// How the operator authenticates this line.
 ///
@@ -177,9 +171,9 @@ pub struct IdentityConfig {
     pub vendor_id: Vec<u8>,
     pub vendor_id_override: Option<Vec<u8>>,
     pub equipment_id: Vec<u8>,
-    /// Empty follows the board model.
+    /// Unset or empty uses V2.0.
     pub hardware_version: Vec<u8>,
-    /// Empty follows the firmware version of the running image.
+    /// Unset or empty uses V2.0 for both software images.
     pub software_version: Vec<u8>,
     pub loid: Vec<u8>,
     pub(crate) loid_padding: LoidPadding,
@@ -200,8 +194,8 @@ impl Default for IdentityConfig {
             vendor_id: Vec::new(),
             vendor_id_override: None,
             equipment_id: DEFAULT_EQUIPMENT_ID.to_vec(),
-            hardware_version: Vec::new(),
-            software_version: Vec::new(),
+            hardware_version: DEFAULT_IDENTITY_VERSION.to_vec(),
+            software_version: DEFAULT_IDENTITY_VERSION.to_vec(),
             loid: Vec::new(),
             loid_padding: LoidPadding::Trailing,
             loid_password: Vec::new(),
@@ -380,26 +374,18 @@ impl IdentityConfig {
         }
     }
 
-    /// Fill the fields this configuration left empty from the unit that runs it.
-    ///
-    /// Keep configured overrides; otherwise use the serial and host identity.
-    pub fn adopt_system_identity(&mut self, host: &HostIdentity) {
+    /// Resolve the serial-derived vendor and ensure unset versions are V2.0.
+    pub fn resolve_identity(&mut self) {
         self.vendor_id = self
             .vendor_id_override
             .clone()
             .or_else(|| self.serial_vendor_id())
             .unwrap_or_else(|| VENDOR_ID_FALLBACK.to_vec());
         if self.hardware_version.is_empty() {
-            self.hardware_version = host
-                .model
-                .clone()
-                .unwrap_or_else(|| HARDWARE_VERSION_FALLBACK.to_vec());
+            self.hardware_version = DEFAULT_IDENTITY_VERSION.to_vec();
         }
         if self.software_version.is_empty() {
-            self.software_version = host
-                .firmware
-                .clone()
-                .unwrap_or_else(|| SOFTWARE_VERSION_FALLBACK.to_vec());
+            self.software_version = DEFAULT_IDENTITY_VERSION.to_vec();
         }
     }
 
@@ -495,15 +481,12 @@ mod tests {
         assert!(identity.vendor_id.is_empty());
         assert!(identity.loid.is_empty());
 
-        identity.adopt_system_identity(&HostIdentity {
-            model: Some(b"Gemtek XG2010G".to_vec()),
-            firmware: Some(b"23.05.4".to_vec()),
-        });
+        identity.resolve_identity();
 
         assert_eq!(identity.vendor_id, b"GTKM");
         assert_eq!(identity.equipment_id, b"AN7581-XG-PON-ONU");
-        assert_eq!(identity.hardware_version, b"Gemtek XG2010G");
-        assert_eq!(identity.software_version, b"23.05.4");
+        assert_eq!(identity.hardware_version, b"V2.0");
+        assert_eq!(identity.software_version, b"V2.0");
         // The eight ASCII digits of the serial are the four binary serial bytes.
         assert_eq!(identity.onu_g_serial(), b"GTKM\x12\x34\x56\x78");
     }
@@ -523,10 +506,7 @@ mod tests {
         let mut identity =
             IdentityConfig::from_section(config.linked_section("omci", "line0").unwrap());
 
-        identity.adopt_system_identity(&HostIdentity {
-            model: Some(b"Gemtek XG2010G".to_vec()),
-            firmware: Some(b"23.05.4".to_vec()),
-        });
+        identity.resolve_identity();
 
         assert_eq!(identity.vendor_id, b"ABCD");
         assert_eq!(identity.equipment_id, b"NAME-PLATE");
@@ -535,17 +515,15 @@ mod tests {
     }
 
     #[test]
-    fn a_unit_that_cannot_name_itself_keeps_the_placeholders() {
-        // Nothing configured and nothing readable: the placeholders are the last
-        // resort so the attributes are never blank.
+    fn missing_uci_versions_default_to_v2_0() {
         let mut identity = IdentityConfig::default();
 
-        identity.adopt_system_identity(&HostIdentity::default());
+        identity.resolve_identity();
 
         assert_eq!(identity.vendor_id, VENDOR_ID_FALLBACK);
         assert_eq!(identity.equipment_id, DEFAULT_EQUIPMENT_ID);
-        assert_eq!(identity.hardware_version, HARDWARE_VERSION_FALLBACK);
-        assert_eq!(identity.software_version, SOFTWARE_VERSION_FALLBACK);
+        assert_eq!(identity.hardware_version, b"V2.0");
+        assert_eq!(identity.software_version, b"V2.0");
         assert_eq!(identity.onu_g_serial(), b"ZTEG\0\0\0\0");
     }
 
@@ -558,7 +536,7 @@ mod tests {
             ..IdentityConfig::default()
         };
 
-        identity.adopt_system_identity(&HostIdentity::default());
+        identity.resolve_identity();
 
         assert_eq!(identity.vendor_id, b"HWTC");
         assert_eq!(identity.onu_g_serial(), b"HWTC\0\x12\x34\x56");
@@ -571,11 +549,11 @@ mod tests {
         // must not survive once the serial number does arrive.
         let mut identity = IdentityConfig::default();
 
-        identity.adopt_system_identity(&HostIdentity::default());
+        identity.resolve_identity();
         assert_eq!(identity.vendor_id, VENDOR_ID_FALLBACK);
 
         identity.serial_number = b"ZTEG\x10\x50\x2e\x88".to_vec();
-        identity.adopt_system_identity(&HostIdentity::default());
+        identity.resolve_identity();
 
         assert_eq!(identity.vendor_id, b"ZTEG");
         assert_eq!(identity.onu_g_serial(), b"ZTEG\x10\x50\x2e\x88");

@@ -8,7 +8,7 @@
 'require view';
 
 var STYLESHEET = 'view/onu/onu.css';
-var STYLESHEET_REV = '20261118e';
+var STYLESHEET_REV = '20261124b';
 
 /*
  * The names internet-apply derives from this page. Keeping them here mirrors

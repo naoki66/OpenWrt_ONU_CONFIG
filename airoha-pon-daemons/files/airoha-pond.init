@@ -66,3 +66,7 @@ stop_service() {
 	config_foreach stop_control_device oam
 	rm -f /var/run/airoha-pond.*.sock
 }
+
+service_triggers() {
+	procd_add_reload_trigger pon
+}

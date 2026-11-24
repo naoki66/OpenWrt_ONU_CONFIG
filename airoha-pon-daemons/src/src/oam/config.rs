@@ -3,17 +3,12 @@
 use std::io;
 
 use crate::config::{LoidPadding, Section};
-use crate::runtime::HostIdentity;
+use crate::runtime::DEFAULT_IDENTITY_VERSION;
 
 /// Vendor code reported while the serial number is not known yet.
 ///
-/// The CTC ONU serial number is reported as vendor bytes followed by the model
-/// code, so an unset vendor ID follows the serial number this ONU registers
-/// with instead of contradicting it.
+/// An unset vendor ID follows the serial number this ONU registers with.
 const VENDOR_ID_FALLBACK: &[u8] = b"ZTEG";
-
-/// Software version reported when the running image does not name itself.
-const SOFTWARE_VERSION_FALLBACK: &[u8] = b"OpenWrt";
 
 #[derive(Clone, Debug)]
 pub struct OamConfig {
@@ -46,9 +41,9 @@ impl Default for OamConfig {
             vendor_id_override: None,
             model: b"AN75".to_vec(),
             equipment_id: b"AN75".to_vec(),
-            hardware_version: b"AN7581".to_vec(),
-            software_version: Vec::new(),
-            firmware_version: Vec::new(),
+            hardware_version: DEFAULT_IDENTITY_VERSION.to_vec(),
+            software_version: DEFAULT_IDENTITY_VERSION.to_vec(),
+            firmware_version: DEFAULT_IDENTITY_VERSION.to_vec(),
             chipset_id: [0x00, 0x00, 0x75, 0x81, 0x00, 0x00, 0x00, 0x00],
             loid: Vec::new(),
             loid_padding: LoidPadding::Leading,
@@ -60,29 +55,22 @@ impl Default for OamConfig {
 }
 
 impl OamConfig {
-    /// Fill the fields this configuration left empty from the unit that runs it.
-    ///
-    /// `serial` is the serial number the line registers with, whose first four
-    /// bytes are the vendor code the CTC ONU serial number carries; the software
-    /// versions belong to the running image and are read from the system rather
-    /// than pinned as constants. The CTC model and hardware fields are narrow
-    /// fixed-width codes, so they keep their own defaults.
-    pub fn adopt_system_identity(&mut self, host: &HostIdentity, serial: Option<&[u8; 8]>) {
+    /// Resolve the vendor from the line serial and use V2.0 for unset versions.
+    pub fn resolve_identity(&mut self, serial: Option<&[u8; 8]>) {
         self.vendor_id = self
             .vendor_id_override
             .clone()
             .or_else(|| serial.map(|serial| serial[..4].to_vec()))
             .unwrap_or_else(|| VENDOR_ID_FALLBACK.to_vec());
 
-        let firmware = host
-            .firmware
-            .clone()
-            .unwrap_or_else(|| SOFTWARE_VERSION_FALLBACK.to_vec());
-        if self.software_version.is_empty() {
-            self.software_version = firmware.clone();
-        }
-        if self.firmware_version.is_empty() {
-            self.firmware_version = firmware;
+        for version in [
+            &mut self.hardware_version,
+            &mut self.software_version,
+            &mut self.firmware_version,
+        ] {
+            if version.is_empty() {
+                *version = DEFAULT_IDENTITY_VERSION.to_vec();
+            }
         }
     }
 
@@ -154,17 +142,13 @@ impl OamConfig {
         self.operator == "ctc"
     }
 
+    /// CTC leaf 0x0001 carries the active 8-byte registration serial.
     pub fn onu_serial(&self, source_mac: [u8; 6]) -> [u8; 8] {
         if let Some(serial) = self.active_serial_number {
             return serial;
         }
 
         let mut serial = [0u8; 8];
-        /*
-         * The enhanced tree leaves vendor_id empty until adopt_system_identity
-         * fills it from the line identity; mirror that resolution chain here
-         * instead of assuming the upstream "OWRT" default.
-         */
         let vendor = if self.vendor_id.is_empty() {
             self.vendor_id_override
                 .clone()
@@ -261,11 +245,12 @@ mod tests {
     }
 
     #[test]
-    fn empty_uci_values_are_filled_from_the_unit() {
+    fn empty_uci_versions_default_to_v2_0() {
         let config = PonConfig::parse(
             "config oam 'line0_oam'\n\
              \toption line 'line0'\n\
              \toption vendor_id ''\n\
+             \toption hardware_version ''\n\
              \toption software_version ''\n\
              \toption firmware_version ''\n\
              \toption chipset_id ''\n",
@@ -277,17 +262,12 @@ mod tests {
         assert_eq!(oam.chipset_id, [0x00, 0x00, 0x75, 0x81, 0, 0, 0, 0]);
         assert!(oam.vendor_id.is_empty());
 
-        oam.adopt_system_identity(
-            &HostIdentity {
-                model: Some(b"Gemtek XG2010G".to_vec()),
-                firmware: Some(b"23.05.4".to_vec()),
-            },
-            Some(b"GTKM\x12\x34\x56\x78"),
-        );
+        oam.resolve_identity(Some(b"GTKM\x12\x34\x56\x78"));
 
         assert_eq!(oam.vendor_id, b"GTKM");
-        assert_eq!(oam.software_version, b"23.05.4");
-        assert_eq!(oam.firmware_version, b"23.05.4");
+        assert_eq!(oam.hardware_version, b"V2.0");
+        assert_eq!(oam.software_version, b"V2.0");
+        assert_eq!(oam.firmware_version, b"V2.0");
     }
 
     #[test]
@@ -296,6 +276,7 @@ mod tests {
             "config oam 'line0_oam'\n\
              \toption line 'line0'\n\
              \toption vendor_id 'ABCD'\n\
+             \toption hardware_version 'V1.0'\n\
              \toption software_version 'V1.0.0'\n\
              \toption firmware_version 'V1.0.0'\n",
         )
@@ -303,15 +284,10 @@ mod tests {
         let mut oam =
             OamConfig::from_section(config.linked_section("oam", "line0").unwrap()).unwrap();
 
-        oam.adopt_system_identity(
-            &HostIdentity {
-                model: Some(b"Gemtek XG2010G".to_vec()),
-                firmware: Some(b"23.05.4".to_vec()),
-            },
-            Some(b"GTKM\x12\x34\x56\x78"),
-        );
+        oam.resolve_identity(Some(b"GTKM\x12\x34\x56\x78"));
 
         assert_eq!(oam.vendor_id, b"ABCD");
+        assert_eq!(oam.hardware_version, b"V1.0");
         assert_eq!(oam.software_version, b"V1.0.0");
         assert_eq!(oam.firmware_version, b"V1.0.0");
     }
@@ -320,10 +296,12 @@ mod tests {
     fn a_line_without_a_serial_number_keeps_the_vendor_placeholder() {
         let mut oam = OamConfig::default();
 
-        oam.adopt_system_identity(&HostIdentity::default(), None);
+        oam.resolve_identity(None);
 
         assert_eq!(oam.vendor_id, VENDOR_ID_FALLBACK);
-        assert_eq!(oam.software_version, SOFTWARE_VERSION_FALLBACK);
+        assert_eq!(oam.hardware_version, b"V2.0");
+        assert_eq!(oam.software_version, b"V2.0");
+        assert_eq!(oam.firmware_version, b"V2.0");
     }
 
     #[test]
@@ -332,10 +310,10 @@ mod tests {
         // number at line open, so the placeholder must not stick.
         let mut oam = OamConfig::default();
 
-        oam.adopt_system_identity(&HostIdentity::default(), None);
+        oam.resolve_identity(None);
         assert_eq!(oam.vendor_id, VENDOR_ID_FALLBACK);
 
-        oam.adopt_system_identity(&HostIdentity::default(), Some(b"GTKM\x10\x50\x2e\x88"));
+        oam.resolve_identity(Some(b"GTKM\x10\x50\x2e\x88"));
 
         assert_eq!(oam.vendor_id, b"GTKM");
     }
@@ -358,28 +336,23 @@ mod tests {
     }
 
     #[test]
-    fn onu_serial_uses_active_line_identity() {
+    fn onu_serial_uses_active_line_identity_even_with_vendor_override() {
         let mut config = OamConfig::default();
         config.active_serial_number = Some(*b"HWTC1234");
+        config.vendor_id = b"GEMK".to_vec();
 
-        assert_eq!(config.onu_serial([0; 6]), *b"HWTC1234");
+        let mac = [0x02, 0x11, 0x22, 0x33, 0x44, 0x55];
+        assert_eq!(config.onu_serial(mac), *b"HWTC1234");
     }
 
     #[test]
     fn onu_serial_falls_back_to_vendor_and_mac() {
         let mut config = OamConfig::default();
+        let mac = [0x02, 0x11, 0x22, 0x33, 0x44, 0x55];
 
-        // The enhanced default follows adopt_system_identity: ZTEG until the
-        // line identity fills in the real vendor code.
-        assert_eq!(
-            config.onu_serial([0x02, 0x11, 0x22, 0x33, 0x44, 0x55]),
-            *b"ZTEG\x22\x33\x44\x55"
-        );
+        assert_eq!(config.onu_serial(mac), *b"ZTEG\x22\x33\x44\x55");
 
         config.vendor_id = b"GEMK".to_vec();
-        assert_eq!(
-            config.onu_serial([0x02, 0x11, 0x22, 0x33, 0x44, 0x55]),
-            *b"GEMK\x22\x33\x44\x55"
-        );
+        assert_eq!(config.onu_serial(mac), *b"GEMK\x22\x33\x44\x55");
     }
 }

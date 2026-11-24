@@ -14,6 +14,12 @@ reload_service() {
 	/usr/libexec/iptv-apply reload
 }
 
+# rc.common dispatches restart() directly; it has no restart_service hook.
+# Its default stop/start path would take start_service()'s boot-only path.
+restart() {
+	/usr/libexec/iptv-apply restart
+}
+
 service_triggers() {
 	# Only this page's own settings re-derive the topology: the relay daemon and
 	# its upstream interface belong to luci-app-naoki66-iptvserver.

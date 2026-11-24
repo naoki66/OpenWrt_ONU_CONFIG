@@ -198,8 +198,22 @@ PKG_VERSION:=0.1.0
 # 48: add a read-only PPPoE diagnosis card with manual refresh.
 # 49: enable bridge-nf-filter-pppoe-tagged while bridging (PPPoE offload) and
 #     disable MAC learning on every downstream multicast VLAN port.
-# 57: share the four released mode choices and confirmed system reboot flow;
-#     GPON/1G EPON remain available only on keep-gpon-epon.
+# 52: add a link health card, cross-page VLAN checks and a quick setup; keep a
+#     user static relay address and make the downstream multicast flood opt-in.
+#     Translate health details using stable status codes and format arguments.
+# 53: explain that PON mode changes require a system reboot, show pending mode
+#     warnings and offer an explicit reboot confirmation after changes are applied.
+# 54: also guard unsubmitted form edits before issuing a confirmed reboot.
+# 55: share all six PON modes, document V2.0 identity defaults and translate
+#     the password authentication choice as Password认证.
+# 56: omit disabled on writable mode-reboot buttons; disabled="false" still
+#     disables a native HTML button.
+# 57: share the four released mode choices and confirmed system reboot flow.
+# 58: follow main's confirmed reboot flow while retaining all six experimental modes.
+# 59: unify hardware and authentication as ONU Identity and share the line serial
+#     between OMCI and OAM, retaining the old routes as aliases. Honor restored
+#     legacy auth/type options and preserve the empty driver-default mode.
+# 60: load ONU menu icons with the Argon shell on every authenticated page.
 # 61: ship menu icons independently of the current ONU view for the firmware
 #     Argon feed patch, including the legacy hardware/config menu entries.
 PKG_RELEASE:=61

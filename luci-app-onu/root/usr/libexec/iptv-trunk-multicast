@@ -43,6 +43,10 @@ service="$(get service_vlan)"
 [ "$vid" -ne "$service" ] || exit 1
 uplink="$(get uplink)"
 uplink="${uplink:-pon0}"
+case "$(get mcast_flood)" in
+	1|on|true|yes|enabled) flood=1 ;;
+	*) flood=0 ;;
+esac
 
 bridge_has_port() {
 	[ -e "/sys/class/net/$br/brif/$1" ]
@@ -75,7 +79,14 @@ rollback() {
 	bridge link set dev "$lan" mcast_flood on mcast_router 1 2>/dev/null || :
 }
 trap rollback EXIT
-bridge link set dev "$lan" mcast_flood off mcast_router 0
+# Snooping normally keeps unknown multicast off the downstream port. Some lines
+# stop the stream after about four minutes when the OLT proxy expects flooding,
+# so the page can turn the port into a multicast router port instead.
+if [ "$flood" -eq 1 ]; then
+	bridge link set dev "$lan" mcast_flood on mcast_router 1
+else
+	bridge link set dev "$lan" mcast_flood off mcast_router 0
+fi
 if [ ! -d "/sys/class/net/$mc" ]; then
 	ip link add link "$uplink" name "$mc" type vlan id "$vid"
 fi

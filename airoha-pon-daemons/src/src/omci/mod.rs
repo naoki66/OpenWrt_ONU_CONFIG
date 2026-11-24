@@ -25,7 +25,6 @@ use self::backend::DataPathBackend;
 use self::control::{start_server, StatusHub};
 use self::mib::{Mib, CLASS_CTC_LOID_AUTH};
 use self::protocol::{Request, Response, ACTION_SET};
-use crate::runtime::HostIdentity;
 use crate::transport::{line_is_down, PacketSocket, PACKET_OUTGOING};
 
 const RECEIVE_BUFFER_LEN: usize = 2048;
@@ -100,11 +99,12 @@ pub fn run_agent(
         identity.serial_number = serial.to_vec();
     }
     // Use active serial bytes as the vendor default when available.
-    identity.adopt_system_identity(&HostIdentity::detect());
+    identity.resolve_identity();
     println!(
-        "OMCI identity: vendor_id={} equipment_id={} software_version={} serial_known={}",
+        "OMCI identity: vendor_id={} equipment_id={} hardware_version={} software_version={} serial_known={}",
         String::from_utf8_lossy(&identity.vendor_id),
         String::from_utf8_lossy(&identity.equipment_id),
+        String::from_utf8_lossy(&identity.hardware_version),
         String::from_utf8_lossy(&identity.software_version),
         !identity.serial_number.is_empty()
     );

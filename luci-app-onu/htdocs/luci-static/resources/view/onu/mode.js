@@ -14,8 +14,10 @@ var callReboot = rpc.declare({
 });
 
 var LINE_MODES = [
+	// [ 'gpon', 'GPON 2.5G/1.25G' ],
 	[ 'xgpon', 'XG-PON 10G/2.5G' ],
 	[ 'xgspon', 'XGS-PON 10G/10G' ],
+	// [ 'epon-1g', 'EPON 1G/1G' ],
 	[ 'epon-10g-1g', '10G-EPON 10G/1G' ],
 	[ 'epon-10g-10g', '10G-EPON 10G/10G' ]
 ];
@@ -29,8 +31,8 @@ function configureModeOption(option) {
 	option.description = _('Choose the mode according to the carrier\'s requirements. Changing it requires a system reboot; restarting the PON interface is insufficient.');
 }
 
-/* Recognize saved experimental modes without offering them in main. */
 function validMode(mode) {
+	/* Retain existing low-speed profiles while their selector entries are disabled. */
 	if (mode === 'gpon' || mode === 'epon-1g')
 		return true;
 
