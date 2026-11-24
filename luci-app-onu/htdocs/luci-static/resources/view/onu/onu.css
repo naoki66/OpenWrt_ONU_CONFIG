@@ -582,7 +582,11 @@
 	grid-template-columns: 5.5rem minmax(0, 1fr);
 	column-gap: 0.9rem;
 	row-gap: 0.25rem;
-	align-items: baseline;
+	/* Center, not baseline: a radio/select is taller than the label, so
+	 * baseline alignment dropped the label ~24px below a tall input row while
+	 * single-line rows stayed level. Center keeps every label on its control's
+	 * optical middle regardless of widget height. */
+	align-items: center;
 	padding-block: 0.55rem;
 	border-block-start: 1px solid var(--border-muted, #e9ecef);
 }
@@ -665,6 +669,28 @@
 	color: var(--muted-text, #626f80);
 	font-size: 0.8rem;
 	line-height: 1.55;
+}
+
+/*
+ * A row note sits in the same grid column as its controls (grid-column: 2).
+ * Argon's `.cbi-section p` (0,1,1) pads every paragraph with --section-inset,
+ * which indented the explanation a SECOND time below the controls and added
+ * vertical slack. Scoped to the row (0,2,0) so it wins and the note lines up
+ * with the control above it, not one step deeper.
+ */
+.onu-scan__row .onu-scan__note {
+	padding: 0;
+}
+
+/*
+ * The PPPoE status region stacks a <strong> line, a note and an evidence line.
+ * They are <p> nodes inside a card, so Argon pads each 19px line into a 52px
+ * block with a second left indent. The container already carries the card
+ * inset; zero the paragraphs so the three lines form one compact, even group.
+ */
+.cbi-section.onu-scan [role="status"] p {
+	margin: 0;
+	padding: 0;
 }
 
 .onu-scan__note--foot {
@@ -803,6 +829,23 @@
 	font-size: 0.8rem;
 	line-height: 1.5;
 	color: var(--muted-text, #626f80);
+}
+
+/*
+ * The read-only results (summary, upstream, meta lines) are siblings in the
+ * card, not a labelled group. Give them one quiet boundary so they read as a
+ * single result block after the controls: a hairline above the first line and
+ * a slightly smaller, uniform note size below it. The id scope keeps these
+ * id-scoped overrides ahead of the generic .cbi-section p padding rules.
+ */
+#pon-vlan-scan > .onu-scan__summary {
+	padding-block: 0.6rem 0.25rem;
+	border-block-start: 1px solid var(--border-muted, #e9ecef);
+}
+
+#pon-vlan-scan > .onu-scan__meta {
+	padding-block: 0.15rem;
+	font-size: 0.78rem;
 }
 
 .onu-scan__hits {
@@ -1307,6 +1350,18 @@
 .onu-settings .cbi-page-actions,
 .onu-settings .cbi-tabmenu {
 	flex-wrap: wrap;
+}
+
+/*
+ * Board data: the backup / restore buttons belong with the field column, not
+ * pinned to the bottom-right corner. Argon's .cbi-page-actions justifies its
+ * buttons to flex-end, which stranded them half a card away from the "Board
+ * image" label and out of line with the inputs above. Left-align just this
+ * block (id-scoped so save/apply bars elsewhere keep their own alignment);
+ * the row's field already starts at the same edge as the other controls.
+ */
+#cbi-pon-board-_file_action .cbi-page-actions {
+	justify-content: flex-start;
 }
 
 .onu-settings .cbi-button,

@@ -1716,8 +1716,8 @@ msgstr "协议"
 msgid "SIP / IMS SIP"
 msgstr "SIP / IMS SIP"
 
-msgid "Board data"
-msgstr "板级数据"
+msgid "Calibration data"
+msgstr "校准数据"
 
 msgid "Default: V2.0."
 msgstr "默认 V2.0。"
