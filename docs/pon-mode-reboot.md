@@ -54,3 +54,20 @@ LOS、TX 关闭、管理网络检查通过。这是模式切换保护验证，�
 没有模拟浏览器对布尔属性存在性的判断。补上模拟后，旧代码在两个用例中失败。
 按钮改为有写权限时使用 null，从 DOM 省略 disabled；只读权限仍保留 disabled。
 修复后 17 项测试通过。此验证覆盖模拟点击逻辑，不等于已完成浏览器实点测试。
+
+## Branch policy, 2026-11-24
+
+`keep-gpon-epon` retains all six selectable modes and the confirmed system
+reboot flow. GPON 2.5G/1.25G and EPON 1G/1G are still experimental: the
+XG2010G GPON receive tests have not achieved frame sync or O2/O3/O5.
+
+`main` temporarily offers XG-PON, XGS-PON, 10G-EPON 10G/1G and 10G-EPON
+10G/10G only. It retains the reboot warning, confirmation dialog, pending
+form/UCI protections and permission checks. Hiding the two experimental
+choices must not reset existing authentication or service configuration.
+
+The firmware repository's `docs/xg2010g-gpon-handoff-20261124.md` records
+the driver/build revisions, completed hardware comparisons and private
+evidence locations for the next analysis session. The same-device XG-PON
+control reached O5; the device was then restored to its original GPON
+configuration and left at O1 with TX closed.
