@@ -16,7 +16,14 @@ if (!String.prototype.format)
 function setup() {
 	const state = { changes: {}, modals: [], notices: [], rebootCalls: 0, reconnects: 0,
 		permission: true, result: 0, hidden: 0, sections: [], snapshot: null };
-	const E = (tag, attrs, children) => ({ tag, attrs: attrs || {}, children: children || [] });
+	const E = (tag, attrs, children) => {
+		const node = { tag, attrs: attrs || {}, children: children || [] };
+		/* LuCI uses setAttribute(): even disabled="false" disables a button.
+		 * Only null/undefined omit the attribute. Native clicks ignore it. */
+		node.disabled = node.attrs.disabled != null;
+		node.click = () => node.disabled ? undefined : node.attrs.click?.({ currentTarget: node });
+		return node;
+	};
 	const ui = {
 		showModal: (title, children) => state.modals.push({ title, children }),
 		hideModal: () => state.hidden++,
@@ -114,15 +121,28 @@ test('saved pending mode shows warning without rebooting', () => {
 	const { api, state } = setup();
 	const banner = api.banner([{ section: { mode: 'epon-1g' }, line: { active_mode: 'gpon' } }]);
 	assert.equal(banner.attrs.role, 'status');
-	assert.equal(banner.children.at(-1).attrs.disabled, false);
+	assert.equal(banner.children.at(-1).disabled, false);
 	assert.equal(state.rebootCalls, 0);
+});
+
+test('writable reboot button accepts a DOM-simulated click and opens confirmation', async () => {
+	const { api, state } = setup();
+	const banner = api.banner([{ section: { mode: 'gpon' }, line: { active_mode: 'xgpon' } }]);
+	await banner.children.at(-1).click();
+	assert.equal(state.modals.length, 1);
+	assert.match(state.modals[0].title, /Reboot to apply/);
+	assert.equal(state.rebootCalls, 0);
+	await button(state, 'Reboot now').click();
+	assert.equal(state.rebootCalls, 1);
+	assert.equal(state.reconnects, 1);
 });
 
 test('read-only view disables reboot and cannot open confirmation', async () => {
 	const { api, state } = setup();
 	state.permission = false;
 	const banner = api.banner([{ section: { mode: 'gpon' }, line: { active_mode: 'xgpon' } }]);
-	assert.equal(banner.children.at(-1).attrs.disabled, true);
+	assert.equal(banner.children.at(-1).disabled, true);
+	await banner.children.at(-1).click();
 	await api.confirmReboot();
 	assert.equal(state.modals.length, 0);
 	assert.equal(state.rebootCalls, 0);

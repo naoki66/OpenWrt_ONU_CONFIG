@@ -206,7 +206,9 @@ PKG_VERSION:=0.1.0
 # 54: also guard unsubmitted form edits before issuing a confirmed reboot.
 # 55: share all six PON modes, document V2.0 identity defaults and translate
 #     the password authentication choice as Password认证.
-PKG_RELEASE:=55
+# 56: omit disabled on writable mode-reboot buttons; disabled="false" still
+#     disables a native HTML button.
+PKG_RELEASE:=56
 
 PKG_LICENSE:=Apache-2.0 GPL-2.0-only
 

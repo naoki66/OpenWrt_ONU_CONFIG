@@ -137,7 +137,7 @@ function banner(items) {
 		E('p', {}, _('The selected PON mode differs from the current hardware mode. Save and apply the configuration, then reboot the device. Restarting the PON interface cannot change the line mode.')),
 		E('button', {
 			'class': 'btn cbi-button-action',
-			'disabled': !L.hasViewPermission(),
+			'disabled': !L.hasViewPermission() || null,
 			'click': ui.createHandlerFn(null, confirmReboot)
 		}, _('Reboot to apply mode'))
 	]);
