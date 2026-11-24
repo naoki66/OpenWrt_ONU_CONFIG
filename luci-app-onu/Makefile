@@ -216,7 +216,11 @@ PKG_VERSION:=0.1.0
 # 60: load ONU menu icons with the Argon shell on every authenticated page.
 # 61: ship menu icons independently of the current ONU view for the firmware
 #     Argon feed patch, including the legacy hardware/config menu entries.
-PKG_RELEASE:=61
+# 62: merge identity/IPTV features into main; polish settings and defaults.
+# 63: enforce identity field limits and preserve contextual translations.
+# 64: size dropdowns and text inputs separately within responsive cards.
+# 65: remove IPTV status details and keep its enable flag in service settings.
+PKG_RELEASE:=65
 
 PKG_LICENSE:=Apache-2.0 GPL-2.0-only
 

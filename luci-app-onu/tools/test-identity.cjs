@@ -7,6 +7,7 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const base = join(__dirname, '../htdocs/luci-static/resources/view/onu');
 const source = readFileSync(join(base, 'identity.js'), 'utf8');
+const onuFields = new Function('baseclass', readFileSync(join(base, 'fields.js'), 'utf8'))({ extend: v => v });
 
 String.prototype.format = function(...args) {
 	let i = 0;
@@ -46,7 +47,10 @@ function setup(mode = 'xgpon', permission = true) {
 				return !this.deps.length || this.deps.some(([key, value]) =>
 					uci.get('pon', sid, key) === value);
 			},
-			renderWidget() {},
+			renderWidget(sectionId, index, value) {
+				const input = { value, attrs: {}, setAttribute(key, value) { this.attrs[key] = value; } };
+				return { input, querySelector: () => input };
+			},
 			getUIElement: () => null,
 			cbid: () => 'test-input' };
 		section.children.push(o);
@@ -80,9 +84,9 @@ function setup(mode = 'xgpon', permission = true) {
 	const L = { hasViewPermission: () => permission, toArray: value => value || [],
 		ui: { changes: { apply: async () => { state.applies++; } } } };
 	const ponMode = { configureModeOption() {}, attach: async node => node };
-	const api = new Function('dom', 'form', 'fs', 'uci', 'ui', 'view', 'ponMode',
+	const api = new Function('dom', 'form', 'fs', 'uci', 'ui', 'view', 'ponMode', 'onuFields',
 		'L', 'E', '_', 'document', source)(dom, form, fs, uci, ui,
-		{ extend: value => value }, ponMode, L, E, value => value, document);
+		{ extend: value => value }, ponMode, onuFields, L, E, value => value, document);
 	return { api, state, cards, get: (section, name) => state.map.children
 		.find(s => s.name === section)?.children.find(o => o.option === name) };
 }
@@ -90,7 +94,7 @@ function setup(mode = 'xgpon', permission = true) {
 test('one editor contains line identity, credentials, compatibility and board storage', async () => {
 	const { api, state, get } = setup();
 	await api.render({ boardSerial: 'ZTEG12345678' });
-	assert.equal(state.map.title, 'ONU Identity');
+	assert.equal(state.map.title, 'Identity settings');
 	assert.equal(get('xpon', 'serial_number').placeholder, 'ZTEG12345678');
 	assert.equal(get('omci', 'registration_id').cfgvalue('omci0'), 'secret');
 	assert.equal(get('omci', 'auth_mode').tab, 'authentication');
@@ -135,6 +139,56 @@ test('SN and Registration-ID retain their wire-format validation', async () => {
 		assert.equal(registration.validate('omci0', value), true);
 	for (const value of ['hex:1234', 'a'.repeat(37), '中文'])
 		assert.notEqual(registration.validate('omci0', value), true);
+});
+
+test('identity limits accept wire boundaries and reject overlong and non-ASCII values', async () => {
+	const { api, get } = setup();
+	await api.render({});
+	for (const [section, name, maximum, minimum] of [
+		['omci', 'vendor_id', 4, 4], ['omci', 'equipment_id', 20, 1],
+		['omci', 'hardware_version', 14, 1], ['omci', 'software_version', 14, 1],
+		['omci', 'loid', 24, 1], ['omci', 'loid_password', 12, 1],
+		['oam', 'vendor_id', 4, 4], ['oam', 'model', 4, 4],
+		['oam', 'equipment_id', 16, 1], ['oam', 'hardware_version', 8, 1],
+		['oam', 'software_version', 16, 1], ['oam', 'firmware_version', 127, 1],
+		['oam', 'loid', 24, 1], ['oam', 'loid_password', 12, 1]
+	]) {
+		const option = get(section, name);
+		assert.equal(option.validate(section + '0', 'A'.repeat(maximum)), true, section + '.' + name);
+		assert.equal(option.validate(section + '0', 'A'.repeat(minimum)), true);
+		assert.notEqual(option.validate(section + '0', 'A'.repeat(maximum + 1)), true);
+		assert.notEqual(option.validate(section + '0', '中文'), true);
+		if (minimum > 1) assert.notEqual(option.validate(section + '0', 'A'), true);
+		assert.equal(option.maxlength, maximum);
+		const node = await option.renderWidget(section + '0', 0, 'A'.repeat(maximum + 1));
+		assert.equal(node.input.attrs.maxlength, maximum);
+		assert.equal(node.input.value.length, maximum + 1, 'saved values must never be silently truncated');
+	}
+	assert.equal(get('xpon', 'serial_number').maxlength, 16);
+	assert.equal(get('omci', 'registration_id').maxlength, 76);
+	assert.equal(get('omci', 'registration_id').validate('omci0', 'text:' + 'A'.repeat(36)), true);
+	assert.equal(get('omci', 'registration_id').validate('omci0', 'hex:' + 'A'.repeat(72)), true);
+});
+
+test('flash serial limits follow the board layout without confusing encoded sizes', async () => {
+	const { api, get } = setup();
+	await api.render({ identity: { layout: { targets: { factory: { fields: {
+		device_sn: { encoding: 'serial-text', size: 32 },
+		pon_sn: { kind: 'pon-sn', encoding: 'pon-binary8', size: 8 },
+		pon_mac: { kind: 'mac', encoding: 'mac-binary6', size: 6 }
+	} } } } } });
+	const serial = get('pon_identity', '_identity_factory_device_sn');
+	assert.equal(serial.maxlength, 32);
+	assert.equal(serial.validate('board', 'A'.repeat(32)), true);
+	assert.notEqual(serial.validate('board', 'A'.repeat(33)), true);
+	const pon = get('pon_identity', '_identity_factory_pon_sn');
+	assert.equal(pon.maxlength, 16);
+	assert.equal(pon.validate('board', 'HWTC12345678'), true);
+	assert.equal(pon.validate('board', '4857544312345678'), true);
+	const mac = get('pon_identity', '_identity_factory_pon_mac');
+	assert.equal(mac.maxlength, 17);
+	assert.equal(mac.validate('board', '00:11:22:33:44:55'), true);
+	assert.equal(mac.validate('board', '001122334455'), true);
 });
 
 test('switching EPON to driver default activates OMCI validation before saving', async () => {
@@ -195,7 +249,7 @@ test('legacy modules resolve to the same editor', () => {
 	}
 	const menu = JSON.parse(readFileSync(join(__dirname,
 		'../root/usr/share/luci/menu.d/luci-app-onu.json'), 'utf8'));
-	assert.equal(menu['admin/onu/identity'].title, 'ONU Identity');
+	assert.equal(menu['admin/onu/identity'].title, 'Identity settings');
 	for (const name of ['hardware', 'config']) {
 		assert.equal(menu['admin/onu/' + name].title, undefined);
 		assert.equal(menu['admin/onu/' + name].action.path, 'admin/onu/identity');

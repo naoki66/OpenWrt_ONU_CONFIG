@@ -15,7 +15,7 @@ On-disk format (see luci-base/src/lib/lmo.c, lmo_open):
     [ uint32 big endian: byte offset of the index ]
 
 A key is hashed with sfh_hash() (Paul Hsieh's SuperFastHash) over the msgid,
-with ctxt/plural suffixes appended; the reader binary-searches that hash. An
+with a context prefix and/or plural suffix; the reader binary-searches that hash. An
 entry whose translation hashes to the same value as its key is dropped by the
 C tool, which is why proper nouns such as "PPPoE" never appear in the .lmo.
 
@@ -111,21 +111,25 @@ def parse_po(path):
         nonlocal header
         mid = cur['id']
         val0 = cur['vals'].get(0, '')
-        if cur['ctxt'] is not None:
-            raise SystemExit('msgctxt is not supported by this tool')
         if cur['id_plural'] is not None:
             raise SystemExit('plural forms are not supported by this tool')
         if not mid and val0:
             header = val0
         elif mid and val0:
-            entries.append((mid.encode('utf-8'), val0.encode('utf-8')))
+            key = cur['ctxt'] + '\x01' + mid if cur['ctxt'] is not None else mid
+            entries.append((key.encode('utf-8'), val0.encode('utf-8')))
 
     for line in lines:
         if line.startswith('#'):
             continue
-        if line.startswith('msgid "'):
+        if line.startswith('msgctxt "'):
             flush()
-            cur = {'ctxt': None, 'id': '', 'id_plural': None, 'vals': {}}
+            cur = {'ctxt': unescape(line) or '', 'id': None, 'id_plural': None, 'vals': {}}
+            field = 'ctxt'
+        elif line.startswith('msgid "'):
+            if cur['id'] is not None:
+                flush()
+                cur = {'ctxt': None, 'id': None, 'id_plural': None, 'vals': {}}
             field = 'id'
             cur['id'] = unescape(line) or ''
         elif line.startswith('msgstr "'):
@@ -137,6 +141,8 @@ def parse_po(path):
             part = unescape(line) or ''
             if field == 'id':
                 cur['id'] += part
+            elif field == 'ctxt':
+                cur['ctxt'] += part
             elif field == 'val':
                 cur['vals'][0] = cur['vals'].get(0, '') + part
         else:

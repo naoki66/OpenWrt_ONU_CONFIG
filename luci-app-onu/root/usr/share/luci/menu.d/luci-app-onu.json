@@ -7,7 +7,7 @@
 		}
 	},
 	"admin/onu/status": {
-		"title": "ONU Status",
+		"title": "Overview",
 		"order": 10,
 		"action": {
 			"type": "view",
@@ -15,7 +15,7 @@
 		}
 	},
 	"admin/onu/identity": {
-		"title": "ONU Identity",
+		"title": "Identity settings",
 		"order": 20,
 		"action": {
 			"type": "view",
@@ -35,7 +35,7 @@
 		}
 	},
 	"admin/onu/internet": {
-		"title": "ONU Internet",
+		"title": "Internet settings",
 		"order": 35,
 		"action": {
 			"type": "view",
@@ -43,7 +43,7 @@
 		}
 	},
 	"admin/onu/iptv": {
-		"title": "ONU IPTV",
+		"title": "IPTV settings",
 		"order": 40,
 		"action": {
 			"type": "view",
@@ -51,7 +51,7 @@
 		}
 	},
 	"admin/onu/voice": {
-		"title": "ONU Voice",
+		"title": "Voice settings",
 		"order": 45,
 		"action": {
 			"type": "view",
@@ -59,7 +59,7 @@
 		}
 	},
 	"admin/onu/diagnostics": {
-		"title": "ONU Diagnostics",
+		"title": "Network diagnostics",
 		"order": 50,
 		"action": {
 			"type": "view",

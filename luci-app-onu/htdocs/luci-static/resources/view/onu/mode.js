@@ -28,11 +28,11 @@ function configureModeOption(option) {
 	LINE_MODES.forEach(function(mode) {
 		option.value(mode[0], _(mode[1]));
 	});
-	option.description = _('Choose the mode according to the carrier\'s requirements. Changing it requires a system reboot; restarting the PON interface is insufficient.');
+	option.description = _('A new PON mode requires a system reboot.');
 }
 
+/* Recognize saved modes while their dropdown entries are temporarily disabled. */
 function validMode(mode) {
-	/* Retain existing low-speed profiles while their selector entries are disabled. */
 	if (mode === 'gpon' || mode === 'epon-1g')
 		return true;
 

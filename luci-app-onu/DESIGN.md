@@ -1014,32 +1014,29 @@ bridge fdb show br br-wanup
 
 ### IPTV 页
 
-表单仍是 `form.Map('onu-iptv')` → 两个 `NamedSection('config')`，**没有任何 tab**；`renderContents()` 之后在表单上方插入一张只读的链路健康卡片，所以页面上是三张卡片。这是对「两卡」约定的有意偏离：健康卡片只读、不写 UCI，回答的是「现在通不通」，与两张配置卡片不构成第三个编辑板块。
+表单为 `form.Map('onu-iptv')` 下的两个 `NamedSection('config')`，没有 tab。PKG_RELEASE 65 移除 IPTV 状态与连接详情板块；启用/停用勾选框位于业务设置顶部，页面不再轮询状态。
 
 | 卡片 | 内容 |
 | --- | --- |
-| 「IPTV 链路健康」（`IPTV link health`，渲染后插入） | 三个指标瓦片（交接状态、下联 TX 速率、过滤器命中）+ 检查项键值列表 + 刷新 / 重新应用交接；数据来自 `/usr/libexec/iptv-status status`，每 10 秒轮询，页面隐藏时跳过 |
-| 「交接与 VLAN」（`Hand-over and VLANs`） | PON 上联（只读）、快速设置、启用、透传方式、IPTV LAN 口 / Trunk 端口、**IPTV 业务 VLAN、光猫组播 VLAN、IGMP 上行 VLAN（仅专用口）** |
-| 「IPv4 / IPv6 组播」 | 网桥 IGMP snooping / 组播泛洪 / IGMP proxy / 组播查询器；MLD snooping / MLD proxy 收进「高级组播」折叠 |
+| 业务设置 | 启用/停用、PON 上联（只读）、接入方案、接入方式、端口和 VLAN |
+| 组播设置 | IGMP 侦听、组播查询器；代理、MLD 和组播泛洪收进高级选项 |
 
 > **PKG_RELEASE 52 起的页面补充。** 「快速设置」只切换透传方式与组播查询器，不写入任何 VLAN 号；
 > VLAN 仍按运营商要求手填。`mcast_flood` 默认关闭，只在单线复用且配置了独立光猫组播 VLAN 时出现，
 > 打开后 `iptv-trunk-multicast` 把下联口设为 `mcast_flood on mcast_router 1`，用于直播约四分钟后
-> 中断的线路。健康卡片的检查项 id 固定为 `config` / `mux-up1` / `br-mux-1` / `mux-dn1` / `filter` /
+> 中断的线路。命令行状态脚本的检查项 id 固定为 `config` / `mux-up1` / `br-mux-1` / `mux-dn1` / `filter` /
 > `mux-mc1` / `relay-zone` / `fdb`；专用口模式下同一组 id 描述 `br-iptv` 与该模式的下联口。
 > 三个 VLAN 字段与语音 VLAN 的冲突在页面保存前就会拦下（后端 `check_voice_vlan()` 仍是最后一道）。
 
 > **2026-11-24 XG2010G 实机复验。** `rc.common` 的实际入口是 `restart()`，没有
 > `restart_service()` 钩子；已验证删除 nft 表与 `mux-mc1` 后 restart 能恢复交接。
-> 健康脚本读取 `brport/multicast_flood`，下联 RX 表示机顶盒发来的流量，TX 用于页面下联速率；
+> 健康脚本读取 `brport/multicast_flood`，下联 RX 表示机顶盒发来的流量，TX 表示下联发送量；
 > 无载波显示待检查，端口必须属于目标网桥，无独立组播 VLAN 的 trunk 不要求分流过滤表。
-> 页面在 `renderContents()` 后重建附加控件，保存与重置保留健康卡片；隐藏字段使用 `retain`
+> 页面在 `renderContents()` 后重建附加控件，保存与重置保留启用状态和高级选项；隐藏字段使用 `retain`
 > 保留原配置。实机未接光纤，未覆盖运营商 A/B 认证、真实节目流及长时间播放。
 >
-> 健康脚本为每条检查补充稳定的 `code` 与 `args`，LuCI 使用中文翻译模板格式化；
-> `detail` 保留原始诊断文字，供命令行和未知消息回退使用。链路状态、配置错误、
-> 过滤器与下联设备详情均由页面翻译，接口名、VLAN 号和 MAC 地址保持原值。
-> `node tests/iptv-i18n.js` 检查本页译文覆盖与诊断格式；`tests/iptv-status.sh`
+> 健康脚本保留稳定的 `code`、`args` 和原始 `detail`，供命令行诊断使用。
+> `node tests/iptv-i18n.js` 检查页面译文覆盖；`tests/iptv-status.sh`
 > 在空网络命名空间中检查状态码、参数和 JSON 转义。
 
 > **PKG_RELEASE 29 起拆成两张卡片。** 26 起是一个平铺卡片、中间夹一行 `IPv4 / IPv6 multicast`

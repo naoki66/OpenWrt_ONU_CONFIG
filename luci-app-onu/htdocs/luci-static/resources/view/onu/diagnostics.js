@@ -21,7 +21,7 @@ var STYLESHEET = 'view/onu/onu.css';
  * onu.css changes (the built package gets a new URL with every release anyway,
  * this is what makes the incremental work visible before that).
  */
-var STYLESHEET_REV = '20261124b';
+var STYLESHEET_REV = '20261125f';
 
 /*
  * The pace lives in the helper, not here, and it is deliberately slow: a BRAS
@@ -734,7 +734,7 @@ return view.extend({
 		 * while it runs, an empty list just means it has not got there yet. */
 		this.scanEmpty.textContent = running
 			? _('No answer yet.')
-			: _('No answer yet. A negative result is not proof of absence: on GPON the upstream mapping is written by the OLT, so a VLAN it never mapped cannot answer.');
+			: _('No response. VLANs not provisioned by the OLT may not answer.');
 
 		this.scanObserved.replaceChildren.apply(this.scanObserved, this.renderObservedRows(observed));
 		this.scanObservedRow.style.display = observed.length ? '' : 'none';
@@ -830,7 +830,7 @@ return view.extend({
 		this.scanLine = E('p', { 'class': 'onu-scan__meta' }, '');
 		this.scanInuse = E('p', { 'class': 'onu-scan__meta' }, '');
 		this.scanUntaggedNote = E('p', { 'class': 'onu-scan__meta', 'style': 'display:none' },
-			_('An untagged answer means the line carries the service without a VLAN: use transparent mode UNTAG on the Internet page.'));
+			_('Untagged service detected. Select UNTAG on the Internet page.'));
 		this.scanHits = E('div', { 'class': 'onu-scan__hit-rows', 'role': 'rowgroup' });
 		this.scanHitsWrap = E('div', {
 			'class': 'onu-scan__hits', 'role': 'table',
@@ -852,11 +852,11 @@ return view.extend({
 			E('span', { 'class': 'onu-scan__label' }, _('Observed')),
 			E('div', { 'class': 'onu-scan__field onu-scan__field--block' }, [ this.scanObserved ]),
 			E('p', { 'class': 'onu-scan__note' },
-				_('Tags are shown outer / inner. Traffic seen here says nothing about whether the VLAN can carry your service - a multicast VLAN for instance never answers a probe and only shows up while it streams.'))
+				_('Tags are listed outer / inner. Observed traffic does not confirm service availability.'))
 		]);
 
 		this.scanObservedEmpty = E('p', { 'class': 'onu-scan__meta', 'style': 'display:none' },
-			_('Nothing arrived on the uplink while listening. A multicast VLAN is only visible while that VLAN is streaming: switch the set-top box on or change channel, then listen again.'));
+			_('No traffic observed. Turn on the set-top box or change channel, then try again.'));
 
 		var makeChip = function(label) {
 			return E('span', { 'class': 'onu-scan__chip' }, [
@@ -889,7 +889,7 @@ return view.extend({
 				E('span', { 'class': 'pull-right' }, this.scanBadge)
 			]),
 			E('p', { 'class': 'cbi-section-descr' },
-				_('When the operator did not hand a VLAN down, this probes the uplink for one that answers. Discovery only: no session is dialled and no credential is submitted, so the result is a hint that pre-fills the Internet page.')),
+				_('Discover service VLANs without submitting account credentials.')),
 
 			E('div', { 'class': 'onu-scan__ctx' }, [
 				this.ctxService, this.ctxTraffic, this.ctxRoute
@@ -900,17 +900,17 @@ return view.extend({
 				option('radio', null, 'full', _('Full range 1-4094')),
 				option('radio', null, 'custom', _('Custom')),
 				rangeInputs
-			], _('A BRAS rate-limits discovery packets: about forty PADI within a couple of minutes silences the whole line for ten to fifteen minutes, and every probe after that reports a false negative. This card therefore walks one VLAN at a time with a pause, and stops itself as soon as a VLAN that answered earlier goes quiet. The common list is a few minutes, the full range is hours.')),
+			], _('Start with common VLANs. A full scan may take hours; frequent scans may trigger ISP rate limits.')),
 
 			row(_('Probes'), [
 				option('checkbox', 'pon-vlan-scan-pppoe', null, _('PPPoE discovery'), true),
 				option('checkbox', 'pon-vlan-scan-dhcp', null, _('DHCP request'), true)
-			], _('The DHCP probe only runs on VLANs where no BRAS answered, and releases the lease again. Leave it on for IPoE lines.')),
+			], _('Enable DHCP probing for IPoE service.')),
 
 			row(_('Also probe'), [
 				option('checkbox', 'pon-vlan-scan-untagged', null, _('Untagged uplink'), true),
 				option('checkbox', 'pon-vlan-scan-inuse', null, _('Include the VLAN in use'))
-			], _('The untagged probe only runs PPPoE discovery. The VLAN the internet service already uses is skipped unless it is ticked here.')),
+			], _('Untagged probing uses PPPoE only. The active VLAN is skipped by default.')),
 
 			E('div', { 'class': 'onu-scan__actions' }, [
 				this.scanStart,
@@ -931,10 +931,7 @@ return view.extend({
 			this.scanHitsWrap,
 			this.scanEmpty,
 			this.scanObservedRow,
-			this.scanObservedEmpty,
-
-			E('p', { 'class': 'onu-scan__note onu-scan__note--foot' },
-				_('Each probe runs on its own temporary sub-interface with its own MAC address, so it is never mistaken for the running session.'))
+			this.scanObservedEmpty
 		]);
 
 		return this.scanCard;
@@ -959,22 +956,23 @@ return view.extend({
 
 		ensureStylesheet();
 
-		m = new form.Map('airoha-pon-debug', _('ONU PON diagnostics'),
-			_('Debug mode continuously keeps recent raw PON, OMCI and OAM packets in RAM. The setting remains enabled after reboot.'));
+		m = new form.Map('airoha-pon-debug', _('Network diagnostics'),
+			_('Inspect connectivity, discover VLANs and collect diagnostic data.'));
 		m.chain('pon');
 		m.readonly = !L.hasViewPermission();
 
 		this.map = m;
 
-		s = m.section(form.NamedSection, 'capture', 'capture', _('PON line diagnostics'));
+		s = m.section(form.NamedSection, 'capture', 'capture', _('PON diagnostics'));
 
 
-		o = s.option(form.Flag, 'enabled', _('Debug mode'));
+		o = s.option(form.Flag, 'enabled', _('Packet capture'));
 		o.default = o.disabled;
 		o.rmempty = false;
-		o.description = _('Enabling starts packet capture before a full PON restart. Disabling stops capture.');
+		o.description = _('Enabling capture restarts the PON link and briefly interrupts service.');
 
 		return m.render().then(L.bind(function(map) {
+			map.classList.add('onu-settings');
 			var title = map.querySelector(':scope > h2[name="content"]');
 			var ponCard = map.querySelector('#cbi-airoha-pon-debug-capture');
 			var ponSection = ponCard && (ponCard.classList.contains('cbi-section') ? ponCard : ponCard.closest('.cbi-section'));

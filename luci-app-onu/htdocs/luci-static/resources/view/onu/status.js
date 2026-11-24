@@ -9,7 +9,7 @@
 'require view.onu.mode as ponMode';
 
 var STYLESHEET = 'view/onu/onu.css';
-var STYLESHEET_REV = '20261124b';
+var STYLESHEET_REV = '20261125f';
 
 /*
  * The PON views follow luci-theme-argon: cards, tables, buttons and the type
@@ -1310,7 +1310,7 @@ function renderOam(item) {
 
 	rows = [
 		listRow(_('Configured OAM profile'), ctc ?
-			_('IEEE 802.3ah + CTC') : _('IEEE 802.3ah')),
+			_('CTC (China Telecom)') : _('IEEE 802.3ah')),
 		listRow(_('CTC version'), values.ctc_version == null ?
 			_('Not negotiated') : '0x' + Number(values.ctc_version).toString(16)),
 	/* EPON OAM always authenticates by LOID; print the one actually presented. */
@@ -1376,7 +1376,7 @@ return view.extend({
 		}, '');
 		var lastFault = '';
 		var root = E('div', { 'class': 'cbi-map' }, [
-			E('h2', { 'data-onu-icon': 'activity' }, _('ONU Status')),
+			E('h2', { 'data-onu-icon': 'activity' }, _('Overview')),
 			E('div', { 'class': 'cbi-map-descr' },
 				_('Live PON line status, optical readings and registration details reported by the ONU.')),
 			live,

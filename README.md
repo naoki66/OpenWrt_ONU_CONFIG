@@ -6,11 +6,10 @@
 An OpenWrt userspace stack for Airoha PON SoCs (EN75xx): an OMCI/OAM agent, line control,
 diagnostics, and a top-level **ONU** LuCI menu for identity, authentication, internet, IPTV, VoIP and LAN hosts.
 
-`keep-gpon-epon` 跟进 `main`，额外开放实验性的 `gpon`、`epon-1g` 模式；
-六种模式沿用内核编号 1–6。必须搭配固件及增强驱动仓库的同名分支，
-包含支持低速档位的 PCS 内核补丁。2026-11-24 完成编译和软件回归，
-XG2010G 尚未接光验证注册、加密及业务。首次启动后的线路模式保持锁定，
-修改模式后需重启设备。
+`keep-gpon-epon` 的身份设置、IPTV 与模式控制功能已合并到 `main`。
+GPON 与 1G EPON 暂时仅在 `mode.js` 的下拉选项列表中注释；底层六种模式
+仍沿用内核编号 1–6，已有低速模式配置继续兼容。启用低速档位需要固件
+及增强驱动中的 PCS 支持。首次启动后的线路模式保持锁定，修改后需重启设备。
 
 > Fork 自 [pbs05/openwrt-pon-userspace](https://github.com/pbs05/openwrt-pon-userspace)，之后做了大量
 > 重构与扩展（分叉点 `cce9d75`）。

@@ -57,8 +57,11 @@ LOS、TX 关闭、管理网络检查通过。这是模式切换保护验证，�
 
 ## Branch policy, 2026-11-24
 
-`keep-gpon-epon` retains all six selectable modes and the confirmed system
-reboot flow. GPON 2.5G/1.25G and EPON 1G/1G are still experimental: the
+`keep-gpon-epon` has been merged into `main`, including the unified identity
+editor, IPTV features and confirmed system reboot flow. GPON 2.5G/1.25G and
+EPON 1G/1G are temporarily commented out only in the `mode.js` dropdown list.
+The backend still supports all six modes and recognizes existing low-speed
+profiles. These two modes remain experimental: the
 XG2010G GPON receive tests have not achieved frame sync or O2/O3/O5.
 
 `main` temporarily offers XG-PON, XGS-PON, 10G-EPON 10G/1G and 10G-EPON
@@ -72,7 +75,6 @@ evidence locations for the next analysis session. The same-device XG-PON
 control reached O5; the device was then restored to its original GPON
 configuration and left at O1 with TX closed.
 
-Main commit `eae6593` backports the confirmed reboot UI with four selectable
-modes (LuCI r57). The experiment branch follows that main commit while
-retaining its six-mode selector, existing IPTV/identity changes and full
-hardware test record (LuCI r58). Both selectors pass 17 mode/reboot tests.
+Main commit `eae6593` backported the confirmed reboot UI with four selectable
+modes (LuCI r57). Merge commit `7ba8fb9` brings the remaining branch features
+into main; the mode/reboot tests retain coverage for all six hardware profiles.

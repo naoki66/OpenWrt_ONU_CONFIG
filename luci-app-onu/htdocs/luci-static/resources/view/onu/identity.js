@@ -7,10 +7,11 @@
 'require uci';
 'require ui';
 'require view';
+'require view.onu.fields as onuFields';
 'require view.onu.mode as ponMode';
 
 var STYLESHEET = 'view/onu/onu.css';
-var STYLESHEET_REV = '20261124b';
+var STYLESHEET_REV = '20261125f';
 
 /*
  * A backup leaves the device the way the diagnostic package does: the helper
@@ -88,9 +89,10 @@ function addVendorId(section) {
 	var option = section.taboption('identity', form.Value, 'vendor_id', _('Vendor ID'));
 
 	option.rmempty = true;
-	option.placeholder = 'ZTEG';
+	option.placeholder = _('From serial number');
 	option.validate = asciiLength(4, 4);
-	option.description = _('Leave empty to use the first four bytes of the active PON serial number, or ZTEG if no serial is available. Enter a value to override the reported vendor ID without changing the registration serial number.');
+	option.description = _('Leave empty to derive from the PON serial number; fallback: ZTEG.');
+	limitAscii(option, 4, 4);
 }
 
 function addIdentityVersion(section, name, label, width, tab) {
@@ -99,7 +101,15 @@ function addIdentityVersion(section, name, label, width, tab) {
 	option.rmempty = true;
 	option.placeholder = 'V2.0';
 	option.validate = asciiLength(1, width);
-	option.description = _('Leave empty to report V2.0. A configured value takes priority.');
+	option.description = _('Default: V2.0.');
+	limitAscii(option, 1, width);
+}
+
+function limitAscii(option, minimum, maximum) {
+	var hint = minimum === maximum ? _('Exactly %d ASCII characters.').format(maximum) :
+		_('1–%d ASCII characters.').format(maximum);
+	option.description = hint + (option.description ? ' ' + option.description : '');
+	onuFields.limit(option, maximum);
 }
 
 /*
@@ -166,6 +176,9 @@ function configureProtocolSection(section, modeOption, epon) {
 }
 
 function markPageTitle(node, icon) {
+	if (node && node.classList)
+		node.classList.add('onu-settings');
+
 	var h2 = node && node.querySelector(':scope > h2[name="content"]');
 
 	if (h2)
@@ -265,9 +278,9 @@ function configureLoidPadding(option) {
 	option.default = 'auto';
 	option.rmempty = true;
 	option.value('auto', _('Protocol default'));
-	option.value('leading', _('Leading zeros (right-aligned LOID)'));
-	option.value('trailing', _('Trailing zeros (left-aligned LOID)'));
-	option.description = _('OMCI defaults to trailing zeros, and EPON CTC defaults to leading zeros.');
+	option.value('leading', _('Leading zeros'));
+	option.value('trailing', _('Trailing zeros'));
+	option.description = _('Automatic: trailing zeros for OMCI, leading zeros for EPON CTC.');
 }
 
 /*
@@ -321,6 +334,9 @@ function validateBoardField(field, value) {
 		return /^[0-9a-fA-F]{16}$/.test(value) ||
 			/^[A-Za-z0-9]{4}[0-9a-fA-F]{8}$/.test(value) ? true :
 			_('Use 16 hexadecimal digits or VEND followed by 8 hexadecimal digits.');
+
+	if (field.encoding === 'serial-text' && Number.isInteger(field.size) && field.size > 0)
+		return validatePrintableAscii(value, 1, field.size);
 
 	return /^[\x20-\x7e]+$/.test(value) ? true :
 		_('Only printable ASCII characters are allowed.');
@@ -556,8 +572,8 @@ return view.extend({
 		 * half is split by line mode because EPON reports it over OAM while
 		 * GPON, XG-PON and XGS-PON report it over OMCI.
 		 */
-		m = new form.Map('pon', _('ONU Identity'),
-			_('Configure the line, registration credentials and identity reported to the OLT. Board identity and image backup are managed below.'));
+		m = new form.Map('pon', _('Identity settings'),
+			_('Configure PON registration and device identity.'));
 		m.readonly = readonly;
 
 		/*
@@ -566,12 +582,12 @@ return view.extend({
 		 * once here at the hardware-identity level instead of duplicating it in
 		 * both ONU identity blocks.
 		 */
-		s = m.section(form.TypedSection, 'xpon', _('Line and registration'),
-			_('Changing the PON line mode requires a system reboot. Save and apply the configuration before rebooting.'));
+		s = m.section(form.TypedSection, 'xpon', _('Line settings'),
+			_('Save and apply a new PON mode, then reboot the device.'));
 		s.anonymous = true;
 		s.addremove = false;
 
-		o = s.option(form.ListValue, 'mode', _('Line mode'));
+		o = s.option(form.ListValue, 'mode', _('PON mode'));
 		ponMode.configureModeOption(o);
 		/* Empty was a valid driver-default setting in older images. Saving
 		 * an unrelated identity field must not turn it into explicit XG-PON. */
@@ -580,22 +596,22 @@ return view.extend({
 		o.rmempty = true;
 		modeOption = o;
 
-		o = s.option(form.ListValue, 'carrier', _('Operator profile'));
+		o = s.option(form.ListValue, 'carrier', _('Operator'));
 		o.default = 'auto';
 		o.rmempty = false;
 		o.value('auto', _('Automatic'));
 		o.value('ctc', _('China Telecom'));
 		o.value('cuc', _('China Unicom'));
 		o.value('cmcc', _('China Mobile'));
-		o.description = _('Which carrier capability ME the line offers. Telecom and Unicom both define one; no reference defines a China Mobile one, so that profile keeps the standard MIB.');
+		o.description = _('Restart the PON interface after changing the operator.');
 
 		o = s.option(form.ListValue, 'onu_type', _('ONU type'));
 		o.default = '1';
 		o.rmempty = false;
-		o.value('0', _('SFU'));
-		o.value('1', _('HGU'));
-		o.value('2', _('SBU'));
-		o.description = _('ONU class reported to the OLT in the capability ME: 0 SFU, 1 HGU (default), 2 SBU.');
+		o.value('0', _('SFU (bridge)'));
+		o.value('1', _('HGU (gateway)'));
+		o.value('2', _('SBU (business)'));
+		o.description = _('Select the device type required by your ISP.');
 		o.cfgvalue = function(sectionId) {
 			return uci.get('pon', sectionId, 'onu_type') ||
 				uci.get('pon', sectionId, 'onu_capa') || '1';
@@ -605,10 +621,11 @@ return view.extend({
 		o.placeholder = state.boardSerial || '';
 		o.rmempty = true;
 		o.validate = validateSerialNumber;
-		o.description = _('Overrides the serial number burned into the board identity. Leave empty to register under the burned value.');
+		o.description = _('Leave empty to use the board serial number.');
+		o.description = _('12 characters (VEND + 8 hex digits) or 16 hex digits.') + ' ' + o.description;
+		onuFields.limit(o, 16);
 
-		s = m.section(form.TypedSection, 'omci', _('ONU identity — OMCI'),
-			_('Reported to the OLT over OMCI when the line runs in GPON, XG-PON or XGS-PON mode.'));
+		s = m.section(form.TypedSection, 'omci', _('OMCI settings'));
 		omciSection = s;
 		s.anonymous = true;
 		s.addremove = false;
@@ -616,7 +633,7 @@ return view.extend({
 		s.tab('identity', _('Reported identity'));
 		s.tab('compatibility', _('Compatibility'));
 		o = s.taboption('authentication', form.ListValue, 'auth_mode', _('Authentication mode'),
-			_('LOID auth: LOID + optional password. Password auth: registration ID only, no LOID.'));
+			_('Use the authentication method supplied by your ISP.'));
 		o.default = 'loid';
 		o.rmempty = false;
 		o.cfgvalue = function(sectionId) {
@@ -657,14 +674,16 @@ return view.extend({
 
 			return validatePrintableAscii(value, 1, 24);
 		};
+		limitAscii(o, 1, 24);
 
 		o = s.taboption('authentication', form.Value, 'loid_password', _('LOID password'),
-			_('Leave empty for pure LOID authentication; set it only when the OLT asks for a password next to the LOID.'));
+			_('Leave empty if no LOID password is required.'));
 		o.password = true;
 		o.rmempty = true;
 		o.depends('auth_mode', 'loid');
 		o.depends('auth_mode', '');
 		o.validate = asciiLength(1, 12);
+		limitAscii(o, 1, 12);
 
 		/*
 		 * The registration ID is an authentication credential, so it belongs with the
@@ -692,7 +711,9 @@ return view.extend({
 			uci.unset('pon', sectionId, 'registration_id');
 			uci.unset('pon', uci.get('pon', sectionId, 'line'), 'registration_id');
 		};
-		o.description = _('Leave empty to use the driver default. Enter none to send an all-zero Registration-ID.');
+		o.description = _('Leave empty for the driver default; enter none for an all-zero ID.');
+		o.description = _('1–36 ASCII characters or 72 hex digits (optional hex: prefix).') + ' ' + o.description;
+		onuFields.limit(o, 76);
 
 		/*
 		 * The OMCC version tells the OLT which OMCI baseline the ONU speaks. The
@@ -707,21 +728,21 @@ return view.extend({
 		o.value('0xb4', '0xb4');
 		o.default = '0xb0';
 		o.rmempty = false;
-		o.description = _('0x86: Huawei OLT incompatible with old or third-party ONUs | 0xA0: early GPON baseline | 0xA8: G.984 evolution, common on ZTE and Fiberhome | 0xB0: Huawei new-firmware default | 0xB4: enhanced version for newer Huawei and Nokia OLTs.');
+		o.description = _('Default: 0xB0. Change only when required by the OLT.');
 
-		o = s.taboption('compatibility', form.Flag, 'disable_enhanced_security', _('Disable enhanced security (Class 332)'));
+		o = s.taboption('compatibility', form.Flag, 'disable_enhanced_security', _('Disable enhanced security'));
 		o.default = '0';
 		o.rmempty = true;
 
-		o = s.taboption('compatibility', form.Flag, 'disable_ctc_loid_auth', _('Hide CTC LOID Authentication (0xFFFA)'));
+		o = s.taboption('compatibility', form.Flag, 'disable_ctc_loid_auth', _('Hide CTC LOID authentication'));
 		o.default = '0';
 		o.rmempty = true;
 
-		o = s.taboption('compatibility', form.Value, 'alloc_id_timeout', _('Alloc-ID wait timeout'));
+		o = s.taboption('compatibility', form.Value, 'alloc_id_timeout', _('Alloc-ID timeout (s)'));
 		o.datatype = 'uinteger';
-		o.placeholder = '30';
+		o.default = '30';
 		o.rmempty = true;
-		o.description = _('Seconds a data path may wait for PLOAM to assign its Alloc-ID before it is reported as failed. The ONU keeps waiting afterwards; 0 disables the timeout.');
+		o.description = _('Default: 30 seconds. 0 disables timeout reporting.');
 
 		o = s.taboption('compatibility', form.ListValue, 'loid_padding', _('LOID padding'));
 		configureLoidPadding(o);
@@ -732,7 +753,8 @@ return view.extend({
 		o.rmempty = true;
 		o.default = 'AN7581-XG-PON-ONU';
 		o.validate = asciiLength(1, 20);
-		o.description = _('Reported as the 20-byte ONU2-G Equipment ID. Leave empty to use %s.').format(o.default);
+		o.description = _('Up to 20 ASCII characters. Default: %s.').format(o.default);
+		onuFields.limit(o, 20);
 		var renderEquipmentId = o.renderWidget;
 		o.renderWidget = function(sectionId, optionIndex, cfgvalue) {
 			return renderEquipmentId.call(this, sectionId, optionIndex, cfgvalue || this.default);
@@ -741,35 +763,32 @@ return view.extend({
 		addIdentityVersion(s, 'hardware_version', _('Hardware version'), 14);
 		addIdentityVersion(s, 'software_version', _('Software version'), 14);
 
-		o = s.taboption('identity', form.DummyValue, '_nameplate_tip', _('Note'));
-		o.rawhtml = true;
-		o.default = _('The above information should match the equipment nameplate.');
 
-		s = m.section(form.TypedSection, 'oam', _('ONU identity — EPON OAM'),
-			_('CTC reports the active line SN, firmware version, chipset and port capabilities. Model, equipment ID and hardware/software versions are retained for compatibility.'));
+		s = m.section(form.TypedSection, 'oam', _('EPON settings'));
 		oamSection = s;
 		s.anonymous = true;
 		s.addremove = false;
 		s.tab('authentication', _('Authentication'));
 		s.tab('identity', _('Reported identity'));
 		s.tab('compatibility', _('Compatibility'));
-		o = s.taboption('authentication', form.ListValue, 'operator', _('OAM profile'));
+		o = s.taboption('authentication', form.ListValue, 'operator', _('OAM protocol'));
 		o.default = 'ctc';
 		o.value('ieee', _('IEEE 802.3ah'));
-		o.value('ctc', _('IEEE 802.3ah + CTC'));
-		o.description = _('Standard: IEEE 802.3ah. China Telecom Enhanced: IEEE 802.3ah + CTC.');
+		o.value('ctc', _('CTC (China Telecom)'));
 
 		o = s.taboption('authentication', form.Value, 'loid', _('LOID'));
 		o.rmempty = true;
 		o.depends('operator', 'ctc');
 		o.validate = asciiLength(1, 24);
+		limitAscii(o, 1, 24);
 
 		o = s.taboption('authentication', form.Value, 'loid_password', _('LOID password'));
 		o.password = true;
 		o.rmempty = true;
 		o.depends('operator', 'ctc');
 		o.validate = asciiLength(1, 12);
-		o.description = _('Enter the LOID password provided by your ISP. Leave empty if not required.');
+		o.description = _('Leave empty if no LOID password is required.');
+		limitAscii(o, 1, 12);
 
 		o = s.taboption('compatibility', form.ListValue, 'loid_padding', _('LOID padding'));
 		configureLoidPadding(o);
@@ -777,14 +796,15 @@ return view.extend({
 
 		addVendorId(s);
 
-		o = s.taboption('compatibility', form.Value, 'model', _('ONU short model'));
+		o = s.taboption('compatibility', form.Value, 'model', _('CTC model code'));
 		o.rmempty = true;
 		o.validate = asciiLength(4, 4);
-		o.description = _('Four-character short model code defined by CTC; this is not the nameplate device model.');
+		limitAscii(o, 4, 4);
 
 		o = s.taboption('compatibility', form.Value, 'equipment_id', _('Equipment ID'));
 		o.rmempty = true;
 		o.validate = asciiLength(1, 16);
+		limitAscii(o, 1, 16);
 
 		addIdentityVersion(s, 'hardware_version', _('Hardware version'), 8, 'compatibility');
 		addIdentityVersion(s, 'software_version', _('Software version'), 16, 'compatibility');
@@ -793,14 +813,13 @@ return view.extend({
 		o = s.taboption('identity', form.Value, 'chipset_id', _('Chipset ID'));
 		o.rmempty = true;
 		o.validate = validateChipsetId;
+		o.description = _('16 hexadecimal digits.');
+		onuFields.limit(o, 16);
 
 		o = s.taboption('identity', form.Value, 'ge_ports', _('Ethernet port count'));
 		o.default = '1';
 		o.datatype = 'range(1,64)';
 
-		o = s.taboption('identity', form.DummyValue, '_nameplate_tip', _('Note'));
-		o.rawhtml = true;
-		o.default = _('The above information should match the equipment nameplate.');
 		/*
 		 * The board flash half of the page. It is built as form sections rather
 		 * than as hand-made cards: a form map renders its own children into the
@@ -849,8 +868,8 @@ return view.extend({
 		var s, o;
 
 		s = m.section(form.TypedSection, 'pon_identity',
-			'%s / %s'.format(_('Board identity'), _('PON board data')),
-			_('The board data image is the whole storage target: identity fields and calibration data included. A backup downloads it, an upload replaces it; the previous image is kept under /tmp and both take effect after a reboot.'));
+			_('Board data'),
+			_('Includes identity and optical calibration data. Back up before writing; reboot to apply changes.'));
 		s.addremove = false;
 
 		/*
@@ -918,6 +937,16 @@ return view.extend({
 					field_option.validate = function(sectionId, newValue) {
 						return validateBoardField(target.fields[field], newValue);
 					};
+					var definition = target.fields[field];
+					if (definition.kind === 'mac') {
+						field_option.description = _('12 hex digits or 6 pairs separated by colons.');
+						onuFields.limit(field_option, 17);
+					} else if (definition.kind === 'pon-sn') {
+						field_option.description = _('12 characters (VEND + 8 hex digits) or 16 hex digits.');
+						onuFields.limit(field_option, 16);
+					} else if (definition.encoding === 'serial-text' && Number.isInteger(definition.size) && definition.size > 0) {
+						limitAscii(field_option, 1, definition.size);
+					}
 
 					self.identityEntries.push({
 						target: target.id,

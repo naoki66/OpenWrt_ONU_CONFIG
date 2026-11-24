@@ -5,9 +5,10 @@
 'require network';
 'require uci';
 'require view';
+'require view.onu.fields as onuFields';
 
 var STYLESHEET = 'view/onu/onu.css';
-var STYLESHEET_REV = '20261124b';
+var STYLESHEET_REV = '20261125f';
 
 /* Fully qualified name of the protocol list: <config>.<section>.<option>. */
 var PROTOCOL_OPTION = 'onu-voice.config.protocol';
@@ -93,27 +94,6 @@ function forSip(o, extra) {
  *   trunk  br-voice-mux handing the VLAN over tagged on a port that stays in
  *          br-lan.
  */
-function derivedVoiceDevice() {
-	if (uci.get('onu-voice', 'network', 'enabled') !== '1')
-		return '-';
-
-	var vid = uci.get('onu-voice', 'network', 'vlan_id');
-	var uplink = uci.get('onu-voice', 'network', 'uplink') || 'pon0';
-	var mode = uci.get('onu-voice', 'network', 'mode') || 'route';
-
-	if (mode === 'bridge') {
-		var lanPort = uci.get('onu-voice', 'network', 'lan_port');
-		return 'br-voice: %s.%s \u2192 %s'.format(uplink, vid || '?', lanPort || '?');
-	}
-
-	if (mode === 'trunk') {
-		var trunkPort = uci.get('onu-voice', 'network', 'trunk_port');
-		return 'br-voice-mux: %s.%s tagged @ %s'.format(uplink, vid || '?', trunkPort || '?');
-	}
-
-	return '%s.%s (%s)'.format(uplink, vid || '?', VOICE_DEVICE);
-}
-
 /* Ports the internet bridge currently owns, if any. */
 function internetBridgePorts() {
 	if (uci.get('onu-internet', 'config', 'enabled') !== '1' ||
@@ -222,10 +202,13 @@ function sectionCard(node, name) {
 	var card = node.querySelector('#cbi-onu-voice-' + name + '.cbi-section')
 		|| node.querySelector('#cbi-onu-voice-' + name);
 
-	return card || null;
+	return card && card.closest ? card.closest('.cbi-section') || card : card;
 }
 
 function markPageTitle(node, icon) {
+	if (node && node.classList)
+		node.classList.add('onu-settings');
+
 	var h2 = node && node.querySelector(':scope > h2[name="content"]');
 
 	if (h2)
@@ -315,7 +298,7 @@ function portOption(s, tab, name, title) {
 	var o = s.taboption(tab, form.Value, name, title);
 
 	o.datatype = 'range(1,65534)';
-	o.placeholder = '5060';
+	o.default = '5060';
 	o.rmempty = false;
 
 	return forSip(o);
@@ -355,8 +338,8 @@ return view.extend({
 
 		ensureStylesheet();
 
-		m = new form.Map('onu-voice', _('Voice'),
-			_('Voice services carried by the PON uplink.'));
+		m = new form.Map('onu-voice', _('Voice settings'),
+			_('Configure voice access, registration and call parameters.'));
 		m.readonly = !L.hasViewPermission();
 
 		/* ---------------------------------------------------------------- *
@@ -371,27 +354,24 @@ return view.extend({
 	 * rides on it.
 	 */
 		s = m.section(form.NamedSection, 'network', 'network', _('Voice network'),
-			_('The VLAN carrying the voice service. It can be terminated on the ONU itself, bridged to a dedicated LAN port untagged, or handed over tagged on a single cable.'));
+			_('Configure the voice VLAN and delivery port.'));
 		s.anonymous = true;
 		s.addremove = false;
 
 		o = s.option(form.Flag, 'enabled', _('Enable voice service'));
 		o.default = '0';
 		o.rmempty = false;
-		o.description = _('Enable the voice service.');
 
-		modeOption = o = s.option(form.ListValue, 'mode', _('Delivery mode'),
-			_('How the voice VLAN reaches the customer equipment.'));
+		modeOption = o = s.option(form.ListValue, 'mode', _('Delivery mode'));
 		o.default = 'route';
 		o.rmempty = false;
-		o.value('route', _('Terminate on the ONU (L3)'));
-		o.value('bridge', _('Bridge to a dedicated LAN port'));
-		o.value('trunk', _('Single cable: VLAN tagged to one port'));
-		o.description = _('L3 mode makes the ONU obtain the voice address itself (ct-voice, own firewall zone). Bridge mode takes one LAN port out of br-lan and delivers the VLAN untagged. Single cable mode keeps the port in br-lan and hands the VLAN over tagged; it may share the port with the IPTV single cable trunk.');
+		o.value('route', _('ONU gateway'));
+		o.value('bridge', _('Dedicated port'));
+		o.value('trunk', _('Single cable (VLAN tagged)'));
+		o.description = _('ONU gateway uses the phone port. Dedicated port and single cable deliver voice to external equipment.');
 		o.depends('enabled', '1');
 
-		o = s.option(form.Value, 'uplink', _('Uplink device'),
-			_('Physical PON device carrying the voice VLAN, normally pon0.'));
+		o = s.option(form.Value, 'uplink', _('Uplink device'));
 		o.default = 'pon0';
 		o.rmempty = false;
 		o.validate = function(sectionId, value) {
@@ -401,10 +381,9 @@ return view.extend({
 		};
 		o.depends('enabled', '1');
 
-		o = s.option(form.Value, 'vlan_id', _('VLAN ID'),
-			_('VLAN carrying the voice service.'));
+		o = s.option(form.Value, 'vlan_id', _('VLAN ID'));
 		o.datatype = 'range(1,4094)';
-		o.placeholder = '840';
+		o.placeholder = '1–4094';
 		o.rmempty = false;
 		o.validate = validateVoiceVlan;
 		o.depends('enabled', '1');
@@ -425,7 +404,7 @@ return view.extend({
 		trunkTaken = foreignPorts(false);
 
 		o = s.option(form.ListValue, 'lan_port', _('Voice LAN port'),
-			_('The selected port is dedicated to the voice device and stays out of br-lan while the bridge is enabled. The VLAN arrives there untagged.'));
+			_('Dedicated to voice equipment; device management is unavailable on this port.'));
 		o.rmempty = false;
 		lanPorts.filter(function(name) {
 			return dedicatedTaken.indexOf(name) < 0;
@@ -445,7 +424,7 @@ return view.extend({
 		}).sort();
 
 		o = s.option(form.ListValue, 'trunk_port', _('Trunk port'),
-			_('The port stays a member of br-lan; the voice VLAN leaves it tagged. It may be the same port the IPTV page uses for its single cable trunk.'));
+			_('Carries tagged voice traffic and may share the IPTV trunk port.'));
 		o.rmempty = false;
 		trunkPorts.filter(function(name) {
 			return trunkTaken.indexOf(name) < 0;
@@ -458,57 +437,48 @@ return view.extend({
 		o.validate = validateVoicePort;
 		o.depends({ enabled: '1', mode: 'trunk' });
 
-		o = s.option(form.ListValue, 'proto', _('IP assignment'),
-			_('How the ONU voice interface obtains its address. L3 delivery mode only.'));
+		o = s.option(form.ListValue, 'proto', _('IP assignment'));
 		o.default = 'dhcp';
 		o.rmempty = false;
 		o.value('dhcp', _('DHCP'));
 		o.value('static', _('Static'));
 		o.depends({ enabled: '1', mode: 'route' });
 
-		o = s.option(form.Value, 'ipaddr', _('IP address'),
-			_('Address of the voice interface on the voice VLAN.'));
+		o = s.option(form.Value, 'ipaddr', _('IP address'));
 		o.datatype = 'ip4addr';
-		o.placeholder = '10.0.0.2';
+		o.placeholder = _('Provided by ISP');
 		o.rmempty = false;
 		o.depends({ enabled: '1', mode: 'route', proto: 'static' });
 
 		o = s.option(form.Value, 'netmask', _('Subnet mask'));
 		o.datatype = 'ip4addr';
-		o.placeholder = '255.255.255.0';
+		o.placeholder = _('Provided by ISP');
 		o.rmempty = false;
 		o.depends({ enabled: '1', mode: 'route', proto: 'static' });
 
 		o = s.option(form.Value, 'gateway', _('Gateway'),
-			_('Gateway of the voice VLAN. It is only used to reach the voice network and is never installed as the default route.'));
+			_('Used for the voice network only.'));
 		o.datatype = 'ip4addr';
-		o.placeholder = '10.0.0.1';
+		o.placeholder = _('Provided by ISP');
 		o.rmempty = true;
 		o.depends({ enabled: '1', mode: 'route', proto: 'static' });
 
 		o = s.option(form.Value, 'dns', _('DNS servers'),
-			_('Comma-separated DNS servers used by the voice service.'));
+			_('Separate multiple addresses with spaces.'));
 		o.datatype = 'list(ip4addr)';
-		o.placeholder = '10.0.0.1';
+		o.placeholder = _('Provided by ISP');
 		o.rmempty = true;
 		o.depends({ enabled: '1', mode: 'route', proto: 'static' });
-
-		o = s.option(form.DummyValue, '_network_device', _('Voice interface'),
-			_('The device derived from the delivery mode: the ct-voice L3 interface, the br-voice dedicated port bridge, or the br-voice-mux tagged trunk.'));
-		o.cfgvalue = derivedVoiceDevice;
-		o.depends('enabled', '1');
 
 		/* ---------------------------------------------------------------- *
 		 * Voice profile                                                    *
 		 * ---------------------------------------------------------------- */
 
-		s = m.section(form.NamedSection, 'config', 'voice', _('Voice profile'),
-			_('Signalling protocol, DTMF transfer, tone timers and registration account of the FXS port.'));
+		s = m.section(form.NamedSection, 'config', 'voice', _('Voice profile'));
 		s.anonymous = true;
 		s.addremove = false;
 
-		protocolOption = o = s.option(form.ListValue, 'protocol', _('Voice protocol'),
-			_('The signalling protocol spoken with the softswitch.'));
+		protocolOption = o = s.option(form.ListValue, 'protocol', _('Voice protocol'));
 		o.default = 'h248';
 		o.value('h248', _('H.248'));
 		o.value('sip', _('Softswitch SIP'));
@@ -521,74 +491,63 @@ return view.extend({
 		o.value('RFC2833', _('RFC 2833'));
 		o.rmempty = false;
 
-		o = s.option(form.Value, 'dtmf_payload', _('Payload type value'),
-			_('RTP payload type announced for RFC 2833 telephony events.'));
+		o = s.option(form.Value, 'dtmf_payload', _('Payload type value'));
 		o.datatype = 'range(96,127)';
-		o.placeholder = '97';
+		o.default = '97';
 		o.rmempty = false;
 		o.depends('dtmf_method', 'RFC2833');
 
-		o = s.option(form.ListValue, 'clip_mode', _('Calling line identification'),
-			_('How the calling number is presented on the FXS port.'));
+		o = s.option(form.ListValue, 'clip_mode', _('Calling line identification'));
 		o.default = 'FSK';
 		o.value('FSK', _('FSK'));
 		o.rmempty = false;
 
-		o = s.option(form.Value, 'flashhook_min', _('Flash hook minimum (ms)'),
-			_('Shortest hook flash still recognised as a flash.'));
+		o = s.option(form.Value, 'flashhook_min', _('Flash hook minimum (ms)'));
 		o.datatype = 'uinteger';
-		o.placeholder = '90';
+		o.default = '90';
 		o.rmempty = false;
 
-		o = s.option(form.Value, 'flashhook_max', _('Flash hook maximum (ms)'),
-			_('Longest hook flash still recognised as a flash.'));
+		o = s.option(form.Value, 'flashhook_max', _('Flash hook maximum (ms)'));
 		o.datatype = 'uinteger';
-		o.placeholder = '500';
+		o.default = '500';
 		o.rmempty = false;
 		o.validate = validateFlashHookRange;
 
-		o = s.option(form.Value, 'hanging_reminder_tone_timer', _('Hanging reminder tone timer (s)'),
-			_('How long the on-hook reminder tone plays before the call is released.'));
+		o = s.option(form.Value, 'hanging_reminder_tone_timer', _('Hanging reminder tone timer (s)'));
 		o.datatype = 'range(1,3600)';
-		o.placeholder = '40';
+		o.default = '40';
 		o.rmempty = false;
 
-		o = s.option(form.Value, 'busy_tone_timer', _('Busy tone timer (s)'),
-			_('How long the busy tone plays before the call is released.'));
+		o = s.option(form.Value, 'busy_tone_timer', _('Busy tone timer (s)'));
 		o.datatype = 'range(1,3600)';
-		o.placeholder = '40';
+		o.default = '40';
 		o.rmempty = false;
 
-		o = s.option(form.Value, 'no_answer_timer', _('No answer timer (s)'),
-			_('How long an unanswered call rings before it is released.'));
+		o = s.option(form.Value, 'no_answer_timer', _('No answer timer (s)'));
 		o.datatype = 'range(1,3600)';
-		o.placeholder = '60';
+		o.default = '60';
 		o.rmempty = false;
 
-		o = s.option(form.ListValue, 'codec_prefer_rule', _('Codec negotiation rule'),
-			_('Which side wins when both ends offer more than one codec.'));
+		o = s.option(form.ListValue, 'codec_prefer_rule', _('Codec negotiation rule'));
 		o.default = 'RemoteFirst';
 		o.value('RemoteFirst', _('Remote first'));
 		o.value('LocalFirst', _('Local first'));
 		o.rmempty = false;
 
-		o = s.option(form.ListValue, 'fax_mode', _('Fax codec'),
-			_('Codec used to carry fax calls.'));
+		o = s.option(form.ListValue, 'fax_mode', _('Fax codec'));
 		o.default = 'g711';
 		o.value('t38', _('T.38'));
 		o.value('g711', _('G.711'));
 		o.rmempty = false;
 
-		o = s.option(form.ListValue, 'fax_negotiation', _('Fax negotiation mode'),
-			_('How the fax call is negotiated when the G.711 codec is used.'));
+		o = s.option(form.ListValue, 'fax_negotiation', _('Fax negotiation mode'));
 		o.default = 'all';
 		o.value('all', _('T.30 full control'));
 		o.value('other', _('T.30 auto negotiation'));
 		o.rmempty = false;
 		o.depends('fax_mode', 'g711');
 
-		o = s.option(form.Flag, 'time_sync', _('Synchronize the phone clock'),
-			_('Send the gateway time to the connected phone.'));
+		o = s.option(form.Flag, 'time_sync', _('Synchronize the phone clock'));
 		o.default = '0';
 		o.rmempty = false;
 
@@ -599,28 +558,24 @@ return view.extend({
 		 */
 
 
-		o = forSip(s.option(form.Value, 'auth_username', _('Authentication user name'),
-			_('User name the FXS port authenticates with.')));
+		o = forSip(s.option(form.Value, 'auth_username', _('Authentication user name')));
 		o.rmempty = true;
 
 		o = forSip(s.option(form.Value, 'auth_password', _('Authentication password')));
 		o.password = true;
 		o.rmempty = true;
 
-		o = forSip(s.option(form.Value, 'phone_number', _('Phone number'),
-			_('Number presented to the called party.')));
+		o = forSip(s.option(form.Value, 'phone_number', _('Phone number')));
 		o.rmempty = true;
 
-		o = s.option(form.Value, 'transmit_gain', _('Transmit gain (dB)'),
-			_('Gain applied to the audio sent towards the network.'));
+		o = s.option(form.Value, 'transmit_gain', _('Transmit gain (dB)'));
 		o.datatype = 'range(-14,6)';
-		o.placeholder = '0';
+		o.default = '0';
 		o.rmempty = false;
 
-		o = s.option(form.Value, 'receive_gain', _('Receive gain (dB)'),
-			_('Gain applied to the audio received from the network.'));
+		o = s.option(form.Value, 'receive_gain', _('Receive gain (dB)'));
 		o.datatype = 'range(-14,6)';
-		o.placeholder = '0';
+		o.default = '0';
 		o.rmempty = false;
 
 		o = s.option(form.Flag, 'echo_cancellation', _('Enable echo cancellation'),
@@ -632,8 +587,7 @@ return view.extend({
 		 * H.248                                                            *
 		 * ---------------------------------------------------------------- */
 
-		s = m.section(form.NamedSection, 'h248', 'h248', _('H.248'),
-			_('Media gateway settings reported to the softswitch.'));
+		s = m.section(form.NamedSection, 'h248', 'h248', _('H.248'));
 		s.anonymous = true;
 		s.addremove = false;
 		s.tab('basic', _('Basic settings'));
@@ -650,54 +604,49 @@ return view.extend({
 	 * An always-present note guarantees a non-empty pane in every protocol
 	 * state.
 	 */
-	s.taboption('basic', form.DummyValue, '_protocol', _('H.248 media gateway'),
-		_('Parameters exchanged with the media gateway controller.'));
+	s.taboption('basic', form.DummyValue, '_protocol', _('Protocol')).default = 'H.248';
 
-	o = forH248(s.taboption('basic', form.ListValue, 'message_encoding', _('Message encoding'),
-			_('Wire format of the H.248 messages.')));
+	o = forH248(s.taboption('basic', form.ListValue, 'message_encoding', _('Message encoding')));
 		o.default = 'ASN.1';
 		o.value('ABNF', _('Text (ABNF)'));
 		o.value('ASN.1', _('Binary (ASN.1)'));
 		o.rmempty = false;
 
-		o = forH248(s.taboption('basic', form.Value, 'primary_server', _('Primary server address'),
-			_('Address of the media gateway controller.')));
+		o = forH248(s.taboption('basic', form.Value, 'primary_server', _('Primary server address')));
 		o.datatype = 'or(hostname,ipaddr)';
 		o.rmempty = true;
 
 		o = forH248(s.taboption('basic', form.Value, 'primary_port', _('Primary server port')));
 		o.datatype = 'range(1,65534)';
-		o.placeholder = '2944';
+		o.default = '2944';
 		o.rmempty = false;
 
-		o = forH248(s.taboption('basic', form.Value, 'standby_server', _('Standby server address'),
-			_('Address used when the primary media gateway controller cannot be reached.')));
+		o = forH248(s.taboption('basic', form.Value, 'standby_server', _('Standby server address')));
 		o.datatype = 'or(hostname,ipaddr)';
 		o.rmempty = true;
 
 		o = forH248(s.taboption('basic', form.Value, 'standby_port', _('Standby server port')));
 		o.datatype = 'range(1,65534)';
-		o.placeholder = '2944';
+		o.default = '2944';
 		o.rmempty = false;
 
-		o = forH248(s.taboption('basic', form.ListValue, 'registration_mode', _('MG registration mode'),
-			_('Identity the media gateway registers with.')));
+		o = forH248(s.taboption('basic', form.ListValue, 'registration_mode', _('MG registration mode')));
 		o.default = 'domain';
 		o.value('ip', _('IP address'));
 		o.value('domain', _('MG domain name'));
 		o.value('device', _('Device name'));
 		o.rmempty = false;
 
-	o = forH248(s.taboption('basic', form.Value, 'domain', _('Domain name'),
-		_('Domain name registered by the media gateway.')), { registration_mode: 'domain' });
+	o = forH248(s.taboption('basic', form.Value, 'domain', _('Domain name')), { registration_mode: 'domain' });
 	o.datatype = 'maxlength(64)';
+	o.description = _('Up to %d characters.').format(64);
+	onuFields.limit(o, 64);
 	o.rmempty = true;
 	forH248(o, { registration_mode: 'device' });
 
-		o = forH248(s.taboption('basic', form.Value, 'mg_port', _('MG port'),
-			_('Local port the media gateway listens on.')));
+		o = forH248(s.taboption('basic', form.Value, 'mg_port', _('MG port')));
 		o.datatype = 'range(1,65534)';
-		o.placeholder = '2944';
+		o.default = '2944';
 		o.rmempty = false;
 
 		o = forH248(s.taboption('basic', form.ListValue, 'authentication', _('Authentication method')));
@@ -706,24 +655,23 @@ return view.extend({
 		o.value('md5', _('MD5'));
 		o.rmempty = false;
 
-		o = forH248(s.taboption('basic', form.Value, 'physical_term_prefix', _('Physical termination prefix'),
-			_('Prefix prepended to the physical termination identifier of every port.')));
-		o.placeholder = 'A0';
+		o = forH248(s.taboption('basic', form.Value, 'physical_term_prefix', _('Physical termination prefix')));
+		o.default = 'A0';
 		o.rmempty = true;
 
-		o = forH248(s.taboption('resource', form.Value, 'rtp_prefix', _('RTP ephemeral termination prefix'),
-			_('Prefix prepended to the identifier of every ephemeral RTP termination.')));
+		o = forH248(s.taboption('resource', form.Value, 'rtp_prefix', _('RTP ephemeral termination prefix')));
 		o.datatype = 'maxlength(64)';
-		o.placeholder = 'RTP/';
+		o.description = _('Up to %d characters.').format(64);
+		onuFields.limit(o, 64);
+		o.default = 'RTP/';
 		o.rmempty = true;
 
 		o = forH248(s.taboption('resource', form.Value, 'ephemeral_term_start', _('First ephemeral termination')));
 		o.datatype = 'range(0,99999)';
-		o.placeholder = '0';
+		o.default = '0';
 		o.rmempty = false;
 
-		o = forH248(s.taboption('resource', form.ListValue, 'ephemeral_term_align', _('Ephemeral termination alignment'),
-			_('Whether the number of ephemeral terminations is padded to a fixed width.')));
+		o = forH248(s.taboption('resource', form.ListValue, 'ephemeral_term_align', _('Ephemeral termination alignment')));
 		o.default = 'aligned';
 		o.value('aligned', _('Aligned'));
 		o.value('unaligned', _('Unaligned'));
@@ -731,61 +679,54 @@ return view.extend({
 
 		o = forH248(s.taboption('resource', form.Value, 'ephemeral_term_digits', _('Ephemeral termination digit length')));
 		o.datatype = 'range(0,10)';
-		o.placeholder = '3';
+		o.default = '3';
 		o.rmempty = false;
 
-		o = forH248(s.taboption('resource', form.Value, 'ephemeral_term_count', _('Number of ephemeral terminations'),
-			_('Ephemeral terminations available for RTP streams.')));
+		o = forH248(s.taboption('resource', form.Value, 'ephemeral_term_count', _('Number of ephemeral terminations')));
 		o.datatype = 'range(0,1000)';
-		o.placeholder = '2';
+		o.default = '2';
 		o.rmempty = false;
 
-		o = forH248(s.taboption('advanced', form.Flag, 'ack_enabled', _('Enable ACK messages'),
-			_('Acknowledge every H.248 transaction with a dedicated message.')));
+		o = forH248(s.taboption('advanced', form.Flag, 'ack_enabled', _('Enable ACK messages')));
 		o.default = '0';
 		o.rmempty = false;
 
-		o = forH248(s.taboption('advanced', form.Value, 'long_timer', _('Transaction long timer (ms)'),
-			_('How long a transaction waits for its final response.')));
+		o = forH248(s.taboption('advanced', form.Value, 'long_timer', _('Transaction long timer (ms)')));
 		o.datatype = 'range(1000,30000)';
-		o.placeholder = '30000';
+		o.default = '30000';
 		o.rmempty = false;
 
-		o = forH248(s.taboption('advanced', form.Value, 'pending_timer', _('Pending timer (ms)'),
-			_('How long a transaction may stay pending before it is retried.')));
+		o = forH248(s.taboption('advanced', form.Value, 'pending_timer', _('Pending timer (ms)')));
 		o.datatype = 'range(1000,20000)';
-		o.placeholder = '1000';
+		o.default = '1000';
 		o.rmempty = false;
 
-		o = forH248(s.taboption('advanced', form.Value, 'retransmit_timer', _('Retransmission timer (ms)'),
-			_('Delay before a transaction request is sent again.')));
+		o = forH248(s.taboption('advanced', form.Value, 'retransmit_timer', _('Retransmission timer (ms)')));
 		o.datatype = 'range(1000,20000)';
-		o.placeholder = '1000';
+		o.default = '1000';
 		o.rmempty = false;
 
 		o = forH248(s.taboption('advanced', form.Value, 'retransmit_count', _('Transaction retransmission count')));
 		o.datatype = 'range(1,10)';
-		o.placeholder = '6';
+		o.default = '6';
 		o.rmempty = false;
 
 		o = forH248(s.taboption('advanced', form.Value, 'retransmit_interval', _('Transaction retransmission interval (s)')));
 		o.datatype = 'range(1,10)';
-		o.placeholder = '4';
+		o.default = '4';
 		o.rmempty = false;
 
-		o = forH248(s.taboption('advanced', form.Value, 'retransmit_duration', _('Transaction retransmission duration (s)'),
-			_('How long a transaction is retransmitted before it is given up.')));
+		o = forH248(s.taboption('advanced', form.Value, 'retransmit_duration', _('Transaction retransmission duration (s)')));
 		o.datatype = 'range(1,60)';
-		o.placeholder = '25';
+		o.default = '25';
 		o.rmempty = false;
 
 		o = forH248(s.taboption('advanced', form.Value, 'reregister_period', _('Re-registration period (s)')));
 		o.datatype = 'range(1,300)';
-		o.placeholder = '30';
+		o.default = '30';
 		o.rmempty = false;
 
-		o = forH248(s.taboption('heartbeat', form.ListValue, 'heartbeat_mode', _('Heartbeat mode'),
-			_('How the media gateway detects that the softswitch is still reachable.')));
+		o = forH248(s.taboption('heartbeat', form.ListValue, 'heartbeat_mode', _('Heartbeat mode')));
 		o.default = 'active';
 		o.value('off', _('Off'));
 		o.value('active', _('Active'));
@@ -794,14 +735,14 @@ return view.extend({
 
 	o = forH248(s.taboption('heartbeat', form.Value, 'heartbeat_period', _('Heartbeat period (s)')), { heartbeat_mode: 'active' });
 	o.datatype = 'range(0,600)';
-	o.placeholder = '60';
+	o.default = '60';
 	o.rmempty = false;
 	forH248(o, { heartbeat_mode: 'passive' });
 
 	o = forH248(s.taboption('heartbeat', form.Value, 'heartbeat_count', _('Heartbeat count'),
 		_('Consecutive missed heartbeats before the registration is refreshed.')), { heartbeat_mode: 'active' });
 	o.datatype = 'range(1,10)';
-	o.placeholder = '3';
+	o.default = '3';
 	o.rmempty = false;
 	forH248(o, { heartbeat_mode: 'passive' });
 
@@ -809,8 +750,7 @@ return view.extend({
 		 * SIP                                                              *
 		 * ---------------------------------------------------------------- */
 
-		s = m.section(form.NamedSection, 'sip', 'sip', _('SIP'),
-			_('Session Initiation Protocol settings used with the softswitch and IMS SIP voice protocols.'));
+		s = m.section(form.NamedSection, 'sip', 'sip', _('SIP'));
 		s.anonymous = true;
 		s.addremove = false;
 		s.tab('server', _('Servers'));
@@ -824,16 +764,13 @@ return view.extend({
 	 * with empty tab panes and ui.tabs.initTabGroup() would throw. The note
 	 * keeps a pane non-empty in every protocol state.
 	 */
-	s.taboption('server', form.DummyValue, '_protocol', _('SIP voice protocol'),
-		_('Softswitch and IMS SIP signalling parameters.'));
+	s.taboption('server', form.DummyValue, '_protocol', _('Protocol')).default = _('SIP / IMS SIP');
 
-		serverOption(s, 'server', 'proxy_server', _('Proxy server'),
-			_('Address of the SIP proxy, an IP address or a domain name.'));
+		serverOption(s, 'server', 'proxy_server', _('Proxy server'));
 		portOption(s, 'server', 'proxy_port', _('Proxy server port'));
 		transportOption(s, 'server', 'proxy_transport', _('Proxy server transport'));
 
-		serverOption(s, 'server', 'register_server', _('Registrar server'),
-			_('Address of the SIP registrar, an IP address or a domain name.'));
+		serverOption(s, 'server', 'register_server', _('Registrar server'));
 		portOption(s, 'server', 'register_port', _('Registrar server port'));
 		transportOption(s, 'server', 'register_transport', _('Registrar server transport'));
 
@@ -841,75 +778,63 @@ return view.extend({
 			_('Address of the outbound proxy. Leave empty to send requests straight to the proxy server.'));
 		portOption(s, 'server', 'outbound_port', _('Outbound proxy port'));
 
-		serverOption(s, 'server', 'home_domain', _('Home gateway domain'),
-			_('Domain the gateway registers with, an IP address or a domain name.'));
+		serverOption(s, 'server', 'home_domain', _('Home gateway domain'));
 		portOption(s, 'server', 'home_domain_port', _('Home gateway domain port'));
 		transportOption(s, 'server', 'home_domain_transport', _('Home gateway domain transport'));
 
-		serverOption(s, 'standby', 'standby_proxy_server', _('Standby proxy server'),
-			_('Address used when the SIP proxy cannot be reached.'));
+		serverOption(s, 'standby', 'standby_proxy_server', _('Standby proxy server'));
 		portOption(s, 'standby', 'standby_proxy_port', _('Standby proxy server port'));
 		transportOption(s, 'standby', 'standby_proxy_transport', _('Standby proxy server transport'));
 
-		serverOption(s, 'standby', 'standby_register_server', _('Standby registrar server'),
-			_('Address used when the SIP registrar cannot be reached.'));
+		serverOption(s, 'standby', 'standby_register_server', _('Standby registrar server'));
 		portOption(s, 'standby', 'standby_register_port', _('Standby registrar server port'));
 		transportOption(s, 'standby', 'standby_register_transport', _('Standby registrar server transport'));
 
-		serverOption(s, 'standby', 'standby_outbound_server', _('Standby outbound proxy server'),
-			_('Address of the outbound proxy used when the primary one cannot be reached.'));
+		serverOption(s, 'standby', 'standby_outbound_server', _('Standby outbound proxy server'));
 		portOption(s, 'standby', 'standby_outbound_port', _('Standby outbound proxy port'));
 
-		o = forSip(s.taboption('advanced', form.Value, 'signalling_dscp', _('Signalling DSCP'),
-			_('DSCP mark of the SIP signalling packets.')));
+		o = forSip(s.taboption('advanced', form.Value, 'signalling_dscp', _('Signalling DSCP')));
 		o.datatype = 'range(0,63)';
-		o.placeholder = '0';
+		o.default = '0';
 		o.rmempty = false;
 
-		o = forSip(s.taboption('advanced', form.Value, 'media_dscp', _('Media DSCP'),
-			_('DSCP mark of the voice packets.')));
+		o = forSip(s.taboption('advanced', form.Value, 'media_dscp', _('Media DSCP')));
 		o.datatype = 'range(0,63)';
-		o.placeholder = '0';
+		o.default = '0';
 		o.rmempty = false;
 
-		o = forSip(s.taboption('advanced', form.Value, 'register_period', _('Registration period (s)'),
-			_('How often the gateway registers again.')));
+		o = forSip(s.taboption('advanced', form.Value, 'register_period', _('Registration period (s)')));
 		o.datatype = 'uinteger';
-		o.placeholder = '3600';
+		o.default = '3600';
 		o.rmempty = false;
 
-		o = forSip(s.taboption('advanced', form.Value, 'register_retry_period', _('Registration retry period (s)'),
-			_('How soon a failed registration is retried.')));
+		o = forSip(s.taboption('advanced', form.Value, 'register_retry_period', _('Registration retry period (s)')));
 		o.datatype = 'uinteger';
-		o.placeholder = '60';
+		o.default = '60';
 		o.rmempty = false;
 
-		o = forSip(s.taboption('advanced', form.Value, 'session_update_period', _('Session update period (min)'),
-			_('How often an established call refreshes its session.')));
+		o = forSip(s.taboption('advanced', form.Value, 'session_update_period', _('Session update period (min)')));
 		o.datatype = 'uinteger';
-		o.placeholder = '30';
+		o.default = '30';
 		o.rmempty = false;
 
-		o = forSip(s.taboption('advanced', form.Value, 'min_session_update_period', _('Minimum session update period (min)'),
-			_('Shortest session refresh interval accepted from the server.')));
+		o = forSip(s.taboption('advanced', form.Value, 'min_session_update_period', _('Minimum session update period (min)')));
 		o.datatype = 'uinteger';
-		o.placeholder = '1';
+		o.default = '1';
 		o.rmempty = false;
 
-		o = forSip(s.taboption('heartbeat', form.Flag, 'heartbeat_enabled', _('Enable heartbeat'),
-			_('Detect whether the server is still reachable while no call is up.')));
+		o = forSip(s.taboption('heartbeat', form.Flag, 'heartbeat_enabled', _('Enable heartbeat')));
 		o.default = '0';
 		o.rmempty = false;
 
 	o = forSip(s.taboption('heartbeat', form.Value, 'heartbeat_period', _('Heartbeat period (s)')), { heartbeat_enabled: '1' });
 	o.datatype = 'uinteger';
-	o.placeholder = '60';
+	o.default = '60';
 	o.rmempty = false;
 
-	o = forSip(s.taboption('heartbeat', form.Value, 'heartbeat_timeout_count', _('Heartbeat timeout count'),
-		_('Heartbeat timeouts before the registration is refreshed.')), { heartbeat_enabled: '1' });
+	o = forSip(s.taboption('heartbeat', form.Value, 'heartbeat_timeout_count', _('Heartbeat timeout count')), { heartbeat_enabled: '1' });
 	o.datatype = 'uinteger';
-	o.placeholder = '3';
+	o.default = '3';
 	o.rmempty = false;
 
 	o = forSip(s.taboption('heartbeat', form.ListValue, 'heartbeat_mode', _('Heartbeat mode')), { heartbeat_enabled: '1' });
@@ -922,8 +847,7 @@ return view.extend({
 		 * Digit map                                                        *
 		 * ---------------------------------------------------------------- */
 
-		s = m.section(form.NamedSection, 'digitmap', 'digitmap', _('Digit map'),
-			_('Number patterns that end dialling and the timers guarding them.'));
+		s = m.section(form.NamedSection, 'digitmap', 'digitmap', _('Digit map'));
 		s.anonymous = true;
 		s.addremove = false;
 
@@ -931,37 +855,33 @@ return view.extend({
 		o.default = '1';
 		o.rmempty = false;
 
-		o = s.option(form.ListValue, 'match_mode', _('Matching mode'),
-			_('Whether dialling ends at the shortest or the longest matching pattern.'));
+		o = s.option(form.ListValue, 'match_mode', _('Matching mode'));
 		o.default = 'min';
 		o.value('max', _('Longest match'));
 		o.value('min', _('Shortest match'));
 		o.rmempty = false;
 
-		o = s.option(form.Value, 'offhook_timer', _('Off-hook without dialling timer (s)'),
-			_('How long the port waits after going off-hook before it plays the congestion tone.'));
+		o = s.option(form.Value, 'offhook_timer', _('Off-hook without dialling timer (s)'));
 		o.datatype = 'range(10,20)';
-		o.placeholder = '15';
+		o.default = '15';
 		o.rmempty = false;
 
-		o = s.option(form.Value, 'short_timer', _('Inter-digit short timer (s)'),
-			_('Used while the dialled digits can still start more than one pattern.'));
+		o = s.option(form.Value, 'short_timer', _('Inter-digit short timer (s)'));
 		o.datatype = 'range(1,60)';
-		o.placeholder = '5';
+		o.default = '5';
 		o.rmempty = false;
 
-		o = s.option(form.Value, 'long_timer', _('Inter-digit long timer (s)'),
-			_('Used once the dialled digits can only complete a long number.'));
+		o = s.option(form.Value, 'long_timer', _('Inter-digit long timer (s)'));
 		o.datatype = 'range(1,60)';
-		o.placeholder = '16';
+		o.default = '16';
 		o.rmempty = false;
 
 		o = s.option(form.TextValue, 'digit_map', _('Dial plan patterns'),
-			_('Dialled number patterns separated by a vertical bar. Leave empty to let the softswitch decide.'));
+			_('Separate patterns with |. Leave empty for the server default.'));
 		o.rows = 4;
 		o.monospace = true;
 		o.rmempty = true;
-		o.placeholder = '01[34578]xxxxxxxxx|1[34578]xxxxxxxxx|10086|11[0249]|x.T';
+		o.placeholder = _('Optional');
 
 		/* ---------------------------------------------------------------- *
 		 * Codecs                                                           *
@@ -983,8 +903,7 @@ return view.extend({
 		o.value('G.729', _('G.729'));
 		o.rmempty = false;
 
-		o = s.option(form.ListValue, 'packetization', _('Packetization period (ms)'),
-			_('Audio milliseconds carried by a single RTP packet.'));
+		o = s.option(form.ListValue, 'packetization', _('Packetization period (ms)'));
 		o.default = '20';
 		o.value('10', '10');
 		o.value('20', '20');
@@ -994,7 +913,7 @@ return view.extend({
 		o = s.option(form.Value, 'priority', _('Priority'),
 			_('Lower values are offered first.'));
 		o.datatype = 'uinteger';
-		o.placeholder = '1';
+		o.default = '1';
 		o.rmempty = false;
 
 		return m.render().then(function(node) {

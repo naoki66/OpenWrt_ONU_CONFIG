@@ -8,7 +8,7 @@
 'require view';
 
 var STYLESHEET = 'view/onu/onu.css';
-var STYLESHEET_REV = '20261124b';
+var STYLESHEET_REV = '20261125f';
 
 /*
  * The names internet-apply derives from this page. Keeping them here mirrors
@@ -42,6 +42,9 @@ function ensureStylesheet() {
 }
 
 function markPageTitle(node, icon) {
+	if (node && node.classList)
+		node.classList.add('onu-settings');
+
 	var h2 = node && node.querySelector(':scope > h2[name="content"]');
 
 	if (h2)
@@ -174,48 +177,6 @@ function wantsIPv6() {
  * In UNTAG transparent mode there is no 8021q subinterface: the uplink itself
  * carries the service, so the ".vlan" part is dropped from every line.
  */
-function derivedDevices() {
-	var uplink = uci.get('onu-internet', 'config', 'uplink') || 'pon0';
-	var vlan = uci.get('onu-internet', 'config', 'vlan');
-	var tmode = uci.get('onu-internet', 'config', 'transparent_mode') || 'tag';
-	var handoff = uci.get('onu-internet', 'config', 'handoff') || 'dedicated';
-	var ports = selectedPorts();
-	var handoffVlan = (tmode === 'tag') ? vlan : uci.get('onu-internet', 'config', 'trunk_vlan');
-
-	if (uci.get('onu-internet', 'config', 'enabled') !== '1')
-		return '-';
-
-	var iface = (tmode === 'untag') ? uplink : '%s.%s'.format(uplink, vlan || '?');
-
-	switch (uci.get('onu-internet', 'config', 'mode')) {
-	case 'pppoe':
-		return '%s (%s) -> pppoe-wan'.format(iface, VLAN_DEVICE);
-
-	case 'dhcp':
-		/* Only the dual-stack case gets a second interface: that is the one
-		 * place a real DHCPv6 client is written. */
-		return '%s (%s) -> wan%s'.format(iface, VLAN_DEVICE,
-			wantsIPv6() ? ' + wan6' : '');
-
-	default:
-		if (handoff === 'shared')
-			return '%s (%s) + %s -> br-lan'.format(iface, VLAN_DEVICE, ports.join(', ') || '?');
-		if (handoff === 'trunk') {
-			var downlinks = ports.map(function(port, index) {
-				return '%s.%s (ct-wanup-d%s)'.format(port, handoffVlan || '?', index + 1);
-			}).join(' + ');
-			return '%s (%s) + %s -> %s; untagged LAN traffic stays on br-lan'.format(
-				iface, VLAN_DEVICE, downlinks || '?', BRIDGE_DEVICE);
-		}
-		/* UNTAG bridge inlines the raw uplink into br-wanup: the Airoha kernel
-		 * rejects a bridge nested in a bridge, so ct-wanup is not created there
-		 * and the uplink itself is the bridge member. Show it directly. */
-		if (tmode === 'untag')
-			return '%s + LAN ports -> %s'.format(uplink, BRIDGE_DEVICE);
-		return '%s (%s) + LAN ports -> %s'.format(iface, VLAN_DEVICE, BRIDGE_DEVICE);
-	}
-}
-
 /*
  * The VLAN detection page on the diagnostics view hands a hit over as a query
  * argument. This page opens with that value already in the field, so the
@@ -376,8 +337,8 @@ return view.extend({
 		 * half of the fields, and a second grouping on top of it would only
 		 * hide where the fields actually live.
 		 */
-		m = new form.Map('onu-internet', _('ONU Internet'),
-			_('The internet service carried by the PON uplink: either handed over as a bridge so a downstream router dials, or dialled by the ONT itself.'));
+		m = new form.Map('onu-internet', _('Internet settings'),
+			_('Configure Internet access and LAN port assignment.'));
 		m.readonly = !L.hasViewPermission();
 
 		s = m.section(form.NamedSection, 'config', 'internet', _('Internet service'));
@@ -386,7 +347,7 @@ return view.extend({
 		o = s.option(form.Flag, 'enabled', _('Enable'));
 		o.default = '0';
 		o.rmempty = false;
-		o.description = _('With the service off, no VLAN subinterface and no dialling interface is written, and the stock WAN interfaces of the network page are put back.');
+		o.description = _('Disabling restores the original WAN configuration.');
 
 		/*
 		 * Transparent mode sits above the VLAN field because it governs whether
@@ -398,16 +359,16 @@ return view.extend({
 		 * the router downstream, so its PPPoE/IPoE frames arrive tagged and
 		 * internet-apply lets those 8021Q frames through the uplink.
 		 */
-		o = transparentMode = s.option(form.ListValue, 'transparent_mode', _('PON uplink VLAN'),
-			_('Choose TAG when the operator specifies an Internet VLAN. UNTAG uses the raw PON uplink: a dedicated bridge can pass VLAN tags set by the downstream router, while DHCP and PPPoE on the ONU use untagged traffic.'));
+		o = transparentMode = s.option(form.ListValue, 'transparent_mode', _('VLAN mode'),
+			_('TAG sets the ISP VLAN on the ONU. UNTAG leaves uplink traffic unchanged.'));
 		o.default = 'tag';
 		o.rmempty = false;
-		o.value('tag', _('TAG (operator VLAN)'));
-		o.value('untag', _('UNTAG (raw uplink)'));
+		o.value('tag', _('TAG (set VLAN)'));
+		o.value('untag', _('UNTAG (transparent)'));
 		o.depends('enabled', '1');
 
 		o = s.option(form.Value, 'vlan', _('Internet VLAN'),
-			_('The operator VLAN carrying the internet service. It becomes an 8021q subinterface of the uplink, never a member of br-lan.'));
+			_('Enter the Internet VLAN supplied by your ISP.'));
 		o.placeholder = '1-4094';
 		o.datatype = 'range(1,4094)';
 		o.rmempty = false;
@@ -444,8 +405,7 @@ return view.extend({
 
 		/* depends() hides the VLAN row in UNTAG. Say why, so the field does
 		 * not look like it went missing. */
-		o = s.option(form.DummyValue, '_untag_vlan_note', _('Internet VLAN'),
-			_('In UNTAG mode the ONU does not configure an Internet VLAN on the PON uplink.'));
+		o = s.option(form.DummyValue, '_untag_vlan_note', _('Internet VLAN'));
 		o.cfgvalue = function() { return _('Not used'); };
 		o.depends({ enabled: '1', transparent_mode: 'untag' });
 
@@ -455,8 +415,8 @@ return view.extend({
 		 * it. Order is cosmetic here - depends() resolves against the DOM, not
 		 * the declaration order - but it keeps the reading order logical.
 		 */
-		o = s.option(form.ListValue, 'mode', _('Internet mode'),
-			_('Choose Bridged to connect through a downstream router. Choose DHCP or PPPoE when the ONU itself should connect and route for the LAN.'));
+		o = s.option(form.ListValue, 'mode', _('Connection type'),
+			_('Bridge: downstream router connects. DHCP or PPPoE: ONU connects.'));
 		o.default = 'bridge';
 		o.rmempty = false;
 		o.value('bridge', _('Bridged'));
@@ -464,13 +424,13 @@ return view.extend({
 		o.value('pppoe', _('PPPoE'));
 		o.depends('enabled', '1');
 
-		o = handoff = s.option(form.ListValue, 'handoff', _('LAN bridge mode'),
-			_('This controls the LAN ports selected below. Untagged PPPoE with management is available only with TAG on the PON uplink.'));
+		o = handoff = s.option(form.ListValue, 'handoff', _('LAN delivery'),
+			_('Dedicated ports cannot manage the ONU. PPPoE + management requires TAG mode.'));
 		o.default = 'dedicated';
 		o.rmempty = false;
-		o.value('dedicated', _('Dedicated bridge (no management on this port)'));
-		o.value('trunk', _('Tagged WAN with management'));
-		o.value('shared', _('Untagged PPPoE with management'));
+		o.value('dedicated', _('Dedicated bridge'));
+		o.value('trunk', _('Tagged WAN + management'));
+		o.value('shared', _('PPPoE + management'));
 		o.depends({ enabled: '1', mode: 'bridge' });
 		var renderHandoff = o.renderWidget;
 		o.renderWidget = function(sectionId, optionIndex, cfgvalue) {
@@ -494,7 +454,7 @@ return view.extend({
 		};
 
 		o = s.option(form.Value, 'trunk_vlan', _('Downstream WAN VLAN'),
-			_('Set the same VLAN ID on the downstream router WAN. When the PON uplink is set to TAG, the Internet VLAN ID is reused automatically.'));
+			_('Use the same WAN VLAN on the downstream router.'));
 		o.placeholder = '1-4094';
 		o.datatype = 'range(1,4094)';
 		o.rmempty = false;
@@ -540,7 +500,7 @@ return view.extend({
 			 * VLAN children for br-wanup, so the ONU remains manageable untagged.
 			 */
 			o = s.option(form.MultiValue, 'ports', _('LAN ports'),
-				_('Select the ONU ports connected to the downstream router. For Tagged WAN, configure its WAN VLAN. For Untagged PPPoE, dial directly on its WAN port without a VLAN.'));
+				_('Select the ports connected to the downstream router.'));
 			lanPorts.forEach(function(name) {
 				o.value(name);
 			});
@@ -570,8 +530,8 @@ return view.extend({
 			o.depends({ enabled: '1', mode: 'bridge' });
 		}
 
-		o = s.option(form.Flag, 'ipoe', _('Also carry native IPv4/IPv6'),
-			_('Turn this on when the operator serves IPoE instead of PPPoE, otherwise only the PPPoE EtherTypes 0x8863 and 0x8864 are let through towards the uplink. In UNTAG bridging the same EtherTypes are also accepted inside the downstream router\'s 802.1Q tag.'));
+		o = s.option(form.Flag, 'ipoe', _('Allow IPoE traffic'),
+			_('Enable for DHCP/IPoE service. Leave off for PPPoE-only access.'));
 		o.default = '0';
 		o.rmempty = false;
 		o.depends({ enabled: '1', mode: 'bridge', handoff: 'dedicated' });
@@ -601,8 +561,7 @@ return view.extend({
 		 * Two depends() calls are an OR, not an AND: one object means "all of
 		 * these keys match", two calls mean "either of them".
 		 */
-		o = s.option(form.ListValue, 'ip_version', _('IP protocol version'),
-			_('Dual stack over PPPoE takes IPv6 from the session itself; over DHCP it adds a DHCPv6 client asking for a prefix.'));
+		o = s.option(form.ListValue, 'ip_version', _('IP protocol version'));
 		o.default = 'ipv4';
 		o.rmempty = false;
 		o.value('ipv4', _('IPv4 only'));
@@ -620,8 +579,7 @@ return view.extend({
 		o.depends({ enabled: '1', mode: 'pppoe' });
 		o.depends({ enabled: '1', mode: 'dhcp' });
 
-		o = s.option(form.Value, 'username', _('PPPoE user name'),
-			_('User name assigned by the operator.'));
+		o = s.option(form.Value, 'username', _('PPPoE user name'));
 		o.rmempty = false;
 		o.depends({ enabled: '1', mode: 'pppoe' });
 
@@ -631,16 +589,11 @@ return view.extend({
 		o.depends({ enabled: '1', mode: 'pppoe' });
 
 		o = s.option(form.Value, 'mtu', _('MTU'),
-			_('MTU of the PPPoE interface, one PPPoE header below the Ethernet MTU.'));
+			_('Default: 1492 bytes.'));
 		o.default = '1492';
 		o.datatype = 'range(576,1500)';
 		o.rmempty = false;
 		o.depends({ enabled: '1', mode: 'pppoe' });
-
-		o = s.option(form.DummyValue, '_devices', _('Derived devices'),
-			_('What internet-apply builds. Both are 15 characters or shorter, which is what netifd and the kernel accept.'));
-		o.cfgvalue = derivedDevices;
-		o.depends('enabled', '1');
 
 		/*
 		 * Hardware offload used to be a switch on this page. It moved to its

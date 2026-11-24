@@ -10,26 +10,14 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
-msgid "ONU Identity"
-msgstr "ONU 身份"
-
-msgid "Configure the line, registration credentials and identity reported to the OLT. Board identity and image backup are managed below."
-msgstr "统一配置线路、注册凭据及向 OLT 上报的身份，并在下方管理板载身份和镜像备份。"
-
 msgid "Reported identity"
-msgstr "上报身份"
-
-msgid "Line and registration"
-msgstr "线路与注册"
+msgstr "设备标识"
 
 msgid "Driver default"
 msgstr "驱动默认模式"
 
 msgid "Saving ONU identity failed: %s"
 msgstr "保存 ONU 身份失败：%s"
-
-msgid "CTC reports the active line SN, firmware version, chipset and port capabilities. Model, equipment ID and hardware/software versions are retained for compatibility."
-msgstr "CTC 上报线路实际生效的 SN、固件版本、芯片和端口能力。型号、设备标识及硬件/软件版本保留用于兼容已有配置。"
 
 msgid "AC address %s"
 msgstr "AC 地址 %s"
@@ -44,19 +32,13 @@ msgid "Active GEM-ID"
 msgstr "当前 GEM-ID"
 
 msgid "Also probe"
-msgstr "另外探测"
-
-msgid "An untagged answer means the line carries the service without a VLAN: use transparent mode UNTAG on the Internet page."
-msgstr "无标签应答说明这条线路不靠 VLAN 承载业务：请在上网页把透明模式改为 UNTAG。"
+msgstr "附加选项"
 
 msgid "Answer from the line"
 msgstr "上游应答"
 
 msgid "Applied"
 msgstr "已应用"
-
-msgid "Required. The IPTV service VLAN for this line. In single cable mode, IPTV traffic and upstream IGMP use this VLAN on the switch uplink. There is no default value."
-msgstr "必填。按本线路填写 IPTV 业务 VLAN。单线复用时，交换机上联的 IPTV 流量和上行 IGMP 都走此 VLAN。此值没有默认值，必须按运营商要求填写。"
 
 msgid "Custom"
 msgstr "自定义"
@@ -71,7 +53,7 @@ msgid "Enable"
 msgstr "启用"
 
 msgid "Full range 1-4094"
-msgstr "全量 1-4094"
+msgstr "全部 VLAN（1–4094）"
 
 msgid "Gateway %s"
 msgstr "网关 %s"
@@ -87,9 +69,6 @@ msgstr "IPTV"
 
 msgid "Lease %s offered"
 msgstr "分配到地址 %s"
-
-msgid "No answer yet. A negative result is not proof of absence: on GPON the upstream mapping is written by the OLT, so a VLAN it never mapped cannot answer."
-msgstr "暂无应答。探测不到不等于没有业务：GPON 的上行映射由 OLT 下发，OLT 没有映射的 VLAN 本来就不会回包。"
 
 msgid "No scan has been run since the last boot."
 msgstr "本次启动后尚未探测。"
@@ -113,7 +92,7 @@ msgid "Probed uplink: %s"
 msgstr "探测的上行口：%s"
 
 msgid "Probes"
-msgstr "探针"
+msgstr "探测协议"
 
 msgid "Range"
 msgstr "探测范围"
@@ -150,9 +129,6 @@ msgstr "这条线路不带 VLAN 标签就有应答，透明模式已改为 UNTAG
 
 msgid "The scan did not start."
 msgstr "探测未能启动。"
-
-msgid "The untagged probe only runs PPPoE discovery. The VLAN the internet service already uses is skipped unless it is ticked here."
-msgstr "无标签探测只做 PPPoE 发现；上网业务正在使用的 VLAN 默认跳过，勾选后才探测。"
 
 msgid "The VLAN range must be within 1-4094."
 msgstr "VLAN 范围必须在 1-4094 之间。"
@@ -200,19 +176,13 @@ msgid "voice"
 msgstr "语音"
 
 msgid "IPTV LAN port"
-msgstr "IPTV LAN 口"
+msgstr "机顶盒端口"
 
 msgid "Leave the multicast VLAN empty when both services use the same VLAN."
 msgstr "两种业务共用同一 VLAN 时，请将组播 VLAN 留空。"
 
 msgid "ONU multicast VLAN"
-msgstr "光猫组播 VLAN"
-
-msgid "Optional. The separate PON multicast VLAN for this line. In single cable mode it only receives IPv4 UDP multicast, and the ONU forwards the subscribed streams on the IPTV service VLAN. Leave empty when the line carries multicast inside the service VLAN."
-msgstr "可选。按本线路填写独立的 PON 组播 VLAN。单线复用时，光猫只从该 VLAN 接收下行 IPv4 UDP 组播，再通过 IPTV 业务 VLAN 送出已订阅的节目流。组播直接走业务 VLAN 的线路请留空。"
-
-msgid "Optional. Leave empty to use the multicast VLAN, or the service VLAN when no separate multicast VLAN is configured."
-msgstr "可选。留空时使用组播 VLAN；未设置独立组播 VLAN 时使用业务 VLAN。"
+msgstr "组播 VLAN"
 
 msgid "PON line stopped"
 msgstr "PON 线路已停止"
@@ -220,38 +190,8 @@ msgstr "PON 线路已停止"
 msgid "Authentication"
 msgstr "认证"
 
-msgid "ONU Status"
-msgstr "ONU 状态"
-
-msgid "ONU Internet"
-msgstr "ONU 上网"
-
-msgid "ONU IPTV"
-msgstr "ONU IPTV"
-
-msgid "ONU Voice"
-msgstr "ONU 语音"
-
-msgid "ONU Diagnostics"
-msgstr "ONU 诊断"
-
-msgid "Debug mode"
-msgstr "调试模式"
-
-msgid "Debug mode continuously keeps recent raw PON, OMCI and OAM packets in RAM. The setting remains enabled after reboot."
-msgstr "调试模式会在内存中持续保留最近的 PON、OMCI 和 OAM 原始包，重启后仍然生效。"
-
-msgid "Diagnostic operations"
-msgstr "诊断操作"
-
 msgid "Download diagnostic package"
 msgstr "下载诊断包"
-
-msgid "Enabling starts packet capture before a full PON restart. Disabling stops capture."
-msgstr "开启时先启动抓包，再完整重启 PON；关闭时停止抓包。"
-
-msgid "ONU PON diagnostics"
-msgstr "ONU PON 诊断"
 
 msgid "PON restart completed."
 msgstr "PON 已重启。"
@@ -271,17 +211,8 @@ msgstr "IPTV 业务 VLAN"
 msgid "The package contains raw packet captures, PON state, system logs and network configuration."
 msgstr "诊断包包含原始抓包、PON 状态、系统日志和网络配置。"
 
-msgid "Standard: IEEE 802.3ah. China Telecom Enhanced: IEEE 802.3ah + CTC."
-msgstr "标准认证：IEEE 802.3ah，电信增加认证：IEEE 802.3ah + CTC 。"
-
 msgid "The PON line and OMCI/OAM interfaces will be stopped and restarted. Continue?"
 msgstr "PON 线路和 OMCI/OAM 接口将被停止并重新启动。是否继续？"
-
-msgid "The selected port is dedicated to the set-top box."
-msgstr "所选端口将专用于机顶盒。"
-
-msgid "The above information should match the equipment nameplate."
-msgstr "以上信息应与设备铭牌一致。"
 
 msgid "Unable to create diagnostic package: %s"
 msgstr "无法生成诊断包：%s"
@@ -290,10 +221,10 @@ msgid "Unable to restart PON: %s"
 msgstr "无法重启 PON：%s"
 
 msgid "Board identity operation failed."
-msgstr "校准分区操作失败。"
+msgstr "板级数据操作失败。"
 
 msgid "Board identity written. Reboot the device to use the new values."
-msgstr "校准分区已写入，重启后使用新值。"
+msgstr "板级身份已写入，重启设备后生效。"
 
 msgid "Uplink device"
 msgstr "上联设备"
@@ -311,10 +242,7 @@ msgid "Downstream PLOAMd received"
 msgstr "MAC 接收 PLOAMd"
 
 msgid "Equipment ID"
-msgstr "设备标识"
-
-msgid "Reported as the 20-byte ONU2-G Equipment ID. Leave empty to use %s."
-msgstr "作为 ONU2-G 的 20 字节 Equipment ID 上报。留空时使用 %s。"
+msgstr "设备型号"
 
 msgid "Firmware version"
 msgstr "固件版本"
@@ -334,20 +262,8 @@ msgstr "清除映射失败"
 msgid "Hardware version"
 msgstr "硬件版本"
 
-msgid "Leave empty to report V2.0. A configured value takes priority."
-msgstr "留空时上报 V2.0；填写后优先使用所填版本。"
-
-msgid "Board identity"
-msgstr "板载身份"
-
-msgid "PON board data"
-msgstr "PON 板级数据"
-
 msgid "Board identity file"
-msgstr "校准分区文件"
-
-msgid "The board data image is the whole storage target: identity fields and calibration data included. A backup downloads it, an upload replaces it; the previous image is kept under /tmp and both take effect after a reboot."
-msgstr "DSD镜像就是整个出厂校准分区，身份字段与校准数据都在里面。重启后生效。"
+msgstr "板级镜像"
 
 msgid "Board identity fields"
 msgstr "板载身份字段"
@@ -362,13 +278,10 @@ msgid "No storage target is available: /etc/board.json declares no pon_data targ
 msgstr "没有可用的存储目标：/etc/board.json 没有声明 pon_data 目标，因此没有可备份或写入的镜像。"
 
 msgid "Upload and write"
-msgstr "上传并写入"
+msgstr "恢复镜像"
 
 msgid "Board identity file written to %s and verified. Reboot the device to apply it."
-msgstr "校准分区文件已写入 %s 并通过读回校验，请重启设备使其生效。"
-
-msgid "When the operator did not hand a VLAN down, this probes the uplink for one that answers. Discovery only: no session is dialled and no credential is submitted, so the result is a hint that pre-fills the Internet page."
-msgstr "运营商没有下发 VLAN 时，逐个探测上行口上真正有应答的 VLAN。只做发现：不发起会话、不提交凭据，结果只作为上网页的预填建议。"
+msgstr "板级镜像已写入 %s 并校验，重启设备后生效。"
 
 msgid "Writing the board identity file failed: %s"
 msgstr "写入校准分区文件失败：%s"
@@ -380,13 +293,13 @@ msgid "Write failed."
 msgstr "写入失败。"
 
 msgid "Download backup"
-msgstr "下载备份"
+msgstr "备份镜像"
 
 msgid "Backup failed."
 msgstr "备份失败。"
 
 msgid "Board identity file backed up from %s."
-msgstr "已从 %s 备份校准分区文件。"
+msgstr "已备份 %s 的板级镜像。"
 
 msgid "Backing up the board identity file failed: %s"
 msgstr "备份校准分区文件失败：%s"
@@ -426,18 +339,6 @@ msgstr "LOID 补零方向"
 
 msgid "Protocol default"
 msgstr "协议默认"
-
-msgid "Leading zeros (right-aligned LOID)"
-msgstr "前补零（LOID 靠右）"
-
-msgid "Trailing zeros (left-aligned LOID)"
-msgstr "后补零（LOID 靠左）"
-
-msgid "OMCI defaults to trailing zeros, and EPON CTC defaults to leading zeros."
-msgstr "OMCI 默认后补零，EPON CTC 默认前补零"
-
-msgid "Line mode"
-msgstr "线路模式"
 
 msgid "GPON 2.5G/1.25G"
 msgstr "GPON 2.5G/1.25G"
@@ -485,9 +386,6 @@ msgstr "无"
 msgid "Not assigned"
 msgstr "未分配"
 
-msgid "Note"
-msgstr "提示"
-
 msgid "Not authenticated"
 msgstr "尚未认证"
 
@@ -498,22 +396,7 @@ msgid "ONU"
 msgstr "ONU"
 
 msgid "ONU type"
-msgstr "ONU 类型"
-
-msgid "SFU"
-msgstr "SFU（单家庭单元）"
-
-msgid "HGU"
-msgstr "HGU（家庭网关单元）"
-
-msgid "SBU"
-msgstr "SBU（单商业单元）"
-
-msgid "ONU class reported to the OLT in the capability ME: 0 SFU, 1 HGU (default), 2 SBU."
-msgstr "在 ONU 能力 ME 中上报给 OLT 的 ONU 类型：0 为 SFU，1 为 HGU（默认），2 为 SBU。"
-
-msgid "Operator profile"
-msgstr "运营商制式"
+msgstr "设备类型"
 
 msgid "Automatic"
 msgstr "自动"
@@ -527,9 +410,6 @@ msgstr "中国联通"
 msgid "China Mobile"
 msgstr "中国移动"
 
-msgid "Which carrier capability ME the line offers. Telecom and Unicom both define one; no reference defines a China Mobile one, so that profile keeps the standard MIB."
-msgstr "这条线上报哪家运营商的 ONU 能力 ME。电信与联通各有定义，现有参考实现中没有移动的能力 ME，因此移动制式保持标准 MIB。"
-
 msgid "OMCI VLAN IDs"
 msgstr "OMCI VLAN ID"
 
@@ -541,15 +421,6 @@ msgstr "OMCI 通道在线"
 
 msgid "OMCI parse errors"
 msgstr "OMCI 解析错误"
-
-msgid "ONU identity — OMCI"
-msgstr "ONU 身份 — OMCI"
-
-msgid "ONU identity — EPON OAM"
-msgstr "ONU 身份 — EPON OAM"
-
-msgid "Reported to the OLT over OMCI when the line runs in GPON, XG-PON or XGS-PON mode."
-msgstr "线路为 GPON、XG-PON 或 XGS-PON 模式时，通过 OMCI 上报给 OLT。"
 
 msgid "Line details"
 msgstr "线路详情"
@@ -587,20 +458,8 @@ msgstr "ONU-ID"
 msgid "Only printable ASCII characters are allowed."
 msgstr "只能使用可打印 ASCII 字符。"
 
-msgid "Operator ID"
-msgstr "运营商 ID"
-
-msgid "Leave empty to use the driver default. Enter none to send an all-zero Registration-ID."
-msgstr "留空使用驱动默认值；填写 none 则发送全零 Registration-ID。"
-
-msgid "Hide CTC LOID Authentication (0xFFFA)"
-msgstr "隐藏 CTC LOID 认证（0xFFFA）"
-
 msgid "PLOAM registration"
 msgstr "PLOAM 注册"
-
-msgid "Leave empty to use the first four bytes of the active PON serial number, or ZTEG if no serial is available. Enter a value to override the reported vendor ID without changing the registration serial number."
-msgstr "留空时使用生效 PON 序列号的前 4 个字节；没有可用序列号时使用 ZTEG。手动填写只覆盖上报的厂商标识符，不会改变注册序列号。"
 
 msgid "Optical signal detected"
 msgstr "已检测到光信号"
@@ -638,9 +497,6 @@ msgstr "本机已配置 Registration-ID"
 msgid "Authentication mode"
 msgstr "认证方式"
 
-msgid "LOID auth: LOID + optional password. Password auth: registration ID only, no LOID."
-msgstr "LOID 认证：LOID + 可选密码；密码认证：仅注册 ID，无 LOID。"
-
 msgid "LOID is required when LOID authentication is selected."
 msgstr "选择 LOID 认证时必须填写 LOID。"
 
@@ -650,22 +506,13 @@ msgstr "hex 形式的 Registration-ID 必须恰好包含 72 位十六进制数�
 msgid "The Registration-ID must contain between 1 and 36 bytes of text, or 72 hex digits."
 msgstr "Registration-ID 必须为 1 到 36 字节文本，或 72 位十六进制数字。"
 
-msgid "Enter the LOID password provided by your ISP. Leave empty if not required."
-msgstr "输入运营商提供的 LOID 密码。无需密码时留空。"
-
 msgctxt "PON authentication mode"
 msgid "LOID authentication"
 msgstr "LOID 认证"
 
 msgctxt "PON authentication mode"
 msgid "Password authentication"
-msgstr "Password认证"
-
-msgid "Leave empty for pure LOID authentication; set it only when the OLT asks for a password next to the LOID."
-msgstr "留空即为纯 LOID 认证；仅在 OLT 要求除 LOID 外另提供密码时填写。"
-
-msgid "Overrides the serial number burned into the board identity. Leave empty to register under the burned value."
-msgstr "覆盖烧录在校准分区中的序列号。留空则按烧录值注册。"
+msgstr "密码认证"
 
 msgid "Storage target"
 msgstr "存储目标"
@@ -703,17 +550,8 @@ msgstr "上行突发发送已就绪"
 msgid "Use 16 hexadecimal digits or VEND followed by 8 hexadecimal digits."
 msgstr "请输入 16 位十六进制，或四字符 VEND 加八位十六进制序列号。"
 
-msgid "Usually the same as the first four characters of the serial number."
-msgstr "通常与序列号前四个字符相同。"
-
 msgid "Vendor ID"
 msgstr "厂商标识符"
-
-msgid "Voice"
-msgstr "语音"
-
-msgid "Voice services carried by the PON uplink."
-msgstr "由 PON 上联承载的语音业务。"
 
 msgid "Waiting for GEM configuration"
 msgstr "等待 GEM 配置"
@@ -800,9 +638,6 @@ msgstr "无法读取 OAM 状态"
 msgid "Invalid OAM status response"
 msgstr "OAM 状态响应格式无效"
 
-msgid "OAM profile"
-msgstr "OAM 协议"
-
 msgid "CTC discovery"
 msgstr "CTC 发现"
 
@@ -820,15 +655,6 @@ msgstr "CTC VLAN 模式"
 
 msgid "CTC VLAN IDs"
 msgstr "CTC VLAN ID"
-
-msgid "IEEE 802.3ah + CTC"
-msgstr "IEEE 802.3ah + CTC"
-
-msgid "ONU short model"
-msgstr "ONU 短型号"
-
-msgid "Four-character short model code defined by CTC; this is not the nameplate device model."
-msgstr "CTC 定义的 4 字符短型号代码，并非铭牌上的设备型号。"
 
 msgid "Chipset ID"
 msgstr "芯片 ID"
@@ -928,12 +754,6 @@ msgstr "尚未下发"
 
 msgid "Read failed"
 msgstr "读取失败"
-
-msgid "Changing the PON line mode requires a system reboot. Save and apply the configuration before rebooting."
-msgstr "更改 PON 线路模式需要重启系统。请先保存并应用配置，再重启设备。"
-
-msgid "Choose the mode according to the carrier's requirements. Changing it requires a system reboot; restarting the PON interface is insufficient."
-msgstr "请按运营商要求选择模式。更改模式需要重启系统，仅重启 PON 接口无法生效。"
 
 msgid "Save and apply all pending changes before rebooting. Saving alone does not apply the selected PON mode."
 msgstr "请先保存并应用所有待处理的更改，再重启设备。仅点击“保存”不会使所选 PON 模式生效。"
@@ -1110,58 +930,13 @@ msgid "Frontend TX gate enabled"
 msgstr "光前端发射门已启用"
 
 msgid "Compatibility"
-msgstr "兼容性"
+msgstr "兼容设置"
 
 msgid "OMCC version"
 msgstr "OMCC 版本"
 
-msgid "0x86: Huawei OLT incompatible with old or third-party ONUs | 0xA0: early GPON baseline | 0xA8: G.984 evolution, common on ZTE and Fiberhome | 0xB0: Huawei new-firmware default | 0xB4: enhanced version for newer Huawei and Nokia OLTs."
-msgstr "0x86: 华为OLT兼容老旧/第三方ONU首选 | 0xA0: 早期GPON标准版本 | 0xA8: G.984演进版(中兴/烽火常用) | 0xB0: 华为新固件默认值 | 0xB4: 新版华为/诺基亚OLT增强版。"
-
-msgid "Disable enhanced security (Class 332)"
-msgstr "禁用增强安全（Class 332）"
-
-msgid "IPv4 / IPv6 multicast"
-msgstr "IPv4 / IPv6 组播"
-
-msgid "IGMP handles the IPv4 side, MLD the IPv6 side; both act on the bridge configured above."
-msgstr "IGMP 负责 IPv4 侧、MLD 负责 IPv6 侧；两者都作用于上方配置的网桥。"
-
-msgid "The bridge learns which ports joined a group. This is always enabled when single cable mode uses a separate ONU multicast VLAN."
-msgstr "网桥学习哪些端口订阅了节目组。单线复用配置了独立的光猫组播 VLAN 时，此功能始终开启。"
-
-msgid "Enable IGMP proxy"
-msgstr "启用 IGMP proxy"
-
-msgid "Enable multicast querier"
-msgstr "启用组播查询器"
-
-msgid "Recommended together with snooping: the bridge sends its own general queries so group memberships do not time out and interrupt the stream."
-msgstr "建议与 snooping 同时开启：网桥自己发送通用查询，避免组成员超时导致组播中断。"
-
-msgid "Enable MLD snooping"
-msgstr "启用 MLD 组播侦听"
-
-msgid "Same kernel switch as IGMP snooping: the Linux bridge enables IGMP and MLD snooping together, so turning on either one turns on both."
-msgstr "与 IGMP snooping 共用同一个内核开关：Linux 网桥同时启用 IGMP 与 MLD 侦听，开启其中任一项即两者都开启。"
-
-msgid "Enable MLD proxy"
-msgstr "启用 MLD proxy"
-
-msgid "The ONU joins the IPv6 groups on behalf of the set-top box. omcproxy proxies IGMP and MLD as one instance, so either switch starts the proxy and both must be off to stop it."
-msgstr "由 ONU 代替机顶盒加入 IPv6 组播组。omcproxy 用同一个实例同时代理 IGMP 与 MLD，因此任一个开关打开即启动代理，两个都关闭才停止。"
-
-msgid "Alloc-ID wait timeout"
-msgstr "Alloc-ID 等待超时"
-
-msgid "Seconds a data path may wait for PLOAM to assign its Alloc-ID before it is reported as failed. The ONU keeps waiting afterwards; 0 disables the timeout."
-msgstr "数据通道等待 PLOAM 分配 Alloc-ID 的秒数，超过后报告失败。之后 ONU 仍会继续等待；0 表示不超时。"
-
 msgid "Voice profile"
-msgstr "语音配置"
-
-msgid "Signalling protocol, DTMF transfer, tone timers and registration account of the FXS port."
-msgstr "FXS 端口的信令协议、DTMF 传输方式、音调定时器及注册账号。"
+msgstr "通话设置"
 
 msgid "Enable voice service"
 msgstr "启用语音业务"
@@ -1169,77 +944,50 @@ msgstr "启用语音业务"
 msgid "Voice protocol"
 msgstr "语音协议"
 
-msgid "The signalling protocol spoken with the softswitch."
-msgstr "与软交换通信所用的信令协议。"
-
 msgid "Softswitch SIP"
-msgstr "软交换 SIP"
+msgstr "SIP"
 
 msgid "IMS SIP"
 msgstr "IMS SIP"
 
 msgid "DTMF transfer mode"
-msgstr "DTMF 转移模式"
+msgstr "DTMF 方式"
 
 msgid "Transparent (in-band)"
-msgstr "透传"
+msgstr "带内传输"
 
 msgid "RFC 2833"
 msgstr "RFC 2833"
 
 msgid "Payload type value"
-msgstr "载荷类型值"
-
-msgid "RTP payload type announced for RFC 2833 telephony events."
-msgstr "RFC 2833 电话事件使用的 RTP 载荷类型。"
+msgstr "DTMF 载荷类型"
 
 msgid "Calling line identification"
 msgstr "来电显示"
-
-msgid "How the calling number is presented on the FXS port."
-msgstr "FXS 口上主叫号码的显示方式。"
 
 msgid "FSK"
 msgstr "FSK"
 
 msgid "Flash hook minimum (ms)"
-msgstr "拍叉时间间隔最小值(毫秒)"
-
-msgid "Shortest hook flash still recognised as a flash."
-msgstr "仍能被识别为拍叉的最短间隔。"
+msgstr "拍叉下限（毫秒）"
 
 msgid "Flash hook maximum (ms)"
-msgstr "拍叉时间间隔最大值(毫秒)"
-
-msgid "Longest hook flash still recognised as a flash."
-msgstr "仍能被识别为拍叉的最长间隔。"
+msgstr "拍叉上限（毫秒）"
 
 msgid "The maximum flash hook interval must be greater than the minimum one."
 msgstr "拍叉时间间隔的最大值必须大于最小值。"
 
 msgid "Hanging reminder tone timer (s)"
-msgstr "催挂音时间(秒)"
-
-msgid "How long the on-hook reminder tone plays before the call is released."
-msgstr "催挂音持续播放多久后释放呼叫。"
+msgstr "催挂音时长（秒）"
 
 msgid "Busy tone timer (s)"
-msgstr "忙音时间(秒)"
-
-msgid "How long the busy tone plays before the call is released."
-msgstr "忙音持续播放多久后释放呼叫。"
+msgstr "忙音时长（秒）"
 
 msgid "No answer timer (s)"
-msgstr "久叫不应时间(秒)"
-
-msgid "How long an unanswered call rings before it is released."
-msgstr "无应答的呼叫振铃多久后被释放。"
+msgstr "无应答超时（秒）"
 
 msgid "Codec negotiation rule"
 msgstr "Codec 协商规则"
-
-msgid "Which side wins when both ends offer more than one codec."
-msgstr "两端同时提供多个编码时以哪一端为准。"
 
 msgid "Remote first"
 msgstr "远端优先"
@@ -1249,9 +997,6 @@ msgstr "本地优先"
 
 msgid "Fax codec"
 msgstr "传真编码方式"
-
-msgid "Codec used to carry fax calls."
-msgstr "承载传真呼叫所用的编码。"
 
 msgid "T.38"
 msgstr "T.38"
@@ -1277,9 +1022,6 @@ msgstr "心跳"
 msgid "Message encoding"
 msgstr "协议编码类型"
 
-msgid "Wire format of the H.248 messages."
-msgstr "H.248 报文的编码格式。"
-
 msgid "Text (ABNF)"
 msgstr "文本"
 
@@ -1289,26 +1031,17 @@ msgstr "二进制"
 msgid "Primary server address"
 msgstr "主服务器地址"
 
-msgid "Address of the media gateway controller."
-msgstr "媒体网关控制器的地址。"
-
 msgid "Primary server port"
 msgstr "主服务器端口"
 
 msgid "Standby server address"
 msgstr "备用服务器地址"
 
-msgid "Address used when the primary media gateway controller cannot be reached."
-msgstr "主媒体网关控制器不可达时使用的地址。"
-
 msgid "Standby server port"
 msgstr "备用服务器端口"
 
 msgid "MG registration mode"
 msgstr "MG 注册方式"
-
-msgid "Identity the media gateway registers with."
-msgstr "媒体网关注册时使用的身份。"
 
 msgid "IP address"
 msgstr "IP 地址"
@@ -1322,14 +1055,8 @@ msgstr "设备名"
 msgid "Domain name"
 msgstr "域名"
 
-msgid "Domain name registered by the media gateway."
-msgstr "媒体网关注册的域名。"
-
 msgid "MG port"
 msgstr "MG 端口"
-
-msgid "Local port the media gateway listens on."
-msgstr "媒体网关本地监听的端口。"
 
 msgid "Authentication method"
 msgstr "认证方式"
@@ -1340,23 +1067,14 @@ msgstr "MD5"
 msgid "Physical termination prefix"
 msgstr "物理端点前缀"
 
-msgid "Prefix prepended to the physical termination identifier of every port."
-msgstr "附加在每个端口物理端点标识前面的前缀。"
-
 msgid "RTP ephemeral termination prefix"
-msgstr "RTP 临时端点前缀"
-
-msgid "Prefix prepended to the identifier of every ephemeral RTP termination."
-msgstr "附加在每个临时 RTP 端点标识前面的前缀。"
+msgstr "RTP 端点前缀"
 
 msgid "First ephemeral termination"
 msgstr "起始临时端点"
 
 msgid "Ephemeral termination alignment"
-msgstr "临时端点对齐模式"
-
-msgid "Whether the number of ephemeral terminations is padded to a fixed width."
-msgstr "临时端点编号是否补齐到固定位数。"
+msgstr "临时端点对齐"
 
 msgid "Aligned"
 msgstr "对齐"
@@ -1365,58 +1083,37 @@ msgid "Unaligned"
 msgstr "不对齐"
 
 msgid "Ephemeral termination digit length"
-msgstr "临时端点数字长度"
+msgstr "临时端点位数"
 
 msgid "Number of ephemeral terminations"
-msgstr "临时终结点数目"
-
-msgid "Ephemeral terminations available for RTP streams."
-msgstr "可用于 RTP 流的临时端点数量。"
+msgstr "临时端点数量"
 
 msgid "Enable ACK messages"
 msgstr "启用 ACK 消息"
 
-msgid "Acknowledge every H.248 transaction with a dedicated message."
-msgstr "每个 H.248 事务都用单独的报文确认。"
-
 msgid "Transaction long timer (ms)"
-msgstr "事务长定时器(毫秒)"
-
-msgid "How long a transaction waits for its final response."
-msgstr "事务等待最终响应的时长。"
+msgstr "事务超时（毫秒）"
 
 msgid "Pending timer (ms)"
-msgstr "PENDING 定时器(毫秒)"
-
-msgid "How long a transaction may stay pending before it is retried."
-msgstr "事务在重试之前可以保持挂起的时长。"
+msgstr "挂起超时（毫秒）"
 
 msgid "Retransmission timer (ms)"
-msgstr "重传定时器(毫秒)"
-
-msgid "Delay before a transaction request is sent again."
-msgstr "事务请求重发之前的等待时长。"
+msgstr "重传超时（毫秒）"
 
 msgid "Transaction retransmission count"
 msgstr "事务重传次数"
 
 msgid "Transaction retransmission interval (s)"
-msgstr "事务重传间隔(秒)"
+msgstr "重传间隔（秒）"
 
 msgid "Transaction retransmission duration (s)"
-msgstr "事务重传时长(秒)"
-
-msgid "How long a transaction is retransmitted before it is given up."
-msgstr "事务在被放弃之前持续重传的时长。"
+msgstr "重传时长（秒）"
 
 msgid "Re-registration period (s)"
 msgstr "重注册周期(秒)"
 
 msgid "Heartbeat mode"
 msgstr "心跳模式"
-
-msgid "How the media gateway detects that the softswitch is still reachable."
-msgstr "媒体网关检测软交换是否可达的方式。"
 
 msgid "Off"
 msgstr "关闭"
@@ -1439,17 +1136,11 @@ msgstr "连续丢失多少次心跳后重新注册。"
 msgid "Digit map"
 msgstr "数图配置"
 
-msgid "Number patterns that end dialling and the timers guarding them."
-msgstr "结束拨号的号码模板以及与之配套的定时器。"
-
 msgid "Enable dial plan"
 msgstr "启用拨号计划"
 
 msgid "Matching mode"
 msgstr "匹配模式"
-
-msgid "Whether dialling ends at the shortest or the longest matching pattern."
-msgstr "拨号在最短匹配还是最长匹配处结束。"
 
 msgid "Longest match"
 msgstr "最大匹配"
@@ -1458,43 +1149,22 @@ msgid "Shortest match"
 msgstr "最小匹配"
 
 msgid "Off-hook without dialling timer (s)"
-msgstr "摘机不拨号时间(秒)"
-
-msgid "How long the port waits after going off-hook before it plays the congestion tone."
-msgstr "摘机后未拨号多久开始播放催挂音。"
+msgstr "摘机等待（秒）"
 
 msgid "Inter-digit short timer (s)"
-msgstr "拨号短定时器(秒)"
-
-msgid "Used while the dialled digits can still start more than one pattern."
-msgstr "已拨号码仍可能匹配多个模板时使用。"
+msgstr "拨号短超时（秒）"
 
 msgid "Inter-digit long timer (s)"
-msgstr "拨号长定时器(秒)"
-
-msgid "Used once the dialled digits can only complete a long number."
-msgstr "已拨号码只能继续组成长号时使用。"
+msgstr "拨号长超时（秒）"
 
 msgid "Dial plan patterns"
 msgstr "拨号模板"
 
-msgid "Dialled number patterns separated by a vertical bar. Leave empty to let the softswitch decide."
-msgstr "以竖线分隔的拨号模板。留空则由软交换决定。"
-
-msgid "User name the FXS port authenticates with."
-msgstr "该 FXS 端口用于鉴权的用户名。"
-
 msgid "Transmit gain (dB)"
-msgstr "呼出增益(dB)"
-
-msgid "Gain applied to the audio sent towards the network."
-msgstr "发往网络方向的音频增益。"
+msgstr "发送增益（dB）"
 
 msgid "Receive gain (dB)"
-msgstr "呼入增益(dB)"
-
-msgid "Gain applied to the audio received from the network."
-msgstr "来自网络方向的音频增益。"
+msgstr "接收增益（dB）"
 
 msgid "Enable echo cancellation"
 msgstr "开启回声抑制"
@@ -1512,10 +1182,7 @@ msgid "Codec"
 msgstr "编码"
 
 msgid "Packetization period (ms)"
-msgstr "打包时长(毫秒)"
-
-msgid "Audio milliseconds carried by a single RTP packet."
-msgstr "单个 RTP 报文承载的音频毫秒数。"
+msgstr "打包周期（毫秒）"
 
 msgid "Priority"
 msgstr "优先级"
@@ -1526,35 +1193,11 @@ msgstr "数值越小越优先。"
 msgid "PON"
 msgstr "PON"
 
-msgid "In set-top box mode the selected LAN port stays out of br-lan for as long as the bridge is enabled."
-msgstr "机顶盒模式下，只要网桥处于启用状态，所选 LAN 口就保持在 br-lan 之外。"
-
-msgid "Hand-over mode"
-msgstr "透传方式"
-
-msgid "Set-top box on a dedicated port"
-msgstr "机顶盒独占一个端口"
-
-msgid "Single cable: tagged IPTV service VLAN"
-msgstr "单线复用：IPTV 业务 VLAN 带标签"
-
-msgid "Set-top box mode uses a dedicated LAN port. Single cable mode sends IPTV on the tagged service VLAN while keeping the port in br-lan."
-msgstr "机顶盒模式使用专用 LAN 口。单线复用保留端口在 br-lan 中，IPTV 通过带标签的业务 VLAN 交付。"
-
 msgid "Trunk port"
 msgstr "复用端口"
 
-msgid "The port stays in br-lan. Tag the IPTV service VLAN on the switch uplink; on the set-top box port, untag the same VLAN and set it as the PVID. The switch does not need the ONU multicast VLAN."
-msgstr "该端口仍留在 br-lan。交换机上联口将 IPTV 业务 VLAN 设为 Tagged；机顶盒口把同一个 VLAN 设为 Untagged，并将 PVID 设为该 VLAN。交换机不需要配置光猫组播 VLAN。"
-
-msgid "The ONU joins the groups on behalf of the set-top box instead of bridging the reports. Set-top box mode only: a proxy has to terminate the VLAN, which single cable mode does not do."
-msgstr "由 ONU 代替机顶盒加入组播组，而不是直接透传成员报告。仅机顶盒模式可用：代理必须终结 VLAN，而单线复用模式不做终结。"
-
 msgid "Fax negotiation mode"
 msgstr "传真协商模式"
-
-msgid "How the fax call is negotiated when the G.711 codec is used."
-msgstr "使用 G.711 编码时传真呼叫的协商方式。"
 
 msgid "T.30 full control"
 msgstr "T.30 全控"
@@ -1565,17 +1208,8 @@ msgstr "T.30 自协商"
 msgid "Synchronize the phone clock"
 msgstr "同步话机时间"
 
-msgid "Send the gateway time to the connected phone."
-msgstr "把网关时间下发给所连接的话机。"
-
-msgid "Media gateway settings reported to the softswitch."
-msgstr "上报给软交换的媒体网关参数。"
-
 msgid "SIP"
 msgstr "SIP"
-
-msgid "Session Initiation Protocol settings used with the softswitch and IMS SIP voice protocols."
-msgstr "软交换 SIP 与 IMS SIP 语音协议使用的 SIP 参数。"
 
 msgid "Servers"
 msgstr "服务器"
@@ -1586,9 +1220,6 @@ msgstr "备用服务器"
 msgid "Proxy server"
 msgstr "代理服务器"
 
-msgid "Address of the SIP proxy, an IP address or a domain name."
-msgstr "SIP 代理服务器地址，可以是 IP 地址或域名。"
-
 msgid "Proxy server port"
 msgstr "代理服务器端口"
 
@@ -1597,9 +1228,6 @@ msgstr "代理服务器承载协议"
 
 msgid "Registrar server"
 msgstr "注册服务器"
-
-msgid "Address of the SIP registrar, an IP address or a domain name."
-msgstr "SIP 注册服务器地址，可以是 IP 地址或域名。"
 
 msgid "Registrar server port"
 msgstr "注册服务器端口"
@@ -1619,9 +1247,6 @@ msgstr "出局代理端口"
 msgid "Home gateway domain"
 msgstr "归属网关域"
 
-msgid "Domain the gateway registers with, an IP address or a domain name."
-msgstr "网关注册时所用的域，可以是 IP 地址或域名。"
-
 msgid "Home gateway domain port"
 msgstr "归属网关域端口"
 
@@ -1630,9 +1255,6 @@ msgstr "归属网关域传输协议"
 
 msgid "Standby proxy server"
 msgstr "备用代理服务器"
-
-msgid "Address used when the SIP proxy cannot be reached."
-msgstr "SIP 代理服务器不可达时使用的地址。"
 
 msgid "Standby proxy server port"
 msgstr "备用代理服务器端口"
@@ -1643,9 +1265,6 @@ msgstr "备用代理服务器承载协议"
 msgid "Standby registrar server"
 msgstr "备用注册服务器"
 
-msgid "Address used when the SIP registrar cannot be reached."
-msgstr "SIP 注册服务器不可达时使用的地址。"
-
 msgid "Standby registrar server port"
 msgstr "备用注册服务器端口"
 
@@ -1655,59 +1274,32 @@ msgstr "备用注册服务器承载协议"
 msgid "Standby outbound proxy server"
 msgstr "备用出局代理服务器"
 
-msgid "Address of the outbound proxy used when the primary one cannot be reached."
-msgstr "主用出向代理不可达时使用的出向代理地址。"
-
 msgid "Standby outbound proxy port"
 msgstr "备用出局代理端口"
 
 msgid "Signalling DSCP"
 msgstr "信令 DSCP"
 
-msgid "DSCP mark of the SIP signalling packets."
-msgstr "SIP 信令报文的 DSCP 标记。"
-
 msgid "Media DSCP"
 msgstr "媒体 DSCP"
 
-msgid "DSCP mark of the voice packets."
-msgstr "语音报文的 DSCP 标记。"
-
 msgid "Registration period (s)"
-msgstr "注册周期(秒)"
-
-msgid "How often the gateway registers again."
-msgstr "网关重新注册的时间间隔。"
+msgstr "注册周期（秒）"
 
 msgid "Registration retry period (s)"
-msgstr "注册重试周期(秒)"
-
-msgid "How soon a failed registration is retried."
-msgstr "注册失败后隔多久重试。"
+msgstr "注册重试（秒）"
 
 msgid "Session update period (min)"
-msgstr "会话更新周期(分钟)"
-
-msgid "How often an established call refreshes its session."
-msgstr "已建立的呼叫刷新会话的时间间隔。"
+msgstr "会话刷新（分钟）"
 
 msgid "Minimum session update period (min)"
-msgstr "最小会话更新周期(分钟)"
-
-msgid "Shortest session refresh interval accepted from the server."
-msgstr "接受服务器下发的最小会话刷新间隔。"
+msgstr "最短刷新（分钟）"
 
 msgid "Enable heartbeat"
 msgstr "启用心跳"
 
-msgid "Detect whether the server is still reachable while no call is up."
-msgstr "在没有通话时检测服务器是否仍然可达。"
-
 msgid "Heartbeat timeout count"
 msgstr "心跳超时次数"
-
-msgid "Heartbeat timeouts before the registration is refreshed."
-msgstr "触发重新注册前允许的心跳超时次数。"
 
 msgid "Authentication user name"
 msgstr "鉴权用户名"
@@ -1718,23 +1310,8 @@ msgstr "鉴权密码"
 msgid "Phone number"
 msgstr "电话号码"
 
-msgid "Number presented to the called party."
-msgstr "呈现给被叫方的号码。"
-
-msgid "The internet service carried by the PON uplink: either handed over as a bridge so a downstream router dials, or dialled by the ONT itself."
-msgstr "由 PON 上联承载的上网业务：可以桥接给下游路由器自行拨号，也可以由光猫自身完成 PPPoE 拨号。"
-
-msgid "With the service off, no VLAN subinterface and no dialling interface is written, and the stock WAN interfaces of the network page are put back."
-msgstr "关闭时不写任何 VLAN 子接口与拨号接口，网络页原有的 WAN 接口会被放回原位。"
-
-msgid "Internet mode"
-msgstr "上网方式"
-
 msgid "Internet service"
-msgstr "上网业务"
-
-msgid "LAN bridge mode"
-msgstr "LAN 口桥接方式"
+msgstr "业务设置"
 
 msgid "Choose a LAN bridge mode"
 msgstr "请选择 LAN 口桥接方式"
@@ -1742,113 +1319,41 @@ msgstr "请选择 LAN 口桥接方式"
 msgid "Choose a LAN bridge mode supported by the current PON uplink setting."
 msgstr "请选择当前 PON 上联设置支持的 LAN 口桥接方式。"
 
-msgid "This controls the LAN ports selected below. Untagged PPPoE with management is available only with TAG on the PON uplink."
-msgstr "此设置适用于下方选择的 LAN 口。PON 上联选择 TAG 时，才支持下游直接拨号并从同一个口访问光猫管理页。"
-
-msgid "Dedicated bridge (no management on this port)"
-msgstr "专用桥接口（此口不能管理光猫）"
-
-msgid "Tagged WAN with management"
-msgstr "下游需设 WAN VLAN（同口可管理）"
-
-msgid "Untagged PPPoE with management"
-msgstr "下游直接 PPPoE 拨号（同口可管理）"
-
 msgid "Downstream WAN VLAN"
 msgstr "下游 WAN VLAN"
-
-msgid "Set the same VLAN ID on the downstream router WAN. When the PON uplink is set to TAG, the Internet VLAN ID is reused automatically."
-msgstr "下游路由器的 WAN 必须设置相同的 VLAN ID。PON 上联选择 TAG 时，自动使用上网 VLAN ID。"
-
-msgid "Choose Bridged to connect through a downstream router. Choose DHCP or PPPoE when the ONU itself should connect and route for the LAN."
-msgstr "由下游路由器连接运营商网络时选桥接；由光猫自己获取地址或拨号并为 LAN 提供路由时，选 DHCP 或 PPPoE。"
-
-msgid "Transparent mode"
-msgstr "透传模式"
-
-msgid "PON uplink VLAN"
-msgstr "PON 上联 VLAN（透传模式）"
-
-msgid "Choose TAG when the operator specifies an Internet VLAN. UNTAG uses the raw PON uplink: a dedicated bridge can pass VLAN tags set by the downstream router, while DHCP and PPPoE on the ONU use untagged traffic."
-msgstr "光猫需要配置运营商上网 VLAN 时选 TAG。选 UNTAG 时，专用桥接口可透传下游路由器设置的 VLAN；若由光猫自身 DHCP 或 PPPoE 上网，则使用无标签流量。"
-
-msgid "TAG (operator VLAN)"
-msgstr "TAG（在光猫上设置运营商 VLAN）"
-
-msgid "UNTAG (raw uplink)"
-msgstr "UNTAG（光猫不设置上联 VLAN）"
-
-msgid "TAG"
-msgstr "TAG（打 VLAN 标签）"
-
-msgid "UNTAG"
-msgstr "UNTAG（透传，不打标签）"
 
 msgid "Internet VLAN"
 msgstr "上网 VLAN"
 
-msgid "The operator VLAN carrying the internet service. It becomes an 8021q subinterface of the uplink, never a member of br-lan."
-msgstr "承载上网业务的运营商 VLAN。它成为上联设备的 8021q 子接口，不会加入 br-lan。"
-
 msgid "LAN ports"
 msgstr "LAN 口"
-
-msgid "Select the ONU ports connected to the downstream router. For Tagged WAN, configure its WAN VLAN. For Untagged PPPoE, dial directly on its WAN port without a VLAN."
-msgstr "选择连接下游路由器的光猫 LAN 口。选「下游需设 WAN VLAN」时，要在路由器 WAN 口配置 VLAN；选「下游直接 PPPoE 拨号」时，直接在 WAN 口拨号即可。"
 
 msgid "Pick at least one LAN port for the internet bridge."
 msgstr "上网网桥至少要选择一个 LAN 口。"
 
-msgid "Also carry native IPv4/IPv6"
-msgstr "同时透传原生 IPv4/IPv6"
-
-msgid "Turn this on when the operator serves IPoE instead of PPPoE, otherwise only the PPPoE EtherTypes 0x8863 and 0x8864 are let through towards the uplink. In UNTAG bridging the same EtherTypes are also accepted inside the downstream router's 802.1Q tag."
-msgstr "运营商用 IPoE 而非 PPPoE 时打开。否则只有 0x8863 与 0x8864 两种 PPPoE 以太类型允许去往上联口。UNTAG 桥接模式下，同样的以太类型藏在运营商 VLAN 标签内也会被放行。"
-
 msgid "IP protocol version"
-msgstr "IP 协议版本"
-
-msgid "Dual stack over PPPoE takes IPv6 from the session itself; over DHCP it adds a DHCPv6 client asking for a prefix."
-msgstr "PPPoE 下的双栈由会话自身协商出 IPv6；DHCP 下的双栈则额外增加一个 DHCPv6 客户端去请求前缀。"
+msgstr "IP 协议"
 
 msgid "IPv4 only"
 msgstr "仅 IPv4"
 
 msgid "IPv4/IPv6 dual stack"
-msgstr "IPv4/IPv6 双栈"
+msgstr "IPv4 + IPv6"
 
 msgid "IPv6 only (no longer offered)"
 msgstr "仅 IPv6（已不再提供）"
 
 msgid "PPPoE user name"
-msgstr "PPPoE 用户名"
-
-msgid "User name assigned by the operator."
-msgstr "运营商分配的用户名。"
+msgstr "宽带账号"
 
 msgid "PPPoE password"
-msgstr "PPPoE 密码"
-
-msgid "MTU of the PPPoE interface, one PPPoE header below the Ethernet MTU."
-msgstr "PPPoE 接口的 MTU，比以太网 MTU 少一个 PPPoE 头部开销。"
+msgstr "宽带密码"
 
 msgid "MTU"
 msgstr "MTU"
 
-msgid "Derived devices"
-msgstr "生成的设备"
-
-msgid "What internet-apply builds. Both are 15 characters or shorter, which is what netifd and the kernel accept."
-msgstr "由 internet-apply 生成。两个名字都不超过 15 个字符，这是 netifd 与内核能接受的上限。"
-
 msgid "Voice network"
-msgstr "语音业务网络"
-
-msgid "Enable the voice service."
-msgstr "启用语音业务。"
-
-msgid "Physical PON device carrying the voice VLAN, normally pon0."
-msgstr "承载语音 VLAN 的物理 PON 设备，通常为 pon0。"
+msgstr "语音接入"
 
 msgid "VLAN ID"
 msgstr "VLAN ID"
@@ -1860,13 +1365,10 @@ msgid "This VLAN carries the IPTV service; pick a different one for voice."
 msgstr "该 VLAN 已被 IPTV 业务占用，请为语音另选一个。"
 
 msgid "IP assignment"
-msgstr "IP 获取方式"
+msgstr "地址获取方式"
 
 msgid "Static"
-msgstr "静态"
-
-msgid "Address of the voice interface on the voice VLAN."
-msgstr "语音接口在语音 VLAN 上的地址。"
+msgstr "静态地址"
 
 msgid "Subnet mask"
 msgstr "子网掩码"
@@ -1874,80 +1376,23 @@ msgstr "子网掩码"
 msgid "Gateway"
 msgstr "网关"
 
-msgid "Gateway of the voice VLAN. It is only used to reach the voice network and is never installed as the default route."
-msgstr "语音 VLAN 的网关。仅用于访问语音网络，不会作为默认路由。"
-
 msgid "DNS servers"
 msgstr "DNS 服务器"
-
-msgid "Comma-separated DNS servers used by the voice service."
-msgstr "语音服务使用的 DNS 服务器，多个用逗号分隔。"
-
-msgid "Voice interface"
-msgstr "语音接口"
 
 msgid "DHCP"
 msgstr "DHCP"
 
-msgid "H.248 media gateway"
-msgstr "H.248 媒体网关"
-
-msgid "Parameters exchanged with the media gateway controller."
-msgstr "H.248媒体网关控制器交换的参数。"
-
-msgid "SIP voice protocol"
-msgstr "SIP 语音协议"
-
-msgid "Softswitch and IMS SIP signalling parameters."
-msgstr "软交换与 IMS 的 SIP 信令参数。"
-
 msgid "Bridged"
 msgstr "桥接"
-
-msgid "PON line diagnostics"
-msgstr "PON 线路诊断"
 
 msgid "PPPoE"
 msgstr "PPPoE"
 
-msgid "The VLAN carrying the voice service. It can be terminated on the ONU itself, bridged to a dedicated LAN port untagged, or handed over tagged on a single cable."
-msgstr "承载语音业务的 VLAN。可在 ONU 本机终结，也可去标签桥接到专用 LAN 口，或以单线复用方式带标签透传。"
-
 msgid "Delivery mode"
-msgstr "交付方式"
-
-msgid "How the voice VLAN reaches the customer equipment."
-msgstr "语音 VLAN 送达用户设备的方式。"
-
-msgid "Terminate on the ONU (L3)"
-msgstr "ONU 本机终结（三层）"
-
-msgid "Bridge to a dedicated LAN port"
-msgstr "桥接到专用 LAN 口"
-
-msgid "Single cable: VLAN tagged to one port"
-msgstr "单线复用：VLAN 带标签走同一个口"
-
-msgid "L3 mode makes the ONU obtain the voice address itself (ct-voice, own firewall zone). Bridge mode takes one LAN port out of br-lan and delivers the VLAN untagged. Single cable mode keeps the port in br-lan and hands the VLAN over tagged; it may share the port with the IPTV single cable trunk."
-msgstr "三层模式下由 ONU 自身获取语音地址（ct-voice，独立防火墙区域）。桥接模式把一个 LAN 口移出 br-lan，VLAN 去标签送达。单线复用模式让端口继续留在 br-lan 内，VLAN 带标签透传，可与 IPTV 单线复用共用同一物理端口。"
-
-msgid "VLAN carrying the voice service."
-msgstr "承载语音业务的 VLAN。"
+msgstr "接入方式"
 
 msgid "Voice LAN port"
-msgstr "语音 LAN 口"
-
-msgid "The selected port is dedicated to the voice device and stays out of br-lan while the bridge is enabled. The VLAN arrives there untagged."
-msgstr "网桥启用期间，所选端口专用于语音设备并保持在 br-lan 之外，VLAN 在该口去标签送达。"
-
-msgid "The port stays a member of br-lan; the voice VLAN leaves it tagged. It may be the same port the IPTV page uses for its single cable trunk."
-msgstr "该端口仍留在 br-lan 内，语音 VLAN 带标签从这里发出。可与 IPTV 页面的单线复用使用同一端口。"
-
-msgid "How the ONU voice interface obtains its address. L3 delivery mode only."
-msgstr "ONU 语音接口的地址获取方式，仅三层交付模式可用。"
-
-msgid "The device derived from the delivery mode: the ct-voice L3 interface, the br-voice dedicated port bridge, or the br-voice-mux tagged trunk."
-msgstr "按交付方式生成的设备：三层接口 ct-voice、专用口网桥 br-voice，或带标签单线复用网桥 br-voice-mux。"
+msgstr "语音设备端口"
 
 msgid "This port is used by the internet bridge; free it on the internet page first."
 msgstr "该端口已被上网网桥占用，请先在上网页面释放。"
@@ -1982,26 +1427,11 @@ msgstr "组播下行标签动作"
 msgid "Module supply voltage / bias current"
 msgstr "模块电压/电流"
 
-msgid "Hand-over and VLANs"
-msgstr "交接与 VLAN"
-
-msgid "The IPTV VLANs are carried by the PON uplink and handed over to a set-top box or to a downstream router. Do not power the set-top box before the PON link is up; the line may need up to about five minutes to re-authenticate."
-msgstr "IPTV 的 VLAN 由 PON 上联承载，交接给机顶盒或下游路由器。PON 链路就绪前不要给机顶盒上电；线路重新认证可能需要约五分钟。"
-
-msgid "Enable bridge IGMP snooping"
-msgstr "启用网桥 IGMP 组播侦听"
-
 msgid "Scan stopped: %s"
 msgstr "探测已停止：%s"
 
 msgid "Common operator VLANs"
 msgstr "运营商常见 VLAN"
-
-msgid "A BRAS rate-limits discovery packets: about forty PADI within a couple of minutes silences the whole line for ten to fifteen minutes, and every probe after that reports a false negative. This card therefore walks one VLAN at a time with a pause, and stops itself as soon as a VLAN that answered earlier goes quiet. The common list is a few minutes, the full range is hours."
-msgstr "BRAS 会对发现报文限速：两三分钟内约四十个 PADI 就能让整条线路静默十到十五分钟，之后每次探测都会得到假阴性。因此本卡片逐个 VLAN 探测、彼此留出间隔，并在先前有应答的 VLAN 突然不响应时立刻停止。常见清单几分钟，全量要按小时计。"
-
-msgid "The DHCP probe only runs on VLANs where no BRAS answered, and releases the lease again. Leave it on for IPoE lines."
-msgstr "DHCP 探针只在没有 BRAS 应答的 VLAN 上运行，并会释放租约。IPoE 线路请保持开启。"
 
 msgid "%d multicast"
 msgstr "组播 %d"
@@ -2029,15 +1459,6 @@ msgstr "暂无应答。"
 
 msgid "Observed"
 msgstr "下行观察"
-
-msgid "Tags are shown outer / inner. Traffic seen here says nothing about whether the VLAN can carry your service - a multicast VLAN for instance never answers a probe and only shows up while it streams."
-msgstr "标签按「外层 / 内层」显示。这里看到的只是流量，不代表该 VLAN 能承载你的业务——例如组播 VLAN 从不回应探测，只在该 VLAN 推流时才看得到。"
-
-msgid "Nothing arrived on the uplink while listening. A multicast VLAN is only visible while that VLAN is streaming: switch the set-top box on or change channel, then listen again."
-msgstr "侦听期间上行没有任何下行帧。组播 VLAN 只有在该 VLAN 正在推流时才看得到：打开机顶盒或换个台，再侦听一次。"
-
-msgid "Each probe runs on its own temporary sub-interface with its own MAC address, so it is never mistaken for the running session."
-msgstr "每次探测都用独立的临时子接口和自己的 MAC 地址，不会被误认成正在运行的会话。"
 
 msgid "Upstream device"
 msgstr "上游设备"
@@ -2231,9 +1652,6 @@ msgstr "光模块未响应，光功率与温度读数暂不可用。"
 msgid "A scan probes one VLAN at a time and can briefly disrupt the line. Start the scan now?"
 msgstr "扫描会逐个 VLAN 发送探针，可能短暂影响线路。现在开始扫描吗？"
 
-msgid "In UNTAG mode the ONU does not configure an Internet VLAN on the PON uplink."
-msgstr "UNTAG 模式下，光猫不设置 PON 上联的上网 VLAN。"
-
 msgid "Not used"
 msgstr "不使用"
 
@@ -2262,236 +1680,377 @@ msgstr "G.729"
 msgid "This VLAN already carries the voice service; pick a different one."
 msgstr "该 VLAN 已承载语音业务，请换一个。"
 
-msgid "Configuration"
-msgstr "配置"
-
-msgid "Uplink VLAN device"
-msgstr "上联 VLAN 设备"
-
-msgid "Service bridge"
-msgstr "业务网桥"
-
-msgid "Downstream port"
-msgstr "下联端口"
-
-msgid "Multicast filter"
-msgstr "组播过滤器"
-
-msgid "Multicast input"
-msgstr "组播输入"
-
-msgid "Relay firewall zone"
-msgstr "中继防火墙区域"
-
-msgid "Downstream devices"
-msgstr "下联设备"
-
-msgid "Ready"
-msgstr "正常"
-
-msgid "Needs attention"
-msgstr "需要关注"
-
-msgid "Failed"
-msgstr "失败"
-
-msgid "Disabled"
-msgstr "已停用"
-
-msgid "Detail"
-msgstr "详情"
-
-msgid "MB/s"
-msgstr "MB/s"
-
-msgid "KB/s"
-msgstr "KB/s"
-
-msgid "B/s"
-msgstr "B/s"
-
-msgid "Refresh"
-msgstr "刷新"
-
-msgid "Re-apply hand-off"
-msgstr "重新应用交接"
-
-msgid "Cannot read the IPTV link: %s"
-msgstr "无法读取 IPTV 链路状态：%s"
-
-msgid "Hand-over"
-msgstr "交接状态"
-
-msgid "Downstream rate"
-msgstr "下联速率"
-
-msgid "Filter hits"
-msgstr "过滤器命中"
-
-msgid "Bridge address: %s"
-msgstr "网桥地址：%s"
-
-msgid "First downstream MAC: %s"
-msgstr "首个下联 MAC：%s"
-
-msgid "The status helper returned unreadable output."
-msgstr "状态脚本返回了无法解析的内容。"
-
-msgid "Re-run the multicast hand-off setup now?"
-msgstr "现在重新执行组播交接设置？"
-
-msgid "IPTV link"
-msgstr "IPTV 链路"
-
-msgid "The multicast hand-off was re-applied."
-msgstr "已重新应用组播交接设置。"
-
-msgid "The repair failed."
-msgstr "修复失败。"
-
-msgid "IPTV link health"
-msgstr "IPTV 链路健康"
-
 msgid "PON uplink"
 msgstr "PON 上联"
 
-msgid "Read-only. The PON line device reported by the driver; the IPTV VLANs are built on top of it."
-msgstr "只读。由驱动报告的 PON 线路设备；IPTV 的 VLAN 建立在其之上。"
-
 msgid "Quick setup"
-msgstr "快速设置"
-
-msgid "Pick a topology to fill the matching mode and switches. VLAN numbers stay manual and are never preset."
-msgstr "选择一种拓扑，自动填入对应的模式和开关。VLAN 号仍需手动填写，预设不会写入任何 VLAN 号。"
-
-msgid "Single cable without a separate multicast VLAN"
-msgstr "单线复用（无独立组播 VLAN）"
-
-msgid "Single cable with a separate multicast VLAN"
-msgstr "单线复用（独立组播 VLAN）"
-
-msgid "Flood unknown multicast to the set-top box"
-msgstr "向机顶盒泛洪未知组播"
-
-msgid "Single cable mode with a separate ONU multicast VLAN only. Enable it when live TV stops after about four minutes: the ONU then floods multicast to the downstream port instead of relying on snooping."
-msgstr "仅用于带独立光猫组播 VLAN 的单线复用。直播约四分钟后中断时可打开：光猫将不再依赖 snooping，而是直接把组播泛洪到下联端口。"
+msgstr "接入方案"
 
 msgid "Advanced multicast"
 msgstr "高级组播"
 
 msgid "Show IGMP/MLD proxy and MLD snooping"
-msgstr "显示 IGMP/MLD 代理与 MLD 组播侦听"
+msgstr "显示高级选项"
 
 msgid "Snooping without a querier: group memberships time out and the stream may stop."
 msgstr "启用组播侦听但没有查询器：组成员关系会超时，直播可能中断。"
 
-msgid "Link up"
-msgstr "链路已连接"
-
-msgid "Link down"
-msgstr "链路未连接"
-
-msgid "Lower-layer link down"
-msgstr "底层链路未连接"
-
-msgid "Waiting for link"
-msgstr "等待链路就绪"
-
-msgid "Device absent"
-msgstr "设备不存在"
-
-msgid "Link testing"
-msgstr "链路测试中"
-
-msgid "IPTV hand-over is disabled"
-msgstr "IPTV 交接尚未启用"
-
-msgid "The service VLAN is missing or out of range"
-msgstr "业务 VLAN 未填写或超出有效范围（1–4094）"
-
-msgid "The hand-over mode is invalid"
-msgstr "交接方式无效"
-
-msgid "The multicast VLAN must be valid and different from the service VLAN"
-msgstr "组播 VLAN 必须在 1–4094 范围内，且不能与业务 VLAN 相同"
-
-msgid "Single cable mode has no trunk port"
-msgstr "单线复用模式尚未选择复用端口"
-
-msgid "Dedicated-port mode has no set-top box port"
-msgstr "专用端口模式尚未选择机顶盒端口"
-
-msgid "%s is missing on uplink %s"
-msgstr "%s 不存在（上联：%s）"
-
-msgid "Bridge %s is missing"
-msgstr "业务网桥 %s 不存在"
-
-msgid "%s is not bridged into %s"
-msgstr "%s 尚未加入网桥 %s"
-
-msgid "No split multicast filter is needed for this topology"
-msgstr "此拓扑无需独立组播分流过滤器"
-
-msgid "The nft command is not available"
-msgstr "nft 命令不可用，无法检查组播过滤规则"
-
-msgid "The bridge multicast filter is loaded"
-msgstr "网桥组播过滤规则已加载"
-
-msgid "The bridge multicast filter is missing"
-msgstr "网桥组播过滤规则尚未加载"
-
-msgid "Dedicated-port mode carries multicast on br-iptv"
-msgstr "专用端口模式通过 br-iptv 承载组播"
-
-msgid "No separate multicast VLAN is configured"
-msgstr "未配置独立组播 VLAN，组播与业务共用 VLAN"
-
-msgid "mux-mc1 receives multicast on VLAN %s"
-msgstr "mux-mc1 通过 VLAN %s 接收组播"
-
-msgid "The multicast input mux-mc1 is not attached yet"
-msgstr "组播输入 mux-mc1 尚未接入"
-
-msgid "The iptv_relay firewall zone covers: %s"
-msgstr "iptv_relay 防火墙区域已关联：%s"
-
-msgid "The iptv_relay firewall zone is missing"
-msgstr "iptv_relay 防火墙区域尚未创建"
-
-msgid "Learned %s downstream MAC address(es)"
-msgstr "已学习到 %s 个下联 MAC 地址"
-
-msgid "No downstream MAC learned yet"
-msgstr "尚未学习到下联 MAC 地址，请检查机顶盒或下游设备连接"
-
-msgid "Mode: %s; service VLAN: %s; multicast VLAN: %s"
-msgstr "交接方式：%s；业务 VLAN：%s；组播 VLAN：%s"
-
-msgid "Single cable"
-msgstr "单线复用"
-
 msgid "Dedicated port"
 msgstr "专用端口"
 
-msgid "Same as service VLAN"
-msgstr "与业务 VLAN 相同"
-
-msgid "%s on uplink %s (%s)"
-msgstr "%s 位于上联 %s（%s）"
-
-msgid "%s (%s)"
-msgstr "%s（%s）"
-
-msgid "%s (%s); multicast flooding: %s; multicast router: %s"
-msgstr "%s（%s）；组播泛洪：%s；组播路由端口标志：%s"
-
-msgid "The multicast helper is missing"
-msgstr "组播交接脚本不存在或不可执行"
-
-msgid "Technical details: %s"
-msgstr "技术详情：%s"
-
 msgid "Enabled"
 msgstr "已启用"
+
+msgid "Provided by ISP"
+msgstr "由运营商提供"
+
+msgid "Optional"
+msgstr "选填"
+
+msgid "From serial number"
+msgstr "跟随序列号"
+
+msgid "Protocol"
+msgstr "协议"
+
+msgid "SIP / IMS SIP"
+msgstr "SIP / IMS SIP"
+
+msgid "Board data"
+msgstr "板级数据"
+
+msgid "Default: V2.0."
+msgstr "默认 V2.0。"
+
+msgid "Overview"
+msgstr "状态概览"
+
+msgid "Internet settings"
+msgstr "上网设置"
+
+msgid "IPTV settings"
+msgstr "IPTV 设置"
+
+msgid "Voice settings"
+msgstr "语音设置"
+
+msgid "Network diagnostics"
+msgstr "网络诊断"
+
+msgid "Identity settings"
+msgstr "身份设置"
+
+msgid "Line settings"
+msgstr "线路设置"
+
+msgid "PON mode"
+msgstr "PON 模式"
+
+msgid "Operator"
+msgstr "运营商"
+
+msgid "SFU (bridge)"
+msgstr "SFU（桥接终端）"
+
+msgid "HGU (gateway)"
+msgstr "HGU（家庭网关）"
+
+msgid "SBU (business)"
+msgstr "SBU（企业终端）"
+
+msgid "OMCI settings"
+msgstr "OMCI 设置"
+
+msgid "EPON settings"
+msgstr "EPON 设置"
+
+msgid "CTC model code"
+msgstr "CTC 型号代码"
+
+msgid "OAM protocol"
+msgstr "OAM 协议"
+
+msgid "CTC (China Telecom)"
+msgstr "CTC（中国电信）"
+
+msgid "Leading zeros"
+msgstr "前补零"
+
+msgid "Trailing zeros"
+msgstr "后补零"
+
+msgid "Disable enhanced security"
+msgstr "禁用增强安全"
+
+msgid "Hide CTC LOID authentication"
+msgstr "隐藏 CTC LOID 认证"
+
+msgid "Alloc-ID timeout (s)"
+msgstr "Alloc-ID 超时（秒）"
+
+msgid "Configure Internet access and LAN port assignment."
+msgstr "配置上网方式、业务 VLAN 与端口绑定。"
+
+msgid "Configure PON registration and device identity."
+msgstr "配置光网络注册与设备身份信息。"
+
+msgid "Save and apply a new PON mode, then reboot the device."
+msgstr "更改 PON 模式后，保存并应用，再重启设备。"
+
+msgid "A new PON mode requires a system reboot."
+msgstr "更改后需重启设备。"
+
+msgid "Restart the PON interface after changing the operator."
+msgstr "更改运营商后需重启 PON 接口。"
+
+msgid "Select the device type required by your ISP."
+msgstr "按运营商要求选择设备类型。"
+
+msgid "Use the authentication method supplied by your ISP."
+msgstr "按运营商提供的信息选择。"
+
+msgid "Leave empty if no LOID password is required."
+msgstr "无需 LOID 密码时留空。"
+
+msgid "Leave empty for the driver default; enter none for an all-zero ID."
+msgstr "留空使用驱动默认值；输入 none 发送全零 ID。"
+
+msgid "Default: 0xB0. Change only when required by the OLT."
+msgstr "默认 0xB0，按 OLT 兼容要求调整。"
+
+msgid "Default: 30 seconds. 0 disables timeout reporting."
+msgstr "默认 30 秒；0 表示不报告超时。"
+
+msgid "Automatic: trailing zeros for OMCI, leading zeros for EPON CTC."
+msgstr "自动：OMCI 后补零，EPON CTC 前补零。"
+
+msgid "Leave empty to use the board serial number."
+msgstr "留空使用板载序列号。"
+
+msgid "Leave empty to derive from the PON serial number; fallback: ZTEG."
+msgstr "留空取 PON 序列号前四位，无序列号时使用 ZTEG。"
+
+msgid "Up to 20 ASCII characters. Default: %s."
+msgstr "最多 20 个 ASCII 字符，默认 %s。"
+
+msgid "Includes identity and optical calibration data. Back up before writing; reboot to apply changes."
+msgstr "包含身份与光学校准数据。写入前请备份，更改后重启生效。"
+
+msgid "Configure IPTV delivery and multicast. Power on the set-top box after PON registration completes."
+msgstr "配置 IPTV 接入与组播。PON 注册完成后再启动机顶盒。"
+
+msgid "Service settings"
+msgstr "业务设置"
+
+msgid "Single cable (VLAN tagged)"
+msgstr "单线复用（VLAN 标签）"
+
+msgid "Single cable (shared VLAN)"
+msgstr "单线复用（共用 VLAN）"
+
+msgid "Single cable (separate multicast VLAN)"
+msgstr "单线复用（独立组播 VLAN）"
+
+msgid "ONU gateway"
+msgstr "本机终结"
+
+msgid "Single cable mode carries IPTV and LAN traffic on one port."
+msgstr "单线复用通过同一端口承载 IPTV 与内网业务。"
+
+msgid "Switch uplink: tagged service VLAN. Set-top box port: untagged, with the same PVID."
+msgstr "交换机上联口设为 Tagged，机顶盒端口设为 Untagged，PVID 与业务 VLAN 一致。"
+
+msgid "Enter the IPTV VLAN supplied by your ISP."
+msgstr "填写运营商提供的 IPTV 业务 VLAN。"
+
+msgid "Leave empty when multicast uses the service VLAN."
+msgstr "与业务共用 VLAN 时留空。"
+
+msgid "Leave empty to follow the multicast VLAN, or the service VLAN if none is set."
+msgstr "留空跟随组播 VLAN；未设组播 VLAN 时跟随业务 VLAN。"
+
+msgid "Multicast settings"
+msgstr "组播设置"
+
+msgid "IGMP snooping"
+msgstr "IGMP 侦听"
+
+msgid "IGMP proxy"
+msgstr "IGMP 代理"
+
+msgid "Multicast querier"
+msgstr "组播查询器"
+
+msgid "MLD snooping"
+msgstr "MLD 侦听"
+
+msgid "MLD proxy"
+msgstr "MLD 代理"
+
+msgid "Forward multicast to subscribed ports; required for a separate multicast VLAN."
+msgstr "按订阅转发组播；使用独立组播 VLAN 时自动启用。"
+
+msgid "Join IPv4 multicast groups for the set-top box. Dedicated-port mode only."
+msgstr "代机顶盒订阅 IPv4 组播，仅适用于专用端口。"
+
+msgid "Enable when no upstream querier is available to maintain subscriptions."
+msgstr "上游无查询器时启用，防止组播订阅超时。"
+
+msgid "Shares the bridge snooping switch with IGMP."
+msgstr "与 IGMP 共用网桥侦听开关。"
+
+msgid "Join IPv6 multicast groups; shares the proxy service with IGMP."
+msgstr "代理 IPv6 组播订阅，与 IGMP 共用代理服务。"
+
+msgid "Use if live TV stops after a few minutes with a separate multicast VLAN."
+msgstr "独立组播 VLAN 下直播数分钟后中断时启用。"
+
+msgid "Multicast flooding"
+msgstr "组播泛洪"
+
+msgid "Apply a preset, then enter the VLANs supplied by your ISP."
+msgstr "选择接入方案后填写运营商提供的 VLAN。"
+
+msgid "Disabling restores the original WAN configuration."
+msgstr "关闭后恢复原 WAN 配置。"
+
+msgid "VLAN mode"
+msgstr "VLAN 模式"
+
+msgid "TAG (set VLAN)"
+msgstr "TAG（指定 VLAN）"
+
+msgid "UNTAG (transparent)"
+msgstr "UNTAG（透传）"
+
+msgid "TAG sets the ISP VLAN on the ONU. UNTAG leaves uplink traffic unchanged."
+msgstr "TAG 由本机配置业务 VLAN；UNTAG 保持上联报文标签。"
+
+msgid "Enter the Internet VLAN supplied by your ISP."
+msgstr "填写运营商提供的上网 VLAN。"
+
+msgid "Connection type"
+msgstr "连接方式"
+
+msgid "LAN delivery"
+msgstr "端口接入方式"
+
+msgid "Dedicated bridge"
+msgstr "专用桥接"
+
+msgid "Tagged WAN + management"
+msgstr "VLAN 上网 + 管理"
+
+msgid "PPPoE + management"
+msgstr "PPPoE 上网 + 管理"
+
+msgid "Dedicated ports cannot manage the ONU. PPPoE + management requires TAG mode."
+msgstr "专用桥接端口无法访问管理页面；PPPoE 上网 + 管理需使用 TAG 模式。"
+
+msgid "Bridge: downstream router connects. DHCP or PPPoE: ONU connects."
+msgstr "桥接由下游路由器上网；DHCP 或 PPPoE 由本机上网。"
+
+msgid "Select the ports connected to the downstream router."
+msgstr "选择连接下游路由器的端口。"
+
+msgid "Allow IPoE traffic"
+msgstr "允许 IPoE 透传"
+
+msgid "Enable for DHCP/IPoE service. Leave off for PPPoE-only access."
+msgstr "使用 DHCP/IPoE 业务时启用；仅 PPPoE 业务保持关闭。"
+
+msgid "Use the same WAN VLAN on the downstream router."
+msgstr "下游路由器 WAN 口须配置相同 VLAN。"
+
+msgid "Default: 1492 bytes."
+msgstr "默认 1492 字节。"
+
+msgid "Configure voice access, registration and call parameters."
+msgstr "配置语音接入、注册与通话参数。"
+
+msgid "Configure the voice VLAN and delivery port."
+msgstr "配置语音业务 VLAN 与接入端口。"
+
+msgid "ONU gateway uses the phone port. Dedicated port and single cable deliver voice to external equipment."
+msgstr "本机终结使用电话接口；专用端口或单线复用接入外部语音设备。"
+
+msgid "Dedicated to voice equipment; device management is unavailable on this port."
+msgstr "语音设备专用，此端口不提供管理访问。"
+
+msgid "Carries tagged voice traffic and may share the IPTV trunk port."
+msgstr "携带语音 VLAN 标签，可与 IPTV 共用复用端口。"
+
+msgid "Used for the voice network only."
+msgstr "仅用于访问语音网络。"
+
+msgid "Separate multiple addresses with spaces."
+msgstr "多个地址用空格分隔。"
+
+msgid "Separate patterns with |. Leave empty for the server default."
+msgstr "规则用 | 分隔；留空使用服务器规则。"
+
+msgid "Inspect connectivity, discover VLANs and collect diagnostic data."
+msgstr "检查连接、探测 VLAN 并导出诊断信息。"
+
+msgid "Enabling capture restarts the PON link and briefly interrupts service."
+msgstr "启用抓包将重启 PON 链路并短暂中断业务。"
+
+msgid "Packet capture"
+msgstr "报文抓取"
+
+msgid "PON diagnostics"
+msgstr "链路诊断"
+
+msgid "Discover service VLANs without submitting account credentials."
+msgstr "探测业务 VLAN，不提交账号凭据。"
+
+msgid "Start with common VLANs. A full scan may take hours; frequent scans may trigger ISP rate limits."
+msgstr "建议先探测常用 VLAN；全量探测可能耗时数小时，频繁探测可能触发运营商限速。"
+
+msgid "Enable DHCP probing for IPoE service."
+msgstr "IPoE 业务请勾选 DHCP 探测。"
+
+msgid "Untagged probing uses PPPoE only. The active VLAN is skipped by default."
+msgstr "无标签仅探测 PPPoE，默认跳过当前在用 VLAN。"
+
+msgid "No response. VLANs not provisioned by the OLT may not answer."
+msgstr "暂无应答，OLT 未下发的 VLAN 可能无法响应。"
+
+msgid "Tags are listed outer / inner. Observed traffic does not confirm service availability."
+msgstr "标签按外层 / 内层显示；观测到流量不代表业务可用。"
+
+msgid "No traffic observed. Turn on the set-top box or change channel, then try again."
+msgstr "未观测到流量，可启动机顶盒或切换频道后重试。"
+
+msgid "Untagged service detected. Select UNTAG on the Internet page."
+msgstr "检测到无标签业务，上网设置请选择 UNTAG。"
+
+msgid "Enable IPTV"
+msgstr "启用 IPTV"
+
+msgid "Service disabled"
+msgstr "已停用"
+
+msgid "Connect the set-top box here. Device management is unavailable on this port."
+msgstr "机顶盒专用，此端口不提供管理访问。"
+
+msgid "Exactly %d ASCII characters."
+msgstr "固定 %d 个 ASCII 字符。"
+
+msgid "1–%d ASCII characters."
+msgstr "1–%d 个 ASCII 字符。"
+
+msgid "12 characters (VEND + 8 hex digits) or 16 hex digits."
+msgstr "12 位（4 位厂商标识 + 8 位十六进制）或 16 位十六进制。"
+
+msgid "1–36 ASCII characters or 72 hex digits (optional hex: prefix)."
+msgstr "1–36 个 ASCII 字符，或 72 位十六进制（可加 hex: 前缀）。"
+
+msgid "16 hexadecimal digits."
+msgstr "固定 16 位十六进制。"
+
+msgid "12 hex digits or 6 pairs separated by colons."
+msgstr "12 位十六进制，可用冒号分隔为 6 组。"
+
+msgid "Up to %d characters."
+msgstr "最多 %d 个字符。"
