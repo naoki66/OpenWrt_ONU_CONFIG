@@ -200,7 +200,9 @@ PKG_VERSION:=0.1.0
 #     disable MAC learning on every downstream multicast VLAN port.
 # 57: share the four released mode choices and confirmed system reboot flow;
 #     GPON/1G EPON remain available only on keep-gpon-epon.
-PKG_RELEASE:=57
+# 61: ship menu icons independently of the current ONU view for the firmware
+#     Argon feed patch, including the legacy hardware/config menu entries.
+PKG_RELEASE:=61
 
 PKG_LICENSE:=Apache-2.0 GPL-2.0-only
 
