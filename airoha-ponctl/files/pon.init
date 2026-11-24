@@ -5,11 +5,11 @@ START=18
 USE_PROCD=1
 
 . /usr/share/libubox/jshn.sh
+. /lib/functions/pon-identity.sh
 
 OMCI_FIELD=''
 OMCI_FIELD_LINE=''
 OMCI_FIELD_NAME=''
-MIGRATED=0
 
 # The serial number identifies the unit to the OLT, so the board identity it is
 # burned from is the authority. The UCI value stays as a per-line override for
@@ -93,44 +93,6 @@ auth_mode_for_line() {
 
 loid_for_line() {
 	omci_field_for_line "$1" loid
-}
-
-# The registration ID used to be stored on the xpon section. Move it to the
-# linked OMCI section once, then the read path has a single source. Both start
-# and reload call this so an upgraded package does not keep the old location
-# until the next reboot.
-migrate_registration_pair() {
-	local omci="$1" line="$2" linked current legacy
-
-	config_get linked "$omci" line
-	[ "$linked" = "$line" ] || return 0
-
-	config_get current "$omci" registration_id
-	config_get legacy "$line" registration_id
-	[ -n "$legacy" ] || return 0
-
-	# A value already stored on the OMCI section wins; the old copy is stale
-	# either way and is removed so it cannot resurface later.
-	if [ -z "$current" ]; then
-		uci set "pon.$omci.registration_id=$legacy" || return 0
-	fi
-	uci delete "pon.$line.registration_id"
-	MIGRATED=1
-}
-
-migrate_line_registration() {
-	config_foreach migrate_registration_pair omci "$1"
-}
-
-migrate_registration_ids() {
-	MIGRATED=0
-	config_load pon
-	config_foreach migrate_line_registration xpon
-
-	if [ "$MIGRATED" = 1 ]; then
-		uci commit pon
-		logger -t pon "migrated legacy xpon registration_id to the OMCI section"
-	fi
 }
 
 apply_line() {
@@ -244,12 +206,12 @@ apply_all_lines() {
 }
 
 start_service() {
-	migrate_registration_ids
+	pon_migrate_identity || return 1
 	apply_all_lines
 }
 
 reload_service() {
-	migrate_registration_ids
+	pon_migrate_identity || return 1
 	apply_all_lines
 }
 

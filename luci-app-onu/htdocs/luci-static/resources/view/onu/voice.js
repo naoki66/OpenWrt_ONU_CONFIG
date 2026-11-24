@@ -7,7 +7,7 @@
 'require view';
 
 var STYLESHEET = 'view/onu/onu.css';
-var STYLESHEET_REV = '20261122a';
+var STYLESHEET_REV = '20261124b';
 
 /* Fully qualified name of the protocol list: <config>.<section>.<option>. */
 var PROTOCOL_OPTION = 'onu-voice.config.protocol';

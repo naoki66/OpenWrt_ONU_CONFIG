@@ -92,9 +92,13 @@ In password mode, an empty `registration_id` inherits the driver default: the mo
 
 OMCI 的设备标识（`equipment_id`）作为 ONU2-G 的 20 字节 Equipment ID 上报，未设置或留空时使用 `AN7581-XG-PON-ONU`。旧的 OMCI `model` 配置不再参与取值。OMCI 和 EPON OAM 的硬件版本、软件版本未设置或留空时均上报 `V2.0`；OAM 的 `firmware_version` 同样默认 `V2.0`。显式填写的版本优先。OMCI 和 EPON OAM 的厂商 ID 优先使用配置的四字节 `vendor_id`，否则取注册序列号的前四个字节，再回退到 `ZTEG`。
 
-CTC OAM ONU SN (branch `0xc7`, leaf `0x0001`) returns a 38-byte identity: vendor (4), model (4), ONU MAC (6), hardware version (8), software version (16). Strings are zero-padded. The separate firmware leaf (`0x0002`) reports `firmware_version`. These fields are encoded in GET responses; they do not replace the physical registration identity. Compatibility still requires testing against the actual OLT.
+`/etc/config/pon` remains the configuration file across the LuCI identity-page merge. On first boot and PON start/reload, `airoha-ponctl` migrates legacy `xpon.registration_id` into the linked OMCI section, infers a missing `auth_mode` using the same LOID/password rule as the daemon, and maps a valid `onu_capa` to an unset `onu_type`. Nonempty new options take precedence; `none` explicitly clears the Registration-ID. Before committing changes, the original file is backed up to `/etc/pon.pre-identity-migration` with mode 0600. Explicit line modes, serials, credentials and identity overrides are preserved.
 
-CTC OAM ONU SN（branch `0xc7`、leaf `0x0001`）应答为 38 字节：厂商（4）、型号（4）、ONU MAC（6）、硬件版本（8）、软件版本（16），字符串补零。独立的固件叶子（`0x0002`）上报 `firmware_version`。上述字段实际写入 GET 应答，不替代物理层注册身份；与具体 OLT 的兼容性仍需实测。
+身份页合并后继续使用 `/etc/config/pon`。首次启动及 PON 启动/重载时，`airoha-ponctl` 迁移旧 `xpon.registration_id` 到关联 OMCI 段，按后端已有规则推断缺失的 `auth_mode`，并把有效 `onu_capa` 补入未设置的 `onu_type`。新字段非空值优先；`none` 表示显式清空 Registration-ID。提交前把原配置备份为 `/etc/pon.pre-identity-migration`，权限 0600；保留已有模式、SN、凭据及身份覆写。
+
+CTC OAM ONU SN (branch `0xc7`, leaf `0x0001`) returns the active 8-byte registration serial (four vendor bytes and four serial bytes), following upstream `a903fcc` (2026-11-16). An explicit `vendor_id` does not replace bytes of an active serial. When no active serial is available, the response falls back to the resolved vendor ID plus the last four bytes of the control-interface MAC. The separate firmware leaf (`0x0002`) reports `firmware_version`. The former 38-byte composite identity is no longer sent in the serial leaf; model, equipment ID and hardware/software version settings remain stored for compatibility. OLT compatibility still requires testing on hardware.
+
+CTC OAM ONU SN（branch `0xc7`、leaf `0x0001`）跟进上游 2026-11-16 的 `a903fcc`，应答为实际生效的 8 字节注册 SN（厂商 4 字节＋序号 4 字节）。显式 `vendor_id` 不覆盖已生效 SN 的前缀；没有生效 SN 时，才使用解析后的厂商 ID 加控制接口 MAC 的末四字节回退。独立的固件叶子（`0x0002`）上报 `firmware_version`。原 38 字节组合身份不再写入 SN 叶子；型号、设备标识和硬件/软件版本设置仍保留，以兼容已有配置。与具体 OLT 的兼容性仍需实测。
 
 ## CLI
 

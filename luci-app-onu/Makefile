@@ -209,7 +209,11 @@ PKG_VERSION:=0.1.0
 # 56: omit disabled on writable mode-reboot buttons; disabled="false" still
 #     disables a native HTML button.
 # 58: follow main's confirmed reboot flow while retaining all six experimental modes.
-PKG_RELEASE:=58
+# 59: unify hardware and authentication as ONU Identity and share the line serial
+#     between OMCI and OAM, retaining the old routes as aliases. Honor restored
+#     legacy auth/type options and preserve the empty driver-default mode.
+# 60: load ONU menu icons with the Argon shell on every authenticated page.
+PKG_RELEASE:=60
 
 PKG_LICENSE:=Apache-2.0 GPL-2.0-only
 

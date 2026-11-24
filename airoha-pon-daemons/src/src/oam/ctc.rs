@@ -475,7 +475,7 @@ impl CtcSession {
         }
 
         match leaf {
-            LEAF_ONU_SN if object.is_none() => Ok(config.onu_identity(source_mac).to_vec()),
+            LEAF_ONU_SN if object.is_none() => Ok(config.onu_serial(source_mac).to_vec()),
             LEAF_FIRMWARE_VERSION if object.is_none() => {
                 Ok(config.firmware_version.iter().copied().take(127).collect())
             }
@@ -686,30 +686,25 @@ mod tests {
     }
 
     #[test]
-    fn identity_get_encodes_default_and_configured_versions_on_the_wire() {
+    fn identity_get_encodes_active_serial_and_firmware_on_the_wire() {
         for suffix in ["", "\toption hardware_version ''\n\toption software_version ''\n\toption firmware_version ''\n",
                        "\toption hardware_version '2.11'\n\toption software_version 'V3.0'\n\toption firmware_version 'V4.0'\n"] {
             let input = format!("config oam 'test'\n{suffix}");
             let uci = crate::config::PonConfig::parse(&input).unwrap();
             let mut config = OamConfig::from_section(uci.section("test", "oam").unwrap()).unwrap();
             config.resolve_identity(None);
+            config.active_serial_number = Some(*b"HWTC\xa0\x42\xf6\xad");
             let configured = suffix.contains("2.11");
             let mut session = authenticated_session(&config);
             let mac = [0x02, 0x11, 0x22, 0x33, 0x44, 0x55];
             let outcome = session.handle_get(
                 &[0xc7, 0, 1, 0xc7, 0, 2, 0], &config, mac
             ).unwrap();
-            assert_eq!(&outcome.response[..4], &[0xc7, 0, 1, 38]);
-            assert_eq!(&outcome.response[4..8], b"ZTEG");
-            assert_eq!(&outcome.response[8..12], b"AN75");
-            assert_eq!(&outcome.response[12..18], &mac);
-            assert_eq!(&outcome.response[18..26],
-                       if configured { b"2.11\0\0\0\0" } else { b"V2.0\0\0\0\0" });
-            assert_eq!(&outcome.response[26..42],
-                       if configured { b"V3.0\0\0\0\0\0\0\0\0\0\0\0\0" } else { b"V2.0\0\0\0\0\0\0\0\0\0\0\0\0" });
-            assert_eq!(&outcome.response[42..46], &[0xc7, 0, 2, 4]);
-            assert_eq!(&outcome.response[46..50], if configured { b"V4.0" } else { b"V2.0" });
-            assert_eq!(&outcome.response[50..], &[0]);
+            assert_eq!(&outcome.response[..4], &[0xc7, 0, 1, 8]);
+            assert_eq!(&outcome.response[4..12], b"HWTC\xa0\x42\xf6\xad");
+            assert_eq!(&outcome.response[12..16], &[0xc7, 0, 2, 4]);
+            assert_eq!(&outcome.response[16..20], if configured { b"V4.0" } else { b"V2.0" });
+            assert_eq!(&outcome.response[20..], &[0]);
         }
     }
 

@@ -6,14 +6,13 @@ Run before committing:
 
     python3 tools/check-duplicates.py
 
-The views deliberately stay self-contained: there is no shared runtime module
-and therefore no `require` dependency between pages. That choice means a few
-short helpers are duplicated on purpose. This script is what keeps those
-duplicates honest - it fails instead of letting one copy drift.
+The views share mode.js and the legacy hardware/config modules alias identity.js.
+A few short presentation helpers are duplicated on purpose. This script keeps
+those duplicates consistent and checks the shared CSS namespace.
 
 Checks:
   1. every ensureStylesheet() is byte-identical
-  2. every toggleModeSections() is byte-identical
+  2. the unified identity editor owns toggleModeSections()
   3. every STYLESHEET_REV uses the same cache key (bump all of them together
      whenever onu.css changes)
   4. the component namespace is onu-* only (no pon-* class selectors or
@@ -139,7 +138,8 @@ def check_class_refs():
     # animation/custom-property names, and the tails of data-onu-* attributes.
     allowed = set("""
         onu-internet onu-iptv onu-voice onu-vlan-scan onu-voice-
-        onu-iptv-config-igmp_snooping onu-voice-config-protocol
+        onu-iptv-config-igmp_snooping onu-iptv-config-multicast_querier
+        onu-voice-config-protocol
         onu-voice-network-mode onu-details onu-focus onu-stylesheet
         onu-tile-accent onu-scan-sheen onu-scan-sheen-rtl onu-icon
     """.split())
@@ -158,7 +158,7 @@ def check_class_refs():
 
 
 check_identical("ensureStylesheet", 6)
-check_identical("toggleModeSections", 2)
+check_identical("toggleModeSections", 1)
 check_rev()
 check_namespace()
 check_class_refs()

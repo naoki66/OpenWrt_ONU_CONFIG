@@ -73,7 +73,7 @@ function button(state, text) {
 	return find(modal.children);
 }
 
-test('both settings views use the shared six-mode selector', () => {
+test('unified identity view uses the shared six-mode selector', () => {
 	const { api } = setup();
 	const values = [];
 	const option = { value: (name, label) => values.push([name, label]) };
@@ -83,7 +83,7 @@ test('both settings views use the shared six-mode selector', () => {
 	assert.equal(option.default, 'xgpon');
 	assert.equal(option.rmempty, false);
 	assert.match(option.description, /system reboot/);
-	for (const name of [ 'config', 'hardware' ]) {
+	for (const name of [ 'identity' ]) {
 		const viewSource = readFileSync(join(__dirname,
 			'../htdocs/luci-static/resources/view/onu/' + name + '.js'), 'utf8');
 		assert.match(viewSource, /ponMode\.configureModeOption\(o\)/);

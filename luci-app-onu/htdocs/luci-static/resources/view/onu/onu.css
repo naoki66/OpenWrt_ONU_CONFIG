@@ -1,3 +1,6 @@
+/* Older Argon versions still get menu icons while visiting an ONU page. */
+@import url("../../menu.d/onu.css?v=20261124b");
+
 /*
  * SPDX-License-Identifier: Apache-2.0
  *
@@ -83,8 +86,8 @@
 
 /*
  * A mask is only applied where the browser understands it; without support the
- * two ::before boxes below are not generated at all, so both the section title
- * and the navigation item degrade to plain text with zero occupied space.
+ * heading ::before boxes below are not generated at all, so titles degrade to
+ * plain text with zero occupied space. Menu icons live in ../../menu.d/onu.css.
  */
 @supports ((mask-image: url("")) or (-webkit-mask-image: url(""))) {
 	.cbi-section > h3[data-onu-icon]::before {
@@ -114,26 +117,6 @@
 		mask: var(--onu-icon-src, none) center/contain no-repeat;
 	}
 
-	/* Argon's second-level menu items are a.food under #mainmenu; their exact
-	 * href suffix is stable, so no menu.d change and no JS sidebar walk. */
-	#mainmenu a[href$="/admin/onu/status"]::before,
-	#mainmenu a[href$="/admin/onu/hardware"]::before,
-	#mainmenu a[href$="/admin/onu/config"]::before,
-	#mainmenu a[href$="/admin/onu/internet"]::before,
-	#mainmenu a[href$="/admin/onu/iptv"]::before,
-	#mainmenu a[href$="/admin/onu/voice"]::before,
-	#mainmenu a[href$="/admin/onu/diagnostics"]::before {
-		content: '';
-		display: inline-block;
-		flex: none;
-		inline-size: 16px;
-		block-size: 16px;
-		margin-inline-start: .375rem;
-		vertical-align: -0.25em;
-		background-color: currentColor;
-		-webkit-mask: var(--onu-icon-src, none) center/contain no-repeat;
-		mask: var(--onu-icon-src, none) center/contain no-repeat;
-	}
 
 	/* Section heading and page title -> glyph. */
 	.cbi-section > h3[data-onu-icon="activity"],
@@ -161,14 +144,6 @@
 	.cbi-section > h3[data-onu-icon="id-card"],
 	.cbi-map > h2[data-onu-icon="id-card"] { --onu-icon-src: var(--onu-icon-id-card); }
 
-	/* Navigation href -> glyph. */
-	#mainmenu a[href$="/admin/onu/status"]::before { --onu-icon-src: var(--onu-icon-activity); }
-	#mainmenu a[href$="/admin/onu/hardware"]::before { --onu-icon-src: var(--onu-icon-cpu); }
-	#mainmenu a[href$="/admin/onu/config"]::before { --onu-icon-src: var(--onu-icon-key-round); }
-	#mainmenu a[href$="/admin/onu/internet"]::before { --onu-icon-src: var(--onu-icon-globe); }
-	#mainmenu a[href$="/admin/onu/iptv"]::before { --onu-icon-src: var(--onu-icon-tv); }
-	#mainmenu a[href$="/admin/onu/voice"]::before { --onu-icon-src: var(--onu-icon-phone); }
-	#mainmenu a[href$="/admin/onu/diagnostics"]::before { --onu-icon-src: var(--onu-icon-scan-line); }
 }
 
 @media (max-width: 48rem) {

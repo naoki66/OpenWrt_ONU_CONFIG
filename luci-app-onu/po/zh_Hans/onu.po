@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: luci-app-onu\n"
-"PO-Revision-Date: 2026-11-07 09:43+0800\n"
+"PO-Revision-Date: 2026-11-24 00:00+0800\n"
 "Last-Translator: Ziyou Xu <xuziyougm@gmail.com>\n"
 "Language: zh_Hans\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -9,6 +9,27 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "ONU Identity"
+msgstr "ONU 身份"
+
+msgid "Configure the line, registration credentials and identity reported to the OLT. Board identity and image backup are managed below."
+msgstr "统一配置线路、注册凭据及向 OLT 上报的身份，并在下方管理板载身份和镜像备份。"
+
+msgid "Reported identity"
+msgstr "上报身份"
+
+msgid "Line and registration"
+msgstr "线路与注册"
+
+msgid "Driver default"
+msgstr "驱动默认模式"
+
+msgid "Saving ONU identity failed: %s"
+msgstr "保存 ONU 身份失败：%s"
+
+msgid "CTC reports the active line SN, firmware version, chipset and port capabilities. Model, equipment ID and hardware/software versions are retained for compatibility."
+msgstr "CTC 上报线路实际生效的 SN、固件版本、芯片和端口能力。型号、设备标识及硬件/软件版本保留用于兼容已有配置。"
 
 msgid "AC address %s"
 msgstr "AC 地址 %s"
@@ -202,12 +223,6 @@ msgstr "认证"
 msgid "ONU Status"
 msgstr "ONU 状态"
 
-msgid "ONU Hardware"
-msgstr "ONU 硬件"
-
-msgid "ONU Authentication"
-msgstr "ONU 认证"
-
 msgid "ONU Internet"
 msgstr "ONU 上网"
 
@@ -279,9 +294,6 @@ msgstr "校准分区操作失败。"
 
 msgid "Board identity written. Reboot the device to use the new values."
 msgstr "校准分区已写入，重启后使用新值。"
-
-msgid "Board identity write failed: %s"
-msgstr "校准分区写入失败：%s"
 
 msgid "Uplink device"
 msgstr "上联设备"
@@ -530,32 +542,14 @@ msgstr "OMCI 通道在线"
 msgid "OMCI parse errors"
 msgstr "OMCI 解析错误"
 
-msgid "OMCI settings"
-msgstr "OMCI 设置"
-
 msgid "ONU identity — OMCI"
 msgstr "ONU 身份 — OMCI"
 
 msgid "ONU identity — EPON OAM"
 msgstr "ONU 身份 — EPON OAM"
 
-msgid "PON line mode and credentials used to register the ONU with the OLT."
-msgstr "PON模式和注册参数配置"
-
 msgid "Reported to the OLT over OMCI when the line runs in GPON, XG-PON or XGS-PON mode."
 msgstr "线路为 GPON、XG-PON 或 XGS-PON 模式时，通过 OMCI 上报给 OLT。"
-
-msgid "Reported to the OLT over EPON OAM when the line runs in EPON or 10G-EPON mode."
-msgstr "线路为 EPON 或 10G-EPON 模式时，通过 OAM 上报给 OLT。"
-
-msgid "The ONU identity reported over OMCI is configured on the hardware identity page."
-msgstr "通过 OMCI 上报的 ONU 身份在「硬件身份」页面配置。"
-
-msgid "The ONU identity reported over OAM is configured on the hardware identity page."
-msgstr "通过 OAM 上报的 ONU 身份在「硬件身份」页面配置。"
-
-msgid "Board identity and calibration data stored in flash, and the ONU identity reported to the OLT."
-msgstr "保存在 Flash 中的校准分区与校准数据，以及上报给 OLT 的 ONU 身份。"
 
 msgid "Line details"
 msgstr "线路详情"
@@ -613,9 +607,6 @@ msgstr "已检测到光信号"
 
 msgid "PHY ready"
 msgstr "PHY 就绪"
-
-msgid "PON Mode"
-msgstr "PON 模式"
 
 msgid "Live PON line status, optical readings and registration details reported by the ONU."
 msgstr "实时显示 ONU 上报的 PON 线路状态、光学读数和注册详情。"
@@ -829,9 +820,6 @@ msgstr "CTC VLAN 模式"
 
 msgid "CTC VLAN IDs"
 msgstr "CTC VLAN ID"
-
-msgid "EPON OAM settings"
-msgstr "EPON OAM 设置"
 
 msgid "IEEE 802.3ah + CTC"
 msgstr "IEEE 802.3ah + CTC"
@@ -1918,9 +1906,6 @@ msgstr "桥接"
 
 msgid "PON line diagnostics"
 msgstr "PON 线路诊断"
-
-msgid "ONU Hardware identity"
-msgstr "ONU硬件身份"
 
 msgid "PPPoE"
 msgstr "PPPoE"

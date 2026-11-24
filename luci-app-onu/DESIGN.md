@@ -1,5 +1,98 @@
 # luci-app-onu 界面设计说明
 
+## ONU 身份页整合（2026-11-24）
+
+当前实现以本节为准；后文保留早期设计记录。hardware 和 config 已合并为
+`view/onu/identity.js`，菜单仅显示「ONU 身份」（`admin/onu/identity`）；旧路由与模块继续作为别名。
+
+- 线路区统一维护六种模式、运营商、ONU 类型和注册 SN。SN 直接保存到 `pon` 的 `xpon.serial_number`，
+  留空使用板载 SN，GPON 与 EPON 共用同一入口。
+- 协议卡片分为「认证 / 上报身份 / 兼容性」标签；按当前线路模式显示 OMCI 或 OAM。
+  两套表单均先渲染，切换后即刻显示已有值；不适用的选项跳过校验并保留存储值。
+- 板载身份区沿用字段校验、Flash 读回验证及完整镜像备份/恢复流程。合并后仍先采集板载字段，
+  再保存 UCI；纯 Flash 写入不触发空 UCI apply。虚拟板载字段不写入 UCI。
+- 保存后的表单重绘同样恢复协议卡片显隐和图标；模式修改仍需保存并应用后确认重启。
+- 从 EPON 选择空的「驱动默认模式」时，以表单的空值为准，同时切换卡片及校验规则；
+  仅在表单控件尚不存在时回退到存储值，避免显示 OMCI 却仍校验 OAM。
+- `airoha-pond` 订阅 `pon` 配置重载事件，利用 procd 的配置文件变更检测刷新代理；
+  应用认证及上报身份后进程也读取新值，避免只有 UCI 和内核生效而 OMCI/OAM 仍使用旧配置。
+- 协议修复跟进上游 `a903fcc`：CTC SN 叶子 `0x0001` 返回实际生效的 8 字节 SN，
+  不再返回组合身份块。厂商覆写不改已生效 SN；未读到 SN 时回退到厂商 ID 加 MAC 末四字节。
+  OAM 中不再由该叶子承载的型号、设备标识和硬件/软件版本仍保存，固件版本继续由 `0x0002` 上报。
+
+回归入口：`node --test tools/test-identity.cjs tools/test-mode-reboot.cjs`、
+`python3 tools/po-audit.py`、`python3 tools/check-duplicates.py`；协议测试运行
+`cargo test --manifest-path airoha-pon-daemons/src/Cargo.toml`。真实 OLT 注册和业务仍需上机验证。
+
+### 刷机与旧配置恢复
+
+页面合并不改变配置包名和字段存储：仍使用 `/etc/config/pon`，它已经在 `airoha-ponctl`
+的 conffiles 中。保留配置刷机可继续恢复该文件；清空配置刷机需用户先恢复其备份。
+
+`airoha-ponctl` 安装 `/etc/uci-defaults/70-pon-identity`，与 `pon` 的 start/reload 共用
+`/lib/functions/pon-identity.sh`。首次启动和之后导入旧配置再重载 PON 都会执行：
+
+- 旧 `xpon.registration_id` 移到该线路关联的 OMCI 段；现有非空新字段优先，`none` 仍表示显式清零。
+  UCI 把空字符串当作未设置，因此模板中的空新字段不会遮盖旧凭据。缺少关联 OMCI 段时保留旧字段。
+- 缺少/空 `auth_mode` 时沿用后端规则：有 LOID 则选 LOID，否则选 Password，不改显式选择。
+- `onu_type` 缺少/为空时接收有效的旧 `onu_capa`（0/1/2），保留旧别名和其它自定义字段。
+- 保留模式、注册 SN、两套凭据、厂商、版本、端口数和 LOID 补零配置。旧空模式在页面上显示
+  「驱动默认模式」，保存其它字段不会改成 XG-PON；缺失的 OAM 端口数沿用后端默认 1。
+- 仅有实际变更才提交，并先把本次原文件备份到 `/etc/pon.pre-identity-migration`（0600）。
+  存在用户暂存的 PON 修改则延后；写入、备份或提交失败会撤销本轮暂存，后续启动/重载可重试。
+
+LuCI 本身也可读取尚未迁移的字段，修改或清空 Registration-ID 时同步清理旧位置，避免凭据复活。
+迁移回归使用真实 OpenWrt UCI CLI：`bash airoha-ponctl/tests/identity-migration.sh`，覆盖旧字段、
+多线路和匿名段、重复运行、新值优先、备份权限、不泄露凭据、暂存变更及失败回滚。
+
+### XG2010G 实机回归（2026-11-24）
+
+部署到 `192.168.1.1` 的 Gemtek XG2010G（AN7581，aarch64/musl），固件为
+`ImmortalWrt naoki66 XG2010G 20261124-5b1c4628`。本轮热部署 LuCI、协议代理、
+初始化脚本和迁移库；通过旧配置恢复、首次启动入口及正常 PON 重载路径测试迁移，未重新刷写固件。
+
+按发布固件范围，只测试 XG-PON、XGS-PON、XE-PON 10/1、XE-PON 10/10。
+四种模式的 12 个有向切换全部通过（行表示切换前，列表示切换后）：
+
+| 从 / 到 | XG-PON | XGS-PON | XE-PON 10/1 | XE-PON 10/10 |
+| --- | --- | --- | --- | --- |
+| XG-PON | — | 通过 | 通过 | 通过 |
+| XGS-PON | 通过 | — | 通过 | 通过 |
+| XE-PON 10/1 | 通过 | 通过 | — | 通过 |
+| XE-PON 10/10 | 通过 | 通过 | 通过 | — |
+
+每步保存后调用 `reload_config`，确认配置模式更新、待重启标志置位，实际模式和 PCS 仍为原值；
+重启后配置模式、实际模式、PCS 一致，待重启标志清除、启动错误为 0，OMCI/OAM 选择正确。
+除模式外的整份 `pon` 配置每次均与原始备份的 UCI 输出哈希一致，包含两套凭据及自定义字段。
+单次恢复 SSH 与代理服务耗时 119.9–127.1 秒。明细保存在本地
+`.build/device-test-20261124/four-mode-results.json`。
+
+另外重复一次 XGS-PON→XG-PON，最终保留 XG-PON。四种模式下均确认内核实际 SN 与
+配置 SN 相同且无待重载 SN。XG-PON 下恢复旧 `onu_capa`、移除 `auth_mode` 后走正常
+PON 重载，迁移保留身份、生成私有备份、重复执行不变；测试结束后恢复完整原配置（模式保留 XG-PON）。
+认证方式保存后经 `reload_config` 能被 OMCI 代理读取，测试后恢复原认证配置；
+设备上 11 个关键部署文件的 SHA256 与最终部署包逐一一致。
+
+真实 UCI 的隔离迁移回归在设备及 WSL 均通过，并增加了四种发布模式的旧字段迁移、
+两套凭据保留、迁移结果与当前模式无关及重复运行不变的检查。
+设备无光信号，本轮结论覆盖配置、模式启动和协议进程；OLT 注册、加密及业务流量仍需接光验证。
+
+## 侧栏图标刷新修复（2026-11-24）
+
+六个 ONU 子菜单的图标原本随 ONU 视图动态加载；直接刷新普通 LuCI 页面时缺少样式。
+现将侧栏样式独立为 `htdocs/luci-static/resources/menu.d/onu.css`，所有选择器限定在
+`#mainmenu`。配套 `luci-theme-argon` 的 `head.ut` 在所有已登录页面的头部
+加载 `resources/menu.d/*.css`，按文件时间及大小生成缓存版本，无需等待视图脚本或 RPC。
+主题发布号为 `20261124`，本包发布号为 `60`，发布固件需同时包含两处改动。
+
+ONU 内容样式继续按页加载，通过 CSS import 保留旧版主题访问 ONU 页面时的图标兼容；
+六个视图的样式缓存版本统一更新为 `20261124b`。登录页不加载菜单扩展。
+
+已部署到 `192.168.1.1`，保留界面备份 `/root/onu-icon-fix-20261124/before/ui.tar.gz`。
+设备实际 ucode 渲染 ONU 身份、状态总览、网络接口三类页面及其登录态共 6 项检查通过；
+主题模板与菜单回归 9 项、ONU 页面回归 26 项通过，8 个静态资源的 HTTP 内容与源码
+SHA256 一致，部署前后 `pon` 配置哈希相同。浏览器仍在登录页，连续刷新的视觉实测待登录。
+
 ## 0. 命名约定（2026-11-07 冻结）
 
 组件前缀统一为 `onu-*`，`pon-` 不再是组件前缀。这一层只覆盖**样式与 DOM 组件标识**：

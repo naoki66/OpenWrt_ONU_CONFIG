@@ -4,7 +4,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=airoha-ponctl
 PKG_VERSION:=0.2.0
-PKG_RELEASE:=3
+PKG_RELEASE:=4
 PKG_URL:=https://github.com/pbs05/openwrt-pon-userspace/tree/main/airoha-ponctl
 
 PKG_LICENSE:=GPL-2.0-only
@@ -44,6 +44,9 @@ define Package/airoha-ponctl/install
 	chmod 0600 $(1)/etc/config/pon
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) ./files/pon.init $(1)/etc/init.d/pon
+	$(INSTALL_DIR) $(1)/lib/functions $(1)/etc/uci-defaults
+	$(INSTALL_DATA) ./files/pon-identity.sh $(1)/lib/functions/pon-identity.sh
+	$(INSTALL_BIN) ./files/pon-identity.defaults $(1)/etc/uci-defaults/70-pon-identity
 endef
 
 $(eval $(call RustBinPackage,airoha-ponctl))

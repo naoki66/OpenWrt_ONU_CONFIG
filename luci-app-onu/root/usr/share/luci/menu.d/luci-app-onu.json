@@ -14,20 +14,24 @@
 			"path": "onu/status"
 		}
 	},
-	"admin/onu/hardware": {
-		"title": "ONU Hardware",
+	"admin/onu/identity": {
+		"title": "ONU Identity",
 		"order": 20,
 		"action": {
 			"type": "view",
-			"path": "onu/hardware"
+			"path": "onu/identity"
+		}
+	},
+	"admin/onu/hardware": {
+		"action": {
+			"type": "alias",
+			"path": "admin/onu/identity"
 		}
 	},
 	"admin/onu/config": {
-		"title": "ONU Authentication",
-		"order": 30,
 		"action": {
-			"type": "view",
-			"path": "onu/config"
+			"type": "alias",
+			"path": "admin/onu/identity"
 		}
 	},
 	"admin/onu/internet": {

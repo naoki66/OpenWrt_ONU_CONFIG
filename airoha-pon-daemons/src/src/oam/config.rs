@@ -142,23 +142,23 @@ impl OamConfig {
         self.operator == "ctc"
     }
 
-    /// CTC ONU SN: vendor (4), model (4), ONU MAC (6), HW (8), SW (16).
-    pub fn onu_identity(&self, source_mac: [u8; 6]) -> [u8; 38] {
-        let mut identity = [0u8; 38];
+    /// CTC leaf 0x0001 carries the active 8-byte registration serial.
+    pub fn onu_serial(&self, source_mac: [u8; 6]) -> [u8; 8] {
+        if let Some(serial) = self.active_serial_number {
+            return serial;
+        }
+
+        let mut serial = [0u8; 8];
         let vendor = if self.vendor_id.is_empty() {
             self.vendor_id_override
                 .clone()
-                .or_else(|| self.active_serial_number.map(|serial| serial[..4].to_vec()))
                 .unwrap_or_else(|| VENDOR_ID_FALLBACK.to_vec())
         } else {
             self.vendor_id.clone()
         };
-        identity[..4].copy_from_slice(&fixed_width(&vendor, 4));
-        identity[4..8].copy_from_slice(&fixed_width(&self.model, 4));
-        identity[8..14].copy_from_slice(&source_mac);
-        identity[14..22].copy_from_slice(&fixed_width(&self.hardware_version, 8));
-        identity[22..38].copy_from_slice(&fixed_width(&self.software_version, 16));
-        identity
+        serial[..4].copy_from_slice(&fixed_width(&vendor, 4));
+        serial[4..].copy_from_slice(&source_mac[2..]);
+        serial
     }
 }
 
@@ -336,32 +336,23 @@ mod tests {
     }
 
     #[test]
-    fn onu_identity_uses_the_active_vendor_and_control_interface_mac() {
+    fn onu_serial_uses_active_line_identity_even_with_vendor_override() {
         let mut config = OamConfig::default();
         config.active_serial_number = Some(*b"HWTC1234");
+        config.vendor_id = b"GEMK".to_vec();
 
         let mac = [0x02, 0x11, 0x22, 0x33, 0x44, 0x55];
-        let identity = config.onu_identity(mac);
-        assert_eq!(&identity[..4], b"HWTC");
-        assert_eq!(&identity[4..8], b"AN75");
-        assert_eq!(&identity[8..14], &mac);
-        assert_eq!(&identity[14..22], b"V2.0\0\0\0\0");
-        assert_eq!(&identity[22..], b"V2.0\0\0\0\0\0\0\0\0\0\0\0\0");
+        assert_eq!(config.onu_serial(mac), *b"HWTC1234");
     }
 
     #[test]
-    fn onu_identity_preserves_configured_vendor_and_versions() {
+    fn onu_serial_falls_back_to_vendor_and_mac() {
         let mut config = OamConfig::default();
+        let mac = [0x02, 0x11, 0x22, 0x33, 0x44, 0x55];
 
-        assert_eq!(&config.onu_identity([0; 6])[..4], b"ZTEG");
+        assert_eq!(config.onu_serial(mac), *b"ZTEG\x22\x33\x44\x55");
 
         config.vendor_id = b"GEMK".to_vec();
-        config.hardware_version = b"2.11".to_vec();
-        config.software_version = b"V3.0".to_vec();
-        config.active_serial_number = Some(*b"HWTC1234");
-        let identity = config.onu_identity([0; 6]);
-        assert_eq!(&identity[..4], b"GEMK");
-        assert_eq!(&identity[14..22], b"2.11\0\0\0\0");
-        assert_eq!(&identity[22..], b"V3.0\0\0\0\0\0\0\0\0\0\0\0\0");
+        assert_eq!(config.onu_serial(mac), *b"GEMK\x22\x33\x44\x55");
     }
 }

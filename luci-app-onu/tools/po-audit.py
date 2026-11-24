@@ -116,6 +116,9 @@ def calls(src):
         if not args:
             continue
         literals = re.findall(r"'((?:[^'\\]|\\.)*)'|\"((?:[^\"\\]|\\.)*)\"", args[0])
+        # Dynamic translation keys such as _(mode[1]) are not empty literals.
+        if not literals:
+            continue
         text = ''.join(a or b for a, b in literals)
         ctx = None
         if len(args) > 1:
