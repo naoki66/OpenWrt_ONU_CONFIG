@@ -71,3 +71,8 @@ the driver/build revisions, completed hardware comparisons and private
 evidence locations for the next analysis session. The same-device XG-PON
 control reached O5; the device was then restored to its original GPON
 configuration and left at O1 with TX closed.
+
+Main commit `eae6593` backports the confirmed reboot UI with four selectable
+modes (LuCI r57). The experiment branch follows that main commit while
+retaining its six-mode selector, existing IPTV/identity changes and full
+hardware test record (LuCI r58). Both selectors pass 17 mode/reboot tests.

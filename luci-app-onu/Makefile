@@ -208,7 +208,8 @@ PKG_VERSION:=0.1.0
 #     the password authentication choice as Password认证.
 # 56: omit disabled on writable mode-reboot buttons; disabled="false" still
 #     disables a native HTML button.
-PKG_RELEASE:=56
+# 58: follow main's confirmed reboot flow while retaining all six experimental modes.
+PKG_RELEASE:=58
 
 PKG_LICENSE:=Apache-2.0 GPL-2.0-only
 
