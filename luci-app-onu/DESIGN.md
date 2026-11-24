@@ -81,9 +81,16 @@ PON 重载，迁移保留身份、生成私有备份、重复执行不变；测�
 
 六个 ONU 子菜单的图标原本随 ONU 视图动态加载；直接刷新普通 LuCI 页面时缺少样式。
 现将侧栏样式独立为 `htdocs/luci-static/resources/menu.d/onu.css`，所有选择器限定在
-`#mainmenu`。配套 `luci-theme-argon` 的 `head.ut` 在所有已登录页面的头部
-加载 `resources/menu.d/*.css`，按文件时间及大小生成缓存版本，无需等待视图脚本或 RPC。
-主题发布号为 `20261124`，本包发布号为 `60`，发布固件需同时包含两处改动。
+`#mainmenu`。固件仓库通过现有的
+`patches/feeds/argon/ucode/template/themes/argon/102-head-menu-stylesheets.patch`
+修补上游 Argon 的 `head.ut`，在所有已登录页面的头部加载 `resources/menu.d/*.css`，
+按文件时间及大小生成缓存版本，无需等待视图脚本或 RPC。本包发布号为 `60`；
+主题继续来自 `jerrykuku/luci-theme-argon`，不依赖另建的主题 fork。
+
+固件侧沿用 `scripts/apply-feed-patches.sh` 和 `prepare-tmpinfo` 构建钩子。
+图标补丁在 Argon 3.1.4、3.2.0 均可应用并被重复执行识别；两版模板/菜单回归
+分别通过 9、17 项。当前 3.2.0 的原有默认配置补丁同步重基，保留其新增配置项。
+设备原始 `head.ut` 应用本补丁后已重新部署，实际 ucode 的 6 项渲染检查通过。
 
 ONU 内容样式继续按页加载，通过 CSS import 保留旧版主题访问 ONU 页面时的图标兼容；
 六个视图的样式缓存版本统一更新为 `20261124b`。登录页不加载菜单扩展。
