@@ -94,7 +94,7 @@ pub const CUC_ONU_CAPABILITY: CapabilityMe = CapabilityMe {
 /// bytes, so the fixed-width encoding needs no padding.
 pub const CMCC_OPERATOR_ID: &[u8] = b"CMCC";
 
-/// Which carrier capability ME, if any, a line offers.
+/// Carrier capability MEs and provisioning layout offered by a line.
 ///
 /// The capability ME is where an OLT learns the ONU class, and the carriers do
 /// not share one. Both equipment-side references available here - the Realtek
@@ -108,6 +108,7 @@ pub enum CarrierProfile {
     /// and ignores the other, so one image serves all of them.
     Auto,
     Ctc,
+    /// Unicom capability plus the ALCL HGU VEIP/Circuit Pack layout.
     Cuc,
     /// China Mobile: no capability ME, because no reference defines one here.
     Cmcc,
@@ -124,8 +125,7 @@ impl CarrierProfile {
     }
 
     /// Parse the `carrier` option. An unset or unknown value keeps the default
-    /// rather than failing the line: a profile only decides which capability ME
-    /// is offered, so guessing wrong costs a template, not the registration.
+    /// capability set and Airoha layout rather than selecting vendor quirks.
     pub fn from_option(value: Option<&str>) -> Self {
         match value.map(str::trim) {
             Some("ctc") => Self::Ctc,
@@ -133,7 +133,10 @@ impl CarrierProfile {
             Some("cmcc") => Self::Cmcc,
             Some("") | Some("auto") | None => Self::Auto,
             Some(other) => {
-                println!("Invalid OMCI carrier {other:?}; using {}", Self::Auto.name());
+                println!(
+                    "Invalid OMCI carrier {other:?}; using {}",
+                    Self::Auto.name()
+                );
                 Self::Auto
             }
         }
@@ -161,7 +164,7 @@ pub struct IdentityConfig {
     pub omcc_version: u8,
     /// ONU type reported in the carrier capability ME.
     pub onu_type: u8,
-    /// Which carrier capability ME the line offers.
+    /// Carrier capability MEs and provisioning layout selected for the line.
     pub carrier: CarrierProfile,
     pub disable_enhanced_security: bool,
     pub disable_ctc_loid_auth: bool,
@@ -325,7 +328,7 @@ impl IdentityConfig {
         }
     }
 
-    /// Read which carrier capability ME the line offers.
+    /// Read the carrier capability and provisioning profile for the line.
     ///
     /// Like the ONU type it lives on the line section, because it describes how
     /// the line registers with the operator rather than how OMCI negotiates.
@@ -391,8 +394,7 @@ impl IdentityConfig {
 
     /// The vendor bytes of the serial number this ONU registers with.
     fn serial_vendor_id(&self) -> Option<Vec<u8>> {
-        self.parsed_serial()
-            .map(|serial| serial[..4].to_vec())
+        self.parsed_serial().map(|serial| serial[..4].to_vec())
     }
 
     /// The eight-byte serial number, when one is configured or has been learned
@@ -656,14 +658,8 @@ mod tests {
 
     #[test]
     fn a_named_carrier_offers_only_its_own_capability_me() {
-        assert_eq!(
-            CarrierProfile::Ctc.capabilities(),
-            &[CTC_ONU_CAPABILITY]
-        );
-        assert_eq!(
-            CarrierProfile::Cuc.capabilities(),
-            &[CUC_ONU_CAPABILITY]
-        );
+        assert_eq!(CarrierProfile::Ctc.capabilities(), &[CTC_ONU_CAPABILITY]);
+        assert_eq!(CarrierProfile::Cuc.capabilities(), &[CUC_ONU_CAPABILITY]);
         // No reference here defines a China Mobile capability ME, so the line
         // keeps the standard MIB rather than claiming one it cannot fill in.
         assert!(CarrierProfile::Cmcc.capabilities().is_empty());
@@ -755,15 +751,15 @@ mod tests {
 
     #[test]
     fn ctc_authentication_can_be_disabled_for_an_olt() {
-        let identity = identity_with("\toption loid 'operator-user'\n\toption disable_ctc_loid_auth '1'\n");
+        let identity =
+            identity_with("\toption loid 'operator-user'\n\toption disable_ctc_loid_auth '1'\n");
 
         assert!(!identity.advertise_ctc_loid_auth());
     }
 
     #[test]
     fn password_mode_advertises_the_class_without_sending_stored_loid_credentials() {
-        let identity =
-            identity_with("\toption loid 'stale-user'\n\toption auth_mode 'password'\n");
+        let identity = identity_with("\toption loid 'stale-user'\n\toption auth_mode 'password'\n");
 
         assert_eq!(identity.auth_mode, AuthMode::Password);
         assert!(identity.advertise_ctc_loid_auth());

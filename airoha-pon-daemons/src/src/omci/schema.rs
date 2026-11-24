@@ -194,8 +194,8 @@ const CARDHOLDER_ATTRIBUTES: &[AttributeDefinition] = &[
     AttributeDefinition::read_only(1, 1),
     AttributeDefinition::read_write(2, 1),
     AttributeDefinition::read_write(3, 1),
-    AttributeDefinition::read_write(4, 20),
-    AttributeDefinition::read_only(5, 20),
+    AttributeDefinition::read_write(4, 20).with_default(&[b' '; 20]),
+    AttributeDefinition::read_only(5, 20).with_default(&[b' '; 20]),
     AttributeDefinition::read_write(6, 1),
     AttributeDefinition::read_write(7, 1),
     AttributeDefinition::read_write(8, 1),
@@ -210,7 +210,7 @@ const CIRCUIT_PACK_ATTRIBUTES: &[AttributeDefinition] = &[
     AttributeDefinition::read_only(5, 4),
     AttributeDefinition::read_write(6, 1),
     AttributeDefinition::read_only(7, 1),
-    AttributeDefinition::read_only(8, 1),
+    AttributeDefinition::read_write(8, 1),
     AttributeDefinition::read_only(9, 20),
     AttributeDefinition::read_write(10, 1),
     AttributeDefinition::read_only(11, 1),
@@ -385,22 +385,22 @@ const ANI_G_ATTRIBUTES: &[AttributeDefinition] = &[
     AttributeDefinition::read_write(3, 2),
     AttributeDefinition::read_only(4, 1),
     AttributeDefinition::read_only(5, 1),
-    AttributeDefinition::read_write(6, 1),
-    AttributeDefinition::read_write(7, 1),
+    AttributeDefinition::read_write(6, 1).with_default(&[5]),
+    AttributeDefinition::read_write(7, 1).with_default(&[9]),
     AttributeDefinition::read_write(8, 1),
     AttributeDefinition::read_write(9, 1),
     AttributeDefinition::read_only(10, 2),
-    AttributeDefinition::read_write(11, 1),
-    AttributeDefinition::read_write(12, 1),
+    AttributeDefinition::read_write(11, 1).with_default(&[0xff]),
+    AttributeDefinition::read_write(12, 1).with_default(&[0xff]),
     AttributeDefinition::read_only(13, 2),
     AttributeDefinition::read_only(14, 2),
-    AttributeDefinition::read_write(15, 1),
-    AttributeDefinition::read_write(16, 1),
+    AttributeDefinition::read_write(15, 1).with_default(&[0x81]),
+    AttributeDefinition::read_write(16, 1).with_default(&[0x81]),
     /* The OMCI attribute mask addresses these first 16 attributes. */
 ];
 
 const UNI_G_ATTRIBUTES: &[AttributeDefinition] = &[
-    AttributeDefinition::read_only(1, 2),
+    AttributeDefinition::read_write(1, 2),
     AttributeDefinition::read_write(2, 1),
     AttributeDefinition::read_only(3, 1),
     AttributeDefinition::read_write(4, 2),
@@ -523,7 +523,7 @@ const VEIP_ATTRIBUTES: &[AttributeDefinition] = &[
     AttributeDefinition::read_only(2, 1),
     AttributeDefinition::read_write(3, 25),
     AttributeDefinition::read_write(4, 2).with_default(UNUSED_U16),
-    AttributeDefinition::read_only(5, 2),
+    AttributeDefinition::read_only(5, 2).with_default(UNUSED_U16),
 ];
 
 const ENHANCED_SECURITY_ATTRIBUTES: &[AttributeDefinition] = &[

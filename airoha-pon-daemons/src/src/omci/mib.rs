@@ -2,9 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::config::{
-    fixed_width, CarrierProfile, IdentityConfig, ONU_TX_POWER_CONTROL_NONE,
-};
+use super::config::{fixed_width, CarrierProfile, IdentityConfig, ONU_TX_POWER_CONTROL_NONE};
 use super::protocol::{
     attribute_bit, Request, Response, ACTION_CREATE, ACTION_DELETE, ACTION_GET,
     ACTION_GET_ALL_ALARMS, ACTION_GET_ALL_ALARMS_NEXT, ACTION_GET_CURRENT_DATA, ACTION_GET_NEXT,
@@ -23,12 +21,12 @@ use super::security;
 #[allow(unused_imports)]
 pub use super::schema::{
     CLASS_ANI_G, CLASS_CARDHOLDER, CLASS_CIRCUIT_PACK, CLASS_CTC_LOID_AUTH,
-    CLASS_CTC_ONU_CAPABILITY, CLASS_CUC_ONU_CAPABILITY,
-    CLASS_ENHANCED_SECURITY_CONTROL, CLASS_ETHERNET_FRAME_EXTENDED_PM,
-    CLASS_ETHERNET_PM_HISTORY_DATA, CLASS_ETHERNET_PM_HISTORY_DATA_2,
-    CLASS_ETHERNET_PM_HISTORY_DATA_3, CLASS_EXTENDED_VLAN_TAGGING, CLASS_FEC_PM_HISTORY_DATA,
-    CLASS_GAL_ETHERNET_PROFILE, CLASS_GEM_INTERWORKING_TP, CLASS_GEM_PORT_NETWORK_CTP,
-    CLASS_GEM_PORT_PM_HISTORY_DATA, CLASS_IEEE_8021P_MAPPER, CLASS_MAC_BRIDGE_PORT_CONFIG_DATA,
+    CLASS_CTC_ONU_CAPABILITY, CLASS_CUC_ONU_CAPABILITY, CLASS_ENHANCED_SECURITY_CONTROL,
+    CLASS_ETHERNET_FRAME_EXTENDED_PM, CLASS_ETHERNET_PM_HISTORY_DATA,
+    CLASS_ETHERNET_PM_HISTORY_DATA_2, CLASS_ETHERNET_PM_HISTORY_DATA_3,
+    CLASS_EXTENDED_VLAN_TAGGING, CLASS_FEC_PM_HISTORY_DATA, CLASS_GAL_ETHERNET_PROFILE,
+    CLASS_GEM_INTERWORKING_TP, CLASS_GEM_PORT_NETWORK_CTP, CLASS_GEM_PORT_PM_HISTORY_DATA,
+    CLASS_IEEE_8021P_MAPPER, CLASS_MAC_BRIDGE_PORT_CONFIG_DATA,
     CLASS_MAC_BRIDGE_PORT_FILTER_PREASSIGN_DATA, CLASS_MAC_BRIDGE_PORT_PM_HISTORY_DATA,
     CLASS_MAC_BRIDGE_SERVICE_PROFILE, CLASS_MULTICAST_GEM_INTERWORKING_TP,
     CLASS_MULTICAST_OPERATIONS_PROFILE, CLASS_MULTICAST_SUBSCRIBER_CONFIG,
@@ -46,10 +44,10 @@ const QUEUES_PER_TCONT: u16 = 8;
 const QUEUES_PER_UNI: u16 = 8;
 const UPSTREAM_PRIORITY_QUEUE_COUNT: u16 = TCONT_COUNT * QUEUES_PER_TCONT;
 const DOWNSTREAM_PRIORITY_QUEUE_COUNT: u16 = ETHERNET_UNI_COUNT * QUEUES_PER_UNI;
-const TOTAL_PRIORITY_QUEUE_COUNT: u16 =
-    UPSTREAM_PRIORITY_QUEUE_COUNT + DOWNSTREAM_PRIORITY_QUEUE_COUNT;
 const TOTAL_GEM_PORT_COUNT: u16 = 256;
+const ANI_ENTITY: u16 = 0x8001;
 const VEIP_ENTITY: u16 = 0x0a01;
+const CUC_VEIP_ENTITY: u16 = 0xff01;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AttributeValueChange {
@@ -198,6 +196,28 @@ fn mac_bridge_port_filter_preassign_entity() -> ManagedEntity {
         .expect("filter preassign schema is registered")
 }
 
+fn circuit_pack_entity(
+    identity: &IdentityConfig,
+    serial: &[u8; 8],
+    kind: u8,
+    ports: u8,
+    tconts: u8,
+    queues: u8,
+    schedulers: u8,
+) -> ManagedEntity {
+    entity_from_definition(CLASS_CIRCUIT_PACK, None)
+        .expect("Circuit Pack schema is registered")
+        .read_only(1, vec![kind])
+        .read_only(2, vec![ports])
+        .read_only(3, serial.to_vec())
+        .read_only(4, fixed_width(&identity.hardware_version, 14))
+        .read_only(5, fixed_width(&identity.vendor_id, 4))
+        .read_only(9, fixed_width(&identity.equipment_id, 20))
+        .read_only(11, vec![tconts])
+        .read_only(12, vec![queues])
+        .read_only(13, vec![schedulers])
+}
+
 /// Whether a class is one of the carrier ONU capability MEs.
 fn is_onu_capability(class_id: u16) -> bool {
     class_id == CLASS_CTC_ONU_CAPABILITY || class_id == CLASS_CUC_ONU_CAPABILITY
@@ -218,8 +238,7 @@ fn omci_capability_entity(
         (enhanced_security || definition.class_id != CLASS_ENHANCED_SECURITY_CONTROL)
             && definition.class_id != CLASS_VENDOR_351
             && (ctc_loid_auth || definition.class_id != CLASS_CTC_LOID_AUTH)
-            && (!is_onu_capability(definition.class_id)
-                || carrier.advertises(definition.class_id))
+            && (!is_onu_capability(definition.class_id) || carrier.advertises(definition.class_id))
     }) {
         let row = definition.class_id.to_be_bytes().to_vec();
         class_table.table_rows.insert(row.clone(), row);
@@ -333,7 +352,8 @@ impl Mib {
             .read_only(13, vec![0]);
         mib.insert(CLASS_ONU_G, 0, onu_g);
 
-        // ONU2-G capabilities mirror the autonomous T-CONT, queue, and GEM capacity below.
+        // Slot-associated queues and schedulers are counted by Circuit Pack,
+        // not again as ONU-wide resources in ONU2-G (G.988 9.1.2).
         /*
          * Attribute 3 is the vendor product code, a vendor-specific product
          * identifier that has nothing to say about the ONU class. The class
@@ -348,8 +368,8 @@ impl Mib {
             .read_only(3, vendor_product_code.to_vec())
             .read_only(4, vec![1])
             .read_write(5, vec![1])
-            .read_only(6, TOTAL_PRIORITY_QUEUE_COUNT.to_be_bytes().to_vec())
-            .read_only(7, vec![TCONT_COUNT as u8])
+            .read_only(6, 0u16.to_be_bytes().to_vec())
+            .read_only(7, vec![0])
             .read_only(8, vec![1])
             .read_only(9, TOTAL_GEM_PORT_COUNT.to_be_bytes().to_vec())
             .read_only(10, vec![0; 4])
@@ -359,6 +379,54 @@ impl Mib {
             .read_only(13, 0x003fu16.to_be_bytes().to_vec())
             .read_write(14, 1u16.to_be_bytes().to_vec());
         mib.insert(CLASS_ONU2_G, 0, onu2_g);
+
+        // Keep the existing port and T-CONT IDs, and describe their integrated
+        // virtual slots. A Cardholder and its Circuit Pack share 0x01SS;
+        // the port MEs use 0xSSPP (G.988 9.1.5, 9.1.6).
+        let mut slots = vec![
+            (
+                0x00u16,
+                47,
+                ETHERNET_UNI_COUNT as u8,
+                0,
+                DOWNSTREAM_PRIORITY_QUEUE_COUNT as u8,
+                0,
+            ),
+            (
+                ANI_ENTITY >> 8,
+                230,
+                1,
+                TCONT_COUNT as u8,
+                UPSTREAM_PRIORITY_QUEUE_COUNT as u8,
+                TCONT_COUNT as u8,
+            ),
+        ];
+        if identity.carrier != CarrierProfile::Cuc {
+            slots.push((VEIP_ENTITY >> 8, 48, 1, 0, 0, 0));
+        }
+        for (slot, kind, ports, tconts, queues, schedulers) in slots {
+            let entity_id = 0x0100 | slot;
+            mib.insert(
+                CLASS_CARDHOLDER,
+                entity_id,
+                entity_from_definition(CLASS_CARDHOLDER, None)
+                    .expect("Cardholder schema is registered")
+                    .read_only(1, vec![kind]),
+            );
+            mib.insert(
+                CLASS_CIRCUIT_PACK,
+                entity_id,
+                circuit_pack_entity(
+                    identity,
+                    &onu_serial,
+                    kind,
+                    ports,
+                    tconts,
+                    queues,
+                    schedulers,
+                ),
+            );
+        }
 
         // Class 11 entity IDs 1 through 4 represent the four Ethernet UNIs.
         for entity_id in 1..=ETHERNET_UNI_COUNT {
@@ -466,6 +534,18 @@ impl Mib {
             );
         }
 
+        // Every line has one physical PON port, regardless of carrier profile.
+        let mut ani_g = entity_from_definition(CLASS_ANI_G, None)
+            .expect("ANI-G schema is registered")
+            .read_only(1, vec![1])
+            .read_only(2, TCONT_COUNT.to_be_bytes().to_vec())
+            .read_write(3, 48u16.to_be_bytes().to_vec());
+        // Optical power measurements are optional. Do not report invented
+        // 0 dBm readings before a live optical telemetry source is connected.
+        ani_g.attributes.remove(&10);
+        ani_g.attributes.remove(&14);
+        mib.insert(CLASS_ANI_G, ANI_ENTITY, ani_g);
+
         // Each T-CONT and Ethernet UNI owns eight priority queues.
         for offset in 0..UPSTREAM_PRIORITY_QUEUE_COUNT {
             let entity_id = TCONT_FIRST_ENTITY + offset;
@@ -484,7 +564,7 @@ impl Mib {
             mib.insert(
                 CLASS_PRIORITY_QUEUE,
                 entity_id,
-                priority_queue_entity(0x0100 + uni_id, priority),
+                priority_queue_entity(uni_id, priority),
             );
         }
         for offset in 0..TCONT_COUNT {
@@ -500,17 +580,26 @@ impl Mib {
             );
         }
 
-        // Airoha VEIP_SLOT and VEIP_INST_ID combine into entity ID 0x0a01.
+        // Select one VEIP: the Unicom ALCL HGU template addresses 0xff01,
+        // while the Airoha default uses slot 0x0a, port 1. They are not two UNIs.
         mib.insert(
             CLASS_VEIP,
-            VEIP_ENTITY,
-            ManagedEntity::default()
-                .read_write(1, vec![0])
-                .read_only(2, vec![0])
-                .read_write(3, vec![0; 25])
-                .read_write(4, 0xffffu16.to_be_bytes().to_vec())
-                .read_only(5, vec![0, 0]),
+            if identity.carrier == CarrierProfile::Cuc {
+                CUC_VEIP_ENTITY
+            } else {
+                VEIP_ENTITY
+            },
+            entity_from_definition(CLASS_VEIP, None).expect("VEIP schema is registered"),
         );
+
+        if identity.carrier == CarrierProfile::Cuc {
+            // Vendor template compatibility, not a physical card at slot 0xff.
+            mib.insert(
+                CLASS_CIRCUIT_PACK,
+                0xffff,
+                circuit_pack_entity(identity, &onu_serial, 45, 0, 0, 0, 0),
+            );
+        }
 
         mib.insert(
             CLASS_OLT_G,
@@ -1122,6 +1211,26 @@ impl Mib {
                     .and_then(|entity| entity.attributes.get_mut(&1))
                 {
                     attribute.value = serial[..4].to_vec();
+                }
+            }
+            // Integrated Circuit Packs report the same identity as ONU-G.
+            // Update the reset template too, so a MIB Reset cannot revive an
+            // identity captured before the driver's active serial was known.
+            for ((class_id, _), entity) in entities.iter_mut() {
+                if *class_id != CLASS_CIRCUIT_PACK {
+                    continue;
+                }
+                entity
+                    .attributes
+                    .get_mut(&3)
+                    .expect("Circuit Pack serial")
+                    .value = serial.to_vec();
+                if !self.vendor_id_overridden {
+                    entity
+                        .attributes
+                        .get_mut(&5)
+                        .expect("Circuit Pack vendor")
+                        .value = serial[..4].to_vec();
                 }
             }
         }
@@ -1754,8 +1863,8 @@ fn collect_multicast_downstream_tci(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::config::{AuthMode, ONU_TYPE_HGU, ONU_TYPE_SBU, ONU_TYPE_SFU};
+    use super::*;
 
     fn empty_mib() -> Mib {
         Mib {
@@ -1796,7 +1905,10 @@ mod tests {
             let mib = Mib::from_identity(&identity);
             let mut expected = [0; 24];
             expected[offset..offset + 3].copy_from_slice(b"ABC");
-            assert_eq!(mib.entities[&(CLASS_ONU_G, 0)].attributes[&10].value, expected);
+            assert_eq!(
+                mib.entities[&(CLASS_ONU_G, 0)].attributes[&10].value,
+                expected
+            );
             assert_eq!(
                 mib.entities[&(CLASS_CTC_LOID_AUTH, 0)].attributes[&2].value,
                 expected
@@ -1825,7 +1937,10 @@ mod tests {
         let mib = auth_mode_mib(b"operator-user", AuthMode::Loid);
         let entity = &mib.entities[&(CLASS_CTC_LOID_AUTH, 0)];
         assert_eq!(entity.attributes[&1].value.len(), 4);
-        assert_eq!(entity.attributes[&2].value, fixed_width(b"operator-user", 24));
+        assert_eq!(
+            entity.attributes[&2].value,
+            fixed_width(b"operator-user", 24)
+        );
         assert_eq!(entity.attributes[&3].value, fixed_width(b"secret", 12));
     }
 
@@ -2002,8 +2117,11 @@ mod tests {
 
     #[test]
     fn version_get_encodes_default_and_configured_versions_on_the_wire() {
-        for suffix in ["", "\toption hardware_version ''\n\toption software_version ''\n",
-                       "\toption hardware_version '2.11'\n\toption software_version 'V3.0'\n"] {
+        for suffix in [
+            "",
+            "\toption hardware_version ''\n\toption software_version ''\n",
+            "\toption hardware_version '2.11'\n\toption software_version 'V3.0'\n",
+        ] {
             let input = format!("config omci 'test'\n{suffix}");
             let uci = crate::config::PonConfig::parse(&input).unwrap();
             let mut identity = IdentityConfig::from_section(uci.section("test", "omci").unwrap());
@@ -2011,14 +2129,47 @@ mod tests {
             let mut mib = Mib::from_identity(&identity);
             let configured = suffix.contains("2.11");
             for (class_id, entity_id, attribute_mask, version) in [
-                (CLASS_ONU_G, 0, 0x4000, if configured { &b"2.11"[..] } else { &b"V2.0"[..] }),
-                (CLASS_SOFTWARE_IMAGE, 0, 0x8000, if configured { &b"V3.0"[..] } else { &b"V2.0"[..] }),
-                (CLASS_SOFTWARE_IMAGE, 1, 0x8000, if configured { &b"V3.0"[..] } else { &b"V2.0"[..] }),
+                (
+                    CLASS_ONU_G,
+                    0,
+                    0x4000,
+                    if configured {
+                        &b"2.11"[..]
+                    } else {
+                        &b"V2.0"[..]
+                    },
+                ),
+                (
+                    CLASS_SOFTWARE_IMAGE,
+                    0,
+                    0x8000,
+                    if configured {
+                        &b"V3.0"[..]
+                    } else {
+                        &b"V2.0"[..]
+                    },
+                ),
+                (
+                    CLASS_SOFTWARE_IMAGE,
+                    1,
+                    0x8000,
+                    if configured {
+                        &b"V3.0"[..]
+                    } else {
+                        &b"V2.0"[..]
+                    },
+                ),
             ] {
                 let request = Request {
                     encoding: super::super::protocol::Encoding::Baseline,
-                    tci: 1, message_type: 0x49, action: ACTION_GET,
-                    class_id, entity_id, attribute_mask, payload: &[], content: &[],
+                    tci: 1,
+                    message_type: 0x49,
+                    action: ACTION_GET,
+                    class_id,
+                    entity_id,
+                    attribute_mask,
+                    payload: &[],
+                    content: &[],
                 };
                 let response = mib.dispatch(&request);
                 assert_eq!(response.result(), Some(RESULT_SUCCESS));
@@ -2135,10 +2286,7 @@ mod tests {
             assert_eq!(entity.attributes[&1].value, fixed_width(operator_id, 4));
             assert_eq!(entity.attributes[&2].value, vec![spec_version]);
             assert_eq!(entity.attributes[&3].value, vec![ONU_TYPE_SBU]);
-            assert_eq!(
-                entity.attributes[&4].value,
-                vec![ONU_TX_POWER_CONTROL_NONE]
-            );
+            assert_eq!(entity.attributes[&4].value, vec![ONU_TX_POWER_CONTROL_NONE]);
         }
     }
 
@@ -2197,6 +2345,307 @@ mod tests {
         };
 
         assert_eq!(mib.dispatch(&get).result(), Some(RESULT_UNKNOWN_ME));
+    }
+
+    fn baseline_request(
+        mib: &mut Mib,
+        action: u8,
+        class_id: u16,
+        entity_id: u16,
+        attribute_mask: u16,
+        content: &[u8],
+    ) -> Response {
+        mib.dispatch(&Request {
+            encoding: super::super::protocol::Encoding::Baseline,
+            tci: 1,
+            message_type: 0x40 | action,
+            action,
+            class_id,
+            entity_id,
+            attribute_mask,
+            payload: content,
+            content,
+        })
+    }
+
+    #[test]
+    fn every_carrier_has_an_ani_and_selects_one_veip() {
+        for carrier in ["auto", "ctc", "cuc", "cmcc"] {
+            let config = crate::config::PonConfig::parse(&format!(
+                "config xpon 'line0'\n option carrier '{carrier}'\n\
+                 config omci 'line0_omci'\n option line 'line0'\n"
+            ))
+            .unwrap();
+            let mut identity =
+                IdentityConfig::from_section(config.linked_section("omci", "line0").unwrap());
+            identity.set_carrier(config.section("line0", "xpon").unwrap().option("carrier"));
+            let mut mib = Mib::from_identity(&identity);
+
+            let response = baseline_request(&mut mib, ACTION_GET, CLASS_ANI_G, 0x8001, 0xc000, &[]);
+            assert_eq!(response.result(), Some(RESULT_SUCCESS), "{carrier}");
+            let tcont_count = mib
+                .entities
+                .keys()
+                .filter(|(class, _)| *class == CLASS_TCONT)
+                .count();
+            assert_eq!(&response.as_bytes()[11..14], &[1, 0, tcont_count as u8]);
+            let ani = &mib.entities[&(CLASS_ANI_G, 0x8001)];
+            assert_eq!(ani.attributes[&3].value, [0, 48]);
+            for (index, value) in [
+                (6, 5),
+                (7, 9),
+                (11, 0xff),
+                (12, 0xff),
+                (15, 0x81),
+                (16, 0x81),
+            ] {
+                assert_eq!(ani.attributes[&index].value, [value]);
+            }
+            assert!(!ani.attributes.contains_key(&10));
+            assert!(!ani.attributes.contains_key(&14));
+
+            let veip_id = if carrier == "cuc" { 0xff01 } else { 0x0a01 };
+            let veips: Vec<_> = mib
+                .entities
+                .keys()
+                .filter(|(class, _)| *class == CLASS_VEIP)
+                .map(|(_, entity)| *entity)
+                .collect();
+            assert_eq!(veips, [veip_id], "{carrier}");
+            assert_eq!(
+                mib.entities[&(CLASS_VEIP, veip_id)].attributes[&5].value,
+                [0xff, 0xff]
+            );
+            assert_eq!(
+                mib.entities.contains_key(&(CLASS_CIRCUIT_PACK, 0xffff)),
+                carrier == "cuc"
+            );
+            assert!(mib.entities.contains_key(&(CLASS_OLT_G, 0)));
+            assert!(!mib.entities.contains_key(&(CLASS_CARDHOLDER, 0xffff)));
+        }
+    }
+
+    #[test]
+    fn integrated_slots_describe_the_existing_ports_and_resources() {
+        for carrier in [
+            CarrierProfile::Auto,
+            CarrierProfile::Ctc,
+            CarrierProfile::Cuc,
+            CarrierProfile::Cmcc,
+        ] {
+            let mib = Mib::from_identity(&IdentityConfig {
+                carrier,
+                ..IdentityConfig::default()
+            });
+            for (id, kind, ports, tconts, queues, schedulers) in [
+                (0x0100, 47, 4, 0, 32, 0),
+                (0x0180, 230, 1, 16, 128, 16),
+                (0x010a, 48, 1, 0, 0, 0),
+            ] {
+                if carrier == CarrierProfile::Cuc && id == 0x010a {
+                    assert!(!mib.entities.contains_key(&(CLASS_CARDHOLDER, id)));
+                    assert!(!mib.entities.contains_key(&(CLASS_CIRCUIT_PACK, id)));
+                    continue;
+                }
+                let holder = &mib.entities[&(CLASS_CARDHOLDER, id)];
+                let pack = &mib.entities[&(CLASS_CIRCUIT_PACK, id)];
+                assert_eq!(holder.attributes[&1].value, [kind]);
+                assert_eq!(holder.attributes[&4].value, [b' '; 20]);
+                assert_eq!(holder.attributes[&5].value, [b' '; 20]);
+                assert_eq!(pack.attributes[&1].value, [kind]);
+                assert_eq!(pack.attributes[&2].value, [ports]);
+                assert_eq!(pack.attributes[&11].value, [tconts]);
+                assert_eq!(pack.attributes[&12].value, [queues]);
+                assert_eq!(pack.attributes[&13].value, [schedulers]);
+            }
+            // All upstream resources belong to slot 0x80, rather than also
+            // being counted as resources of the ONU as a whole.
+            let onu2 = &mib.entities[&(CLASS_ONU2_G, 0)];
+            assert_eq!(onu2.attributes[&6].value, [0, 0]);
+            assert_eq!(onu2.attributes[&7].value, [0]);
+            for ((class, id), queue) in &mib.entities {
+                if *class != CLASS_PRIORITY_QUEUE {
+                    continue;
+                }
+                let related = be_u16(&queue.attributes[&6].value[..2]).unwrap();
+                let port_class = if id & 0x8000 == 0 {
+                    CLASS_PPTP_ETHERNET_UNI
+                } else {
+                    CLASS_TCONT
+                };
+                assert!(mib.entities.contains_key(&(port_class, related)));
+            }
+        }
+    }
+
+    #[test]
+    fn integrated_pack_identity_follows_the_active_serial_through_reset() {
+        for vendor_override in [false, true] {
+            let mut identity = IdentityConfig {
+                carrier: CarrierProfile::Cuc,
+                vendor_id: b"ZTEG".to_vec(),
+                hardware_version: b"test-hardware".to_vec(),
+                ..IdentityConfig::default()
+            };
+            if vendor_override {
+                identity.vendor_id_override = Some(b"ZTEG".to_vec());
+            }
+            let mut mib = Mib::from_identity(&identity);
+            mib.set_onu_serial(*b"GTKM\x10\x50\x2e\x88");
+            baseline_request(&mut mib, ACTION_MIB_RESET, CLASS_ONU_DATA, 0, 0, &[]);
+            let onu = &mib.entities[&(CLASS_ONU_G, 0)];
+            for ((class, _), pack) in &mib.entities {
+                if *class != CLASS_CIRCUIT_PACK {
+                    continue;
+                }
+                for (pack_index, onu_index) in [(3, 3), (4, 2), (5, 1)] {
+                    assert_eq!(
+                        pack.attributes[&pack_index].value,
+                        onu.attributes[&onu_index].value
+                    );
+                }
+                assert_eq!(
+                    pack.attributes[&9].value,
+                    fixed_width(&identity.equipment_id, 20)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn standard_attribute_access_matches_g988() {
+        let mut mib = Mib::from_identity(&IdentityConfig::default());
+        for (class, id, mask, content) in [
+            (CLASS_UNI_G, 1, 0x8000, &[0, 0][..]),
+            (CLASS_CIRCUIT_PACK, 0x0100, 0x0100, &[2][..]),
+        ] {
+            assert_eq!(
+                baseline_request(&mut mib, ACTION_SET, class, id, mask, content).result(),
+                Some(RESULT_SUCCESS)
+            );
+        }
+        assert_eq!(
+            baseline_request(&mut mib, ACTION_SET, CLASS_VEIP, 0x0a01, 0x0800, &[0, 0]).result(),
+            Some(RESULT_ATTRIBUTE_FAILED)
+        );
+    }
+
+    #[test]
+    fn unicom_accepts_the_alcl_provisioning_requests() {
+        let mut mib = Mib::from_identity(&IdentityConfig {
+            carrier: CarrierProfile::Cuc,
+            ..IdentityConfig::default()
+        });
+        assert_eq!(
+            baseline_request(&mut mib, ACTION_GET, CLASS_OLT_G, 0, 0x8000, &[]).result(),
+            Some(RESULT_SUCCESS)
+        );
+        for (class_id, entity_id, mask, content) in [
+            (CLASS_ANI_G, 0x8001, 0x0130, &[8, 9, 10][..]),
+            (CLASS_VEIP, 0xff01, 0x8000, &[1][..]),
+            (CLASS_CIRCUIT_PACK, 0xffff, 0x0444, &[1, 2, 3, 4, 5, 6][..]),
+        ] {
+            let set = baseline_request(&mut mib, ACTION_SET, class_id, entity_id, mask, content);
+            assert_eq!(set.result(), Some(RESULT_SUCCESS));
+            let get = baseline_request(&mut mib, ACTION_GET, class_id, entity_id, mask, &[]);
+            assert_eq!(get.result(), Some(RESULT_SUCCESS));
+            assert_eq!(&get.as_bytes()[11..11 + content.len()], content);
+        }
+        // The HGU bridge port binds to the selected VEIP, rather than the
+        // Airoha default. TP type 11 is a virtual Ethernet interface point.
+        let bridge = [0, 1, 1, 11, 0xff, 1, 0, 0, 0, 1, 0, 0, 0, 0];
+        assert_eq!(
+            baseline_request(
+                &mut mib,
+                ACTION_CREATE,
+                CLASS_MAC_BRIDGE_PORT_CONFIG_DATA,
+                1,
+                0,
+                &bridge,
+            )
+            .result(),
+            Some(RESULT_SUCCESS)
+        );
+        let veip_pointer =
+            &mib.entities[&(CLASS_MAC_BRIDGE_PORT_CONFIG_DATA, 1)].attributes[&4].value;
+        assert_eq!(veip_pointer, &[0xff, 1]);
+        assert!(mib.entities.contains_key(&(CLASS_VEIP, 0xff01)));
+    }
+
+    #[test]
+    fn carrier_layout_survives_mib_reset_and_upload() {
+        for carrier in [
+            CarrierProfile::Auto,
+            CarrierProfile::Ctc,
+            CarrierProfile::Cuc,
+            CarrierProfile::Cmcc,
+        ] {
+            let mut mib = Mib::from_identity(&IdentityConfig {
+                carrier,
+                ..IdentityConfig::default()
+            });
+            let defaults = mib.entities.clone();
+            let veip_id = if carrier == CarrierProfile::Cuc {
+                0xff01
+            } else {
+                0x0a01
+            };
+            assert_eq!(
+                baseline_request(&mut mib, ACTION_SET, CLASS_VEIP, veip_id, 0x8000, &[1]).result(),
+                Some(RESULT_SUCCESS)
+            );
+            assert_eq!(
+                baseline_request(
+                    &mut mib,
+                    ACTION_SET,
+                    CLASS_ANI_G,
+                    0x8001,
+                    0x0130,
+                    &[8, 9, 10],
+                )
+                .result(),
+                Some(RESULT_SUCCESS)
+            );
+            if carrier == CarrierProfile::Cuc {
+                assert_eq!(
+                    baseline_request(
+                        &mut mib,
+                        ACTION_SET,
+                        CLASS_CIRCUIT_PACK,
+                        0xffff,
+                        0x0444,
+                        &[1, 2, 3, 4, 5, 6],
+                    )
+                    .result(),
+                    Some(RESULT_SUCCESS)
+                );
+            }
+            assert_eq!(
+                baseline_request(&mut mib, ACTION_MIB_RESET, CLASS_ONU_DATA, 0, 0, &[]).result(),
+                Some(RESULT_SUCCESS)
+            );
+            assert_eq!(mib.entities, defaults);
+            baseline_request(&mut mib, ACTION_MIB_UPLOAD, CLASS_ONU_DATA, 0, 0, &[]);
+            let uploaded: BTreeSet<_> = mib
+                .upload_snapshot
+                .iter()
+                .map(|record| (record.class_id, record.entity_id))
+                .collect();
+            assert!(uploaded.contains(&(CLASS_ANI_G, 0x8001)));
+            assert!(uploaded.contains(&(CLASS_OLT_G, 0)));
+            assert!(uploaded.contains(&(CLASS_VEIP, veip_id)));
+            let other_veip = if veip_id == 0xff01 { 0x0a01 } else { 0xff01 };
+            assert!(!uploaded.contains(&(CLASS_VEIP, other_veip)));
+            for class in [CLASS_CARDHOLDER, CLASS_CIRCUIT_PACK] {
+                for id in [0x0100, 0x0180] {
+                    assert!(uploaded.contains(&(class, id)));
+                }
+            }
+            assert_eq!(
+                uploaded.contains(&(CLASS_CIRCUIT_PACK, 0xffff)),
+                carrier == CarrierProfile::Cuc
+            );
+        }
     }
 
     #[test]
@@ -2485,9 +2934,8 @@ mod tests {
         let mut mib = empty_mib();
 
         /* Attribute 16 replaces the tag with TCI 0x0388, which carries VLAN 904. */
-        let mut replacing =
-            Mib::dynamic_entity(CLASS_MULTICAST_OPERATIONS_PROFILE, &[0u8; 26])
-                .expect("valid multicast profile");
+        let mut replacing = Mib::dynamic_entity(CLASS_MULTICAST_OPERATIONS_PROFILE, &[0u8; 26])
+            .expect("valid multicast profile");
         replacing
             .attributes
             .get_mut(&16)
@@ -2496,9 +2944,8 @@ mod tests {
         mib.insert(CLASS_MULTICAST_OPERATIONS_PROFILE, 5, replacing);
 
         /* Stripping the outer tag removes the tag, so its TCI names no VLAN. */
-        let mut stripping =
-            Mib::dynamic_entity(CLASS_MULTICAST_OPERATIONS_PROFILE, &[0u8; 26])
-                .expect("valid multicast profile");
+        let mut stripping = Mib::dynamic_entity(CLASS_MULTICAST_OPERATIONS_PROFILE, &[0u8; 26])
+            .expect("valid multicast profile");
         stripping
             .attributes
             .get_mut(&16)

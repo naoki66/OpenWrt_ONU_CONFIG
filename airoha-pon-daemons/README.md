@@ -57,6 +57,66 @@ config oam 'line0_oam'
 
 `carrier` 选择这条线提供哪家运营商的 ONU 能力（ONU capability）ME，`onu_type` 是其中上报的 ONU 类型：`0` SFU、`1` HGU、`2` SBU，默认 HGU（本用户态实际实现的类型）。OLT 读的正是这个能力 ME 来决定开局模板，而三家运营商并不共用同一个：电信为 `0xFFF9`（operator ID `CTC`），联通为 `0xFFB1`（operator ID `CUC`），两者属性顺序相同——operator ID、规范版本、ONU 类型、Tx 供电控制。`auto` 同时提供两者，各 OLT 只读自己那一类；`ctc`、`cuc` 只提供对应的一类；`cmcc` 不提供——Realtek OMCI 参考实现与 Airoha OMCI 适配库都没有移动的能力 ME，因此移动线路保持标准 MIB，类型由 OLT 自身模板决定。两个类各自上报对应运营商的 operator ID 与规范版本（电信 `0`、联通 `3`），两者都不可单独配置。切换运营商制式在 PON 接口重启后生效。
 
+All carrier profiles share the standard autonomous port inventory. ANI-G `0x8001`
+reports one PON port and 16 T-CONTs, with GEM block length 48. G.988 (11/2022),
+clauses 9.1.5/9.1.6, 9.2.1, 9.2.10, 9.5.5 and 9.12.1 define the inventory,
+relationships and defaults used here:
+
+- Integrated Cardholder/Circuit Pack pairs `0x0100` (four Ethernet UNIs) and
+  `0x0180` (one Multi-PON port), retaining the existing UNI and T-CONT IDs.
+  The Airoha VEIP layout also has pair `0x010a` for VEIP `0x0a01`.
+- The PON Circuit Pack reports 16 T-CONT buffers, 128 upstream queues and 16
+  schedulers; the Ethernet pack reports 32 downstream queues. ONU2-G reports zero
+  additional ONU-wide queues/schedulers, avoiding double-counting slot resources.
+  Downstream queue related-port pointers refer to the existing Ethernet UNI IDs.
+- ANI-G SF/SD defaults are 5/9; receive thresholds use `0xff` and transmit thresholds
+  `0x81` to select internal policy. Optional optical power attributes are omitted
+  until live measurements are available. GEM block length is a GPON reporting
+  parameter; other ITU-T PON systems retain their fixed TC-layer reporting unit.
+- VEIP's read-only IANA assigned port defaults to `0xffff` (unspecified). UNI-G's
+  deprecated first attribute and Circuit Pack's bridge/IP indicator are writable.
+  Integrated Circuit Pack identity follows ONU-G, including active serial refresh
+  and MIB Reset. All autonomous instances are restored on MIB Reset and included
+  in MIB Upload as appropriate.
+
+`carrier=cuc` additionally selects the ALCL HGU template layout reported in upstream
+[issue #15](https://github.com/pbs05/openwrt-pon-userspace/issues/15): VEIP `0xff01` replaces `0x0a01`, and compatibility Circuit Pack `0xffff`
+is present. There is one VEIP, with independent duplicate state avoided. The
+reserved slot `0xff` does not create a standard Cardholder. These two vendor
+instance IDs are not enabled by `auto`, `ctc` or `cmcc`; the common ANI-G and
+physical port inventory are always present. The profile remains independent of
+`onu_type` and authentication mode. Existing settings need no migration; select
+China Unicom in the operator profile, save/apply and restart the PON interface.
+
+所有运营商统一提供 ANI-G `0x8001` 和按现有端口布局建立的 Cardholder/Circuit Pack：
+`0x0100` 对应四个以太网 UNI，`0x0180` 对应一个 Multi-PON 口；默认 VEIP `0x0a01`
+另有 `0x010a` 配对。T-CONT、优先队列和调度器按所属 Circuit Pack 统计，ONU2-G 不重复计数，
+下行队列指向实际存在的 Ethernet UNI。ANI 阈值、VEIP IANA 端口默认值和属性读写权限按上述
+G.988 条款处理；尚未接入实时光功率的可选属性不伪报为 0 dBm。集成 Circuit Pack 身份跟随
+ONU-G，驱动序列号更新和 MIB Reset 后保持一致。
+
+选择 `carrier=cuc`（中国联通）时，额外启用上游 issue #15 的 ALCL HGU 布局：唯一 VEIP
+改为 `0xff01`，增加兼容用 Circuit Pack `0xffff`，不为保留 slot `0xff` 创建标准 Cardholder。
+`auto`、电信、移动继续使用 `0x0a01`，但同样拥有完整的通用端口实例。
+沿用现有运营商选项，保存并应用后重启 PON 接口生效，无需迁移配置。
+
+This covers the initial MIB for the existing port model, not complete G.988
+conformance. Stored threshold/administrative attributes do not add driver alarm,
+per-port power control or telemetry support. The ALCL compatibility is based on
+the issue author's live test; other OLT models still need line validation.
+
+Validation on 2026-11-25: all 98 Rust tests passed, including CTC object capacity,
+replacement/session reset and OMCI carrier layout, attribute access, MIB Reset
+and Upload. Changed Rust modules pass rustfmt; Clippy adds no diagnostics against
+the main baseline (existing warnings remain). The aarch64 musl release build
+passed, and its `--version`/`--help` ran on XG2010G without replacing the running
+daemon or changing device configuration. Local OLT registration and live service
+traffic were not exercised.
+
+此次补齐范围为现有端口模型的初始化 MIB，不代表完整 G.988 一致性认证。
+保存阈值、管理状态等属性不会自动增加驱动侧告警、逐端口供电控制或测量能力；
+ALCL 兼容依据 issue 作者的线路验证，其他 OLT 仍需实机确认。
+
 `alloc_id_timeout` is the number of seconds an OMCI data path may wait for PLOAM to assign its Alloc-ID before the data path state becomes `alloc-id-timeout`. The kernel keeps the request, so a later assignment still applies it. `0` disables the timeout.
 
 `alloc_id_timeout` 是 OMCI 数据通道等待 PLOAM 分配 Alloc-ID 的秒数，超时后数据通道状态变为 `alloc-id-timeout`。内核仍保留该请求，之后分配到时照常生效。`0` 表示不超时。
@@ -83,6 +143,22 @@ EPON OAM 在无报文时也检查 carrier 及其变化计数，注销/重新注�
 会话，清除旧认证和 VLAN 状态；计数器可以发现两次检查之间已经完成的短暂掉线。
 CTC 重新协商版本时同样清除旧认证。业务就绪标志按内核实际值核对，发布失败后
 继续重试。EPON 的 LLID 和数据通道仍由驱动配置，不使用 OMCI 的 GEM 恢复流程。
+
+CTC VLAN status retains the rules for up to 32 OLT-provisioned object instances,
+including both one-byte and four-byte object indices. `vlan_ids` is their sorted,
+deduplicated union; `vlan_object` and `vlan_mode` describe the last successful Set.
+Updating an instance replaces only its rule, and transparent mode contributes no
+VLAN IDs. At capacity, a new instance returns `NO_RESOURCE` (`0x87`), while existing
+instances can still be updated. Session reset or renewed version negotiation
+clears all instances. This incorporates upstream [PR #14](https://github.com/pbs05/openwrt-pon-userspace/pull/14)'s status aggregation;
+the HGU continues to preserve tags for Linux VLAN/netifd policy.
+
+CTC VLAN 状态最多保存 OLT 下发的 32 个对象实例，支持一字节和四字节对象索引。
+`vlan_ids` 汇总所有实例并排序去重，`vlan_object`、`vlan_mode` 保持最近一次成功
+SET 的含义。同一实例重新下发只替换自身规则，透明模式不贡献 VLAN ID；达到上限后，
+新增实例返回 `NO_RESOURCE`（`0x87`），已有实例仍可更新。会话重置或重新协商版本时
+清空全部实例。此处吸收上游 PR #14 的状态汇总修复，HGU 仍保留标签交由 Linux
+VLAN/netifd 策略处理。
 
 OMCI reports `equipment_id` as the 20-byte ONU2-G Equipment ID, using `AN7581-XG-PON-ONU` when unset or empty. Legacy OMCI `model` options are ignored. For both OMCI and EPON OAM, unset or empty `hardware_version` and `software_version` report `V2.0`; OAM `firmware_version` also defaults to `V2.0`. Explicit versions take priority. For OMCI and EPON OAM, an explicit four-byte `vendor_id` takes priority. Otherwise the advertised vendor ID follows the first four bytes of the active PON serial, with `ZTEG` as the fallback. This does not change the PLOAM serial.
 

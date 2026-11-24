@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::config::{fixed_width, OamConfig};
 use crate::wire::{Reader, Writer};
@@ -39,6 +39,9 @@ const LEAF_VLAN: u16 = 0x0021;
 const SET_OK: u8 = 0x80;
 const BAD_PARAMETERS: u8 = 0x86;
 const NO_RESOURCE: u8 = 0x87;
+
+/// Bound retained OLT-provisioned VLAN object instances per session.
+const MAX_VLAN_OBJECTS: usize = 32;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum DiscoveryState {
@@ -95,7 +98,8 @@ pub struct CtcSession {
     get_requests: u64,
     set_requests: u64,
     unsupported_requests: u64,
-    vlan: Option<VlanConfiguration>,
+    vlan: BTreeMap<u32, VlanConfiguration>,
+    vlan_last: Option<u32>,
 }
 
 impl CtcSession {
@@ -108,7 +112,8 @@ impl CtcSession {
             get_requests: 0,
             set_requests: 0,
             unsupported_requests: 0,
-            vlan: None,
+            vlan: BTreeMap::new(),
+            vlan_last: None,
         }
     }
 
@@ -190,7 +195,8 @@ impl CtcSession {
         self.selected_version = None;
         self.authentication = "not-requested";
         self.authentication_failure = None;
-        self.vlan = None;
+        self.vlan.clear();
+        self.vlan_last = None;
     }
 
     pub fn handle_organization_pdu(
@@ -246,6 +252,15 @@ impl CtcSession {
     }
 
     pub fn snapshot(&self) -> Snapshot {
+        // Scalars describe the last successful Set; IDs cover all retained instances.
+        let last = self.vlan_last.and_then(|index| self.vlan.get(&index));
+        let vlan_ids = self
+            .vlan
+            .values()
+            .flat_map(vlan_ids)
+            .collect::<BTreeSet<u16>>()
+            .into_iter()
+            .collect();
         Snapshot {
             discovery_state: match self.state {
                 DiscoveryState::PassiveWait => "passive-wait",
@@ -258,12 +273,9 @@ impl CtcSession {
             get_requests: self.get_requests,
             set_requests: self.set_requests,
             unsupported_requests: self.unsupported_requests,
-            vlan_object: self
-                .vlan
-                .as_ref()
-                .map(|configuration| configuration.object_index),
-            vlan_mode: self.vlan.as_ref().map(|configuration| configuration.mode),
-            vlan_ids: self.vlan.as_ref().map(vlan_ids).unwrap_or_default(),
+            vlan_object: last.map(|configuration| configuration.object_index),
+            vlan_mode: last.map(|configuration| configuration.mode),
+            vlan_ids,
         }
     }
 
@@ -534,11 +546,19 @@ impl CtcSession {
         };
 
         // The HGU data path preserves OLT-provisioned tags for Linux VLAN and netifd policy.
-        self.vlan = Some(VlanConfiguration {
-            object_index: object.index,
-            mode,
-            raw: value.to_vec(),
-        });
+        // Replacing one object must not discard the rules for other instances.
+        if !self.vlan.contains_key(&object.index) && self.vlan.len() >= MAX_VLAN_OBJECTS {
+            return NO_RESOURCE;
+        }
+        self.vlan.insert(
+            object.index,
+            VlanConfiguration {
+                object_index: object.index,
+                mode,
+                raw: value.to_vec(),
+            },
+        );
+        self.vlan_last = Some(object.index);
         SET_OK
     }
 }
@@ -733,14 +753,84 @@ mod tests {
     }
 
     #[test]
+    fn onu_sn_get_reports_the_active_eight_byte_serial() {
+        let mut config = OamConfig::default();
+        config.active_serial_number = Some([b'H', b'W', b'T', b'C', 0xa0, 0x42, 0xf6, 0xad]);
+        let mut session = authenticated_session(&config);
+        let request = [
+            0x11,
+            0x11,
+            0x11,
+            OPCODE_GET_REQUEST,
+            EXTENDED_ATTRIBUTE,
+            0,
+            1,
+            0,
+        ];
+        let response = session
+            .handle_organization_pdu(&request, &config, [0; 6])
+            .unwrap()
+            .response
+            .unwrap();
+        assert_eq!(
+            response,
+            vec![
+                0x11,
+                0x11,
+                0x11,
+                OPCODE_GET_RESPONSE,
+                EXTENDED_ATTRIBUTE,
+                0,
+                1,
+                8,
+                b'H',
+                b'W',
+                b'T',
+                b'C',
+                0xa0,
+                0x42,
+                0xf6,
+                0xad,
+                0
+            ],
+        );
+
+        // A subsequent identity refresh must be reflected in the next wire response.
+        config.active_serial_number = Some(*b"ZTEG1234");
+        let response = session
+            .handle_organization_pdu(&request, &config, [0; 6])
+            .unwrap()
+            .response
+            .unwrap();
+        assert_eq!(&response[8..16], b"ZTEG1234");
+    }
+
+    #[test]
+    fn organization_pdu_with_another_oui_is_rejected() {
+        let config = OamConfig::default();
+        let mut session = authenticated_session(&config);
+        let request = [
+            0x00,
+            0x0f,
+            0xe9,
+            OPCODE_GET_REQUEST,
+            EXTENDED_ATTRIBUTE,
+            0,
+            1,
+            0,
+        ];
+        assert!(session
+            .handle_organization_pdu(&request, &config, [0; 6])
+            .is_err());
+        assert_eq!(session.snapshot().get_requests, 0);
+    }
+
+    #[test]
     fn renewed_discovery_drops_authentication_and_old_vlan_state() {
         let config = OamConfig::default();
         let mut session = authenticated_session(&config);
-        session.vlan = Some(VlanConfiguration {
-            object_index: 1,
-            mode: 1,
-            raw: vec![1, 0, 0, 0, 100],
-        });
+        session.handle_set(&vlan_set(1, 1, 100)).unwrap();
+        session.handle_set(&vlan_set(2, 1, 200)).unwrap();
         session
             .handle_information_tlv(
                 &[0xfe, 11, 0x11, 0x11, 0x11, 1, 0, 0x11, 0x11, 0x11, 0x21],
@@ -750,8 +840,11 @@ mod tests {
         let snapshot = session.snapshot();
         assert_eq!(snapshot.discovery_state, "version-offered");
         assert_eq!(snapshot.authentication, "not-requested");
+        assert!(snapshot.vlan_object.is_none());
         assert!(snapshot.vlan_mode.is_none());
         assert!(snapshot.vlan_ids.is_empty());
+        assert!(session.vlan.is_empty());
+        assert!(session.vlan_last.is_none());
         assert!(session
             .handle_organization_pdu(&[0x11, 0x11, 0x11, 5, 3, 0, 0], &config, [0; 6])
             .is_err());
@@ -761,11 +854,18 @@ mod tests {
     fn losing_the_negotiated_version_drops_authentication() {
         let config = OamConfig::default();
         let mut session = authenticated_session(&config);
+        session.handle_set(&vlan_set(1, 1, 100)).unwrap();
+        session.handle_set(&vlan_set(2, 1, 200)).unwrap();
         session
             .handle_information_tlv(&[0xfe, 7, 0x11, 0x11, 0x11, 0, 0x99], &config)
             .unwrap();
         assert_eq!(session.snapshot().discovery_state, "passive-wait");
         assert_eq!(session.snapshot().authentication, "not-requested");
+        assert!(session.snapshot().vlan_object.is_none());
+        assert!(session.snapshot().vlan_mode.is_none());
+        assert!(session.snapshot().vlan_ids.is_empty());
+        assert!(session.vlan.is_empty());
+        assert!(session.vlan_last.is_none());
     }
 
     #[test]
@@ -798,6 +898,141 @@ mod tests {
              length=5 result=0x80 value=0100000064"
         );
         assert_eq!(session.snapshot().vlan_ids, vec![100]);
+    }
+
+    fn vlan_set(index: u8, mode: u8, tag: u16) -> Vec<u8> {
+        vec![
+            OBJECT_BRANCH_V1,
+            0x00,
+            0x01,
+            0x01,
+            index,
+            EXTENDED_ATTRIBUTE,
+            0x00,
+            0x21,
+            0x05,
+            mode,
+            0x81,
+            0x00,
+            (tag >> 8) as u8,
+            tag as u8,
+        ]
+    }
+
+    #[test]
+    fn vlan_sets_keep_every_object_instance() {
+        let mut session = CtcSession::new();
+        for (index, tag) in [(1, 140), (2, 4092), (3, 4092)] {
+            session.handle_set(&vlan_set(index, 1, tag)).unwrap();
+        }
+
+        let snapshot = session.snapshot();
+        assert_eq!(snapshot.vlan_ids, vec![140, 4092]);
+        assert_eq!(snapshot.vlan_object, Some(3));
+        assert_eq!(snapshot.vlan_mode, Some(1));
+    }
+
+    #[test]
+    fn vlan_sets_keep_full_v2_object_indices_in_one_pdu() {
+        let mut session = CtcSession::new();
+        let mut request = Vec::new();
+        let mut expected_response = Vec::new();
+        for (index, tag) in [
+            (0x01000001u32, 140),
+            (0x01000002, 4092),
+            (0x01000003, 4092),
+            (0x01000004, 4092),
+        ] {
+            let mut object = vec![OBJECT_BRANCH_V2, 0, 1, 4];
+            object.extend_from_slice(&index.to_be_bytes());
+            request.extend_from_slice(&object);
+            request.extend_from_slice(&vlan_set(1, 1, tag)[5..]);
+            expected_response.extend_from_slice(&object);
+            expected_response.extend_from_slice(&[EXTENDED_ATTRIBUTE, 0, 0x21, SET_OK]);
+        }
+        request.push(0);
+        expected_response.push(0);
+
+        let outcome = session.handle_set(&request).unwrap();
+        assert_eq!(outcome.response, expected_response);
+        assert_eq!(outcome.events.len(), 4);
+        assert_eq!(session.vlan.len(), 4);
+        let snapshot = session.snapshot();
+        assert_eq!(snapshot.vlan_ids, vec![140, 4092]);
+        assert_eq!(snapshot.vlan_object, Some(0x01000004));
+    }
+
+    #[test]
+    fn repeated_set_replaces_one_instance_only() {
+        let mut session = CtcSession::new();
+        session.handle_set(&vlan_set(1, 1, 140)).unwrap();
+        session.handle_set(&vlan_set(2, 1, 4092)).unwrap();
+        session.handle_set(&vlan_set(1, 1, 130)).unwrap();
+
+        let snapshot = session.snapshot();
+        assert_eq!(snapshot.vlan_ids, vec![130, 4092]);
+        assert_eq!(snapshot.vlan_object, Some(1));
+    }
+
+    #[test]
+    fn transparent_instance_publishes_no_ids() {
+        let mut session = CtcSession::new();
+        session.handle_set(&vlan_set(1, 1, 140)).unwrap();
+        session.handle_set(&vlan_set(2, 0, 140)).unwrap();
+        assert_eq!(session.snapshot().vlan_ids, vec![140]);
+        assert_eq!(session.snapshot().vlan_mode, Some(0));
+
+        // Switching an existing tagged instance to transparent removes only its IDs.
+        session.handle_set(&vlan_set(2, 1, 4092)).unwrap();
+        session
+            .handle_set(&[
+                OBJECT_BRANCH_V1,
+                0,
+                1,
+                1,
+                1,
+                EXTENDED_ATTRIBUTE,
+                0,
+                0x21,
+                1,
+                0,
+            ])
+            .unwrap();
+        assert_eq!(session.snapshot().vlan_ids, vec![4092]);
+        assert_eq!(session.snapshot().vlan_object, Some(1));
+        assert_eq!(session.snapshot().vlan_mode, Some(0));
+    }
+
+    #[test]
+    fn full_vlan_table_rejects_new_instances_but_allows_replacement() {
+        let mut session = CtcSession::new();
+        for index in 1..=MAX_VLAN_OBJECTS as u8 {
+            session.handle_set(&vlan_set(index, 1, 140)).unwrap();
+        }
+        let outcome = session.handle_set(&vlan_set(33, 1, 4092)).unwrap();
+        assert_eq!(outcome.response[8], NO_RESOURCE);
+        assert!(outcome.events[0].contains("result=0x87"));
+        assert_eq!(session.vlan.len(), MAX_VLAN_OBJECTS);
+        assert_eq!(session.snapshot().vlan_ids, vec![140]);
+        assert_eq!(session.snapshot().vlan_object, Some(32));
+
+        let outcome = session.handle_set(&vlan_set(1, 1, 4092)).unwrap();
+        assert_eq!(outcome.response[8], SET_OK);
+        assert_eq!(session.vlan.len(), MAX_VLAN_OBJECTS);
+        assert_eq!(session.snapshot().vlan_ids, vec![140, 4092]);
+        assert_eq!(session.snapshot().vlan_object, Some(1));
+    }
+
+    #[test]
+    fn invalid_vlan_set_preserves_last_successful_state() {
+        let mut session = CtcSession::new();
+        session.handle_set(&vlan_set(1, 1, 140)).unwrap();
+        session.handle_set(&vlan_set(2, 1, 4092)).unwrap();
+        let outcome = session.handle_set(&vlan_set(1, 5, 130)).unwrap();
+        assert_eq!(outcome.response[8], BAD_PARAMETERS);
+        assert_eq!(session.snapshot().vlan_ids, vec![140, 4092]);
+        assert_eq!(session.snapshot().vlan_object, Some(2));
+        assert_eq!(session.snapshot().vlan_mode, Some(1));
     }
 
     #[test]
