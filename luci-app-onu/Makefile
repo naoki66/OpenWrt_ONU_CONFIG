@@ -203,7 +203,8 @@ PKG_VERSION:=0.1.0
 #     Translate health details using stable status codes and format arguments.
 # 53: explain that PON mode changes require a system reboot, show pending mode
 #     warnings and offer an explicit reboot confirmation after changes are applied.
-PKG_RELEASE:=53
+# 54: also guard unsubmitted form edits before issuing a confirmed reboot.
+PKG_RELEASE:=54
 
 PKG_LICENSE:=Apache-2.0 GPL-2.0-only
 

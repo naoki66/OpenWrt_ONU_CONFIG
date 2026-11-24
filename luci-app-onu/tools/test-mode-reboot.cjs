@@ -5,7 +5,8 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
-const source = readFileSync(join(__dirname, '../htdocs/luci-static/resources/view/onu/mode.js'), 'utf8');
+const source = readFileSync(process.env.PON_MODE_SOURCE ||
+	join(__dirname, '../htdocs/luci-static/resources/view/onu/mode.js'), 'utf8');
 
 if (!String.prototype.format)
 	Object.defineProperty(String.prototype, 'format', {
@@ -42,8 +43,12 @@ function setup() {
 		if (state.statusFailure) throw new Error('status unavailable');
 		return JSON.stringify(state.snapshot);
 	} };
-	const api = new Function('baseclass', 'fs', 'rpc', 'uci', 'ui', 'L', 'E', '_', source)(
-		{ extend: value => value }, fs, rpc, uci, ui, L, E, text => text);
+	const document = { querySelector: selector => {
+		assert.equal(selector, '.cbi-map [data-changed="true"]');
+		return state.dirty ? {} : null;
+	} };
+	const api = new Function('baseclass', 'fs', 'rpc', 'uci', 'ui', 'L', 'E', '_', 'document', source)(
+		{ extend: value => value }, fs, rpc, uci, ui, L, E, text => text, document);
 	return { state, api };
 }
 
@@ -124,6 +129,15 @@ test('failed pending-change check blocks reboot', async () => {
 	assert.equal(state.notices[0], 'UCI unavailable');
 });
 
+test('unsubmitted form edits block confirmation before UCI has any changes', async () => {
+	const { api, state } = setup();
+	state.dirty = true;
+	await api.confirmReboot();
+	assert.equal(state.modals.length, 0);
+	assert.equal(state.rebootCalls, 0);
+	assert.match(state.notices[0], /Save and apply/);
+});
+
 test('reboot later closes confirmation without issuing RPC', async () => {
 	const { api, state } = setup();
 	await api.confirmReboot();
@@ -146,6 +160,15 @@ test('changes staged after opening confirmation also block reboot', async () => 
 	const { api, state } = setup();
 	await api.confirmReboot();
 	state.changes = { pon: [ [ 'set', 'line0', 'mode', 'gpon' ] ] };
+	await button(state, 'Reboot now').attrs.click();
+	assert.equal(state.rebootCalls, 0);
+	assert.equal(state.reconnects, 0);
+});
+
+test('form edits made after opening confirmation also block reboot', async () => {
+	const { api, state } = setup();
+	await api.confirmReboot();
+	state.dirty = true;
 	await button(state, 'Reboot now').attrs.click();
 	assert.equal(state.rebootCalls, 0);
 	assert.equal(state.reconnects, 0);

@@ -39,6 +39,10 @@ function hasChanges(changes) {
 }
 
 function checkSaved() {
+	/* Unsubmitted widgets do not appear in uci.changes() yet. */
+	if (document.querySelector('.cbi-map [data-changed="true"]'))
+		return Promise.reject(new Error(_('Save and apply all pending changes before rebooting. Saving alone does not apply the selected PON mode.')));
+
 	return uci.changes().then(function(changes) {
 		if (hasChanges(changes))
 			throw new Error(_('Save and apply all pending changes before rebooting. Saving alone does not apply the selected PON mode.'));
