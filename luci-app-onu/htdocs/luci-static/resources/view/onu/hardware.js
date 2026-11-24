@@ -93,6 +93,15 @@ function addVendorId(section) {
 	option.description = _('Leave empty to use the first four bytes of the active PON serial number, or ZTEG if no serial is available. Enter a value to override the reported vendor ID without changing the registration serial number.');
 }
 
+function addIdentityVersion(section, name, label, width) {
+	var option = section.option(form.Value, name, label);
+
+	option.rmempty = true;
+	option.placeholder = 'V2.0';
+	option.validate = asciiLength(1, width);
+	option.description = _('Leave empty to report V2.0. A configured value takes priority.');
+}
+
 /*
  * Every line reports its identity through the one storage target that holds the
  * board image, so the target does not depend on the section being rendered. The
@@ -533,15 +542,7 @@ return view.extend({
 		s.addremove = false;
 
 		o = s.option(form.ListValue, 'mode', _('Line mode'));
-		o.default = 'xgpon';
-		o.rmempty = false;
-		o.value('gpon', _('GPON 2.5G/1.25G'));
-		o.value('xgpon', _('XG-PON 10G/2.5G'));
-		o.value('xgspon', _('XGS-PON 10G/10G'));
-		o.value('epon-1g', _('EPON 1G/1G'));
-		o.value('epon-10g-1g', _('10G-EPON 10G/1G'));
-		o.value('epon-10g-10g', _('10G-EPON 10G/10G'));
-		o.description = _('Choose the mode according to the carrier\'s requirements. Changing it requires a system reboot; restarting the PON interface is insufficient.');
+		ponMode.configureModeOption(o);
 		modeOption = o;
 
 		s = m.section(form.TypedSection, 'omci', _('ONU identity — OMCI'),
@@ -594,13 +595,8 @@ return view.extend({
 		return renderEquipmentId.call(this, sectionId, optionIndex, cfgvalue || this.default);
 	};
 
-	o = s.option(form.Value, 'hardware_version', _('Hardware version'));
-	o.rmempty = true;
-	o.validate = asciiLength(1, 14);
-
-	o = s.option(form.Value, 'software_version', _('Software version'));
-	o.rmempty = true;
-	o.validate = asciiLength(1, 14);
+	addIdentityVersion(s, 'hardware_version', _('Hardware version'), 14);
+	addIdentityVersion(s, 'software_version', _('Software version'), 14);
 
 	o = s.option(form.DummyValue, '_nameplate_tip', _('Note'));
 	o.rawhtml = true;
@@ -625,17 +621,9 @@ return view.extend({
 	o.rmempty = true;
 	o.validate = asciiLength(1, 16);
 
-	o = s.option(form.Value, 'hardware_version', _('Hardware version'));
-	o.rmempty = true;
-	o.validate = asciiLength(1, 8);
-
-	o = s.option(form.Value, 'software_version', _('Software version'));
-	o.rmempty = true;
-	o.validate = asciiLength(1, 16);
-
-	o = s.option(form.Value, 'firmware_version', _('Firmware version'));
-	o.rmempty = true;
-	o.validate = asciiLength(1, 127);
+	addIdentityVersion(s, 'hardware_version', _('Hardware version'), 8);
+	addIdentityVersion(s, 'software_version', _('Software version'), 16);
+	addIdentityVersion(s, 'firmware_version', _('Firmware version'), 127);
 
 	o = s.option(form.Value, 'chipset_id', _('Chipset ID'));
 	o.rmempty = true;

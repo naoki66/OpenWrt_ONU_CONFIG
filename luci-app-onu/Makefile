@@ -204,7 +204,9 @@ PKG_VERSION:=0.1.0
 # 53: explain that PON mode changes require a system reboot, show pending mode
 #     warnings and offer an explicit reboot confirmation after changes are applied.
 # 54: also guard unsubmitted form edits before issuing a confirmed reboot.
-PKG_RELEASE:=54
+# 55: share all six PON modes, document V2.0 identity defaults and translate
+#     the password authentication choice as Password认证.
+PKG_RELEASE:=55
 
 PKG_LICENSE:=Apache-2.0 GPL-2.0-only
 

@@ -1756,7 +1756,6 @@ fn collect_multicast_downstream_tci(
 mod tests {
     use super::*;
     use super::super::config::{AuthMode, ONU_TYPE_HGU, ONU_TYPE_SBU, ONU_TYPE_SFU};
-    use crate::runtime::HostIdentity;
 
     fn empty_mib() -> Mib {
         Mib {
@@ -2002,6 +2001,35 @@ mod tests {
     }
 
     #[test]
+    fn version_get_encodes_default_and_configured_versions_on_the_wire() {
+        for suffix in ["", "\toption hardware_version ''\n\toption software_version ''\n",
+                       "\toption hardware_version '2.11'\n\toption software_version 'V3.0'\n"] {
+            let input = format!("config omci 'test'\n{suffix}");
+            let uci = crate::config::PonConfig::parse(&input).unwrap();
+            let mut identity = IdentityConfig::from_section(uci.section("test", "omci").unwrap());
+            identity.resolve_identity();
+            let mut mib = Mib::from_identity(&identity);
+            let configured = suffix.contains("2.11");
+            for (class_id, entity_id, attribute_mask, version) in [
+                (CLASS_ONU_G, 0, 0x4000, if configured { &b"2.11"[..] } else { &b"V2.0"[..] }),
+                (CLASS_SOFTWARE_IMAGE, 0, 0x8000, if configured { &b"V3.0"[..] } else { &b"V2.0"[..] }),
+                (CLASS_SOFTWARE_IMAGE, 1, 0x8000, if configured { &b"V3.0"[..] } else { &b"V2.0"[..] }),
+            ] {
+                let request = Request {
+                    encoding: super::super::protocol::Encoding::Baseline,
+                    tci: 1, message_type: 0x49, action: ACTION_GET,
+                    class_id, entity_id, attribute_mask, payload: &[], content: &[],
+                };
+                let response = mib.dispatch(&request);
+                assert_eq!(response.result(), Some(RESULT_SUCCESS));
+                let mut expected = [0u8; 14];
+                expected[..4].copy_from_slice(version);
+                assert_eq!(&response.as_bytes()[11..25], &expected);
+            }
+        }
+    }
+
+    #[test]
     fn onu2_g_reports_the_configured_or_default_equipment_id() {
         let identity = IdentityConfig {
             equipment_id: b"EQID".to_vec(),
@@ -2031,7 +2059,7 @@ mod tests {
     #[test]
     fn the_vendor_id_follows_a_serial_number_that_arrives_later() {
         let mut identity = IdentityConfig::default();
-        identity.adopt_system_identity(&HostIdentity::default());
+        identity.resolve_identity();
         let mut mib = Mib::from_identity(&identity);
 
         assert_eq!(
@@ -2057,7 +2085,7 @@ mod tests {
             vendor_id_override: Some(b"ABCD".to_vec()),
             ..IdentityConfig::default()
         };
-        identity.adopt_system_identity(&HostIdentity::default());
+        identity.resolve_identity();
         let mut mib = Mib::from_identity(&identity);
 
         mib.set_onu_serial(*b"GTKM\x10\x50\x2e\x88");

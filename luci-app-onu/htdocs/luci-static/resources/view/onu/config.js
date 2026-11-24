@@ -250,15 +250,7 @@ return view.extend({
 		o.description = _('ONU class reported to the OLT in the capability ME: 0 SFU, 1 HGU (default), 2 SBU.');
 
 		o = s.option(form.ListValue, 'mode', _('Line mode'));
-		o.default = 'xgpon';
-		o.rmempty = false;
-		o.value('gpon', _('GPON 2.5G/1.25G'));
-		o.value('xgpon', _('XG-PON 10G/2.5G'));
-		o.value('xgspon', _('XGS-PON 10G/10G'));
-		o.value('epon-1g', _('EPON 1G/1G'));
-		o.value('epon-10g-1g', _('10G-EPON 10G/1G'));
-		o.value('epon-10g-10g', _('10G-EPON 10G/10G'));
-		o.description = _('Choose the mode according to the carrier\'s requirements. Changing it requires a system reboot; restarting the PON interface is insufficient.');
+		ponMode.configureModeOption(o);
 		modeOption = o;
 
 	s = m.section(form.TypedSection, 'omci', _('OMCI settings'),

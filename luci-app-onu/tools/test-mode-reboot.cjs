@@ -66,6 +66,23 @@ function button(state, text) {
 	return find(modal.children);
 }
 
+test('both settings views use the shared six-mode selector', () => {
+	const { api } = setup();
+	const values = [];
+	const option = { value: (name, label) => values.push([name, label]) };
+	api.configureModeOption(option);
+	assert.deepEqual(values.map(entry => entry[0]),
+		[ 'gpon', 'xgpon', 'xgspon', 'epon-1g', 'epon-10g-1g', 'epon-10g-10g' ]);
+	assert.equal(option.default, 'xgpon');
+	assert.equal(option.rmempty, false);
+	assert.match(option.description, /system reboot/);
+	for (const name of [ 'config', 'hardware' ]) {
+		const viewSource = readFileSync(join(__dirname,
+			'../htdocs/luci-static/resources/view/onu/' + name + '.js'), 'utf8');
+		assert.match(viewSource, /ponMode\.configureModeOption\(o\)/);
+	}
+});
+
 test('all six families require reboot only for a different hardware profile', () => {
 	const { api } = setup();
 	const modes = [ 'gpon', 'xgpon', 'xgspon', 'epon-1g', 'epon-10g-1g', 'epon-10g-10g' ];

@@ -425,12 +425,13 @@ EPON OAM 保留「ONU 短型号」（`model`），按 CTC OAM 单独上报固定
 | --- | --- | --- |
 | `vendor_id`（厂商 ID） | 注册所用序列号的前四个字节；无法取得时用 `ZTEG` | 对应 ONU-G 的厂商标识 |
 | `equipment_id`（设备标识） | `AN7581-XG-PON-ONU` | 与上游默认值一致，填入 ONU2-G Equipment ID |
-| `hardware_version`（硬件版本） | 板型名称 | 上报 SoC 名（`AN7581`）对 OLT 台账没有意义 |
-| `software_version`（软件版本，即主/备软件版本） | 当前镜像的发布版本（`/etc/openwrt_release`，如 `23.05.4`；开发版取 `DISTRIB_REVISION`） | ME 7 的两个 image 报同一个版本，占位写 `OpenWrt` 等于没有版本信息 |
+| `hardware_version`（硬件版本） | `V2.0` | 未设置和留空使用同一默认版本 |
+| `software_version`（软件版本，即主/备软件版本） | `V2.0` | ME 7 的两个 image 报同一个默认版本 |
 
-显式填写的身份字段始终优先。系统无法提供硬件版本或软件版本时，分别使用 `AN7581` 和 `OpenWrt`。
-OAM 侧同理只补 `software_version`、`firmware_version`，CTC 的 `model`、`hardware_version`、
-`chipset_id` 是定长编码，保持各自默认值。
+显式填写的身份字段始终优先。OMCI 和 OAM 的硬件版本、软件版本均默认 `V2.0`，
+OAM 独立的 `firmware_version` 也默认 `V2.0`，不再从板型或运行镜像推导这些版本。
+前端五个版本输入框以 `V2.0` 为占位符，并明确提示留空时的上报值。保留原有定长
+校验；CTC 的 `model`、`chipset_id` 保持各自默认值。
 
 > 驱动只在线路 opened 时才把 pending 身份锁存成 active（`airoha-xpon-main.c`
 > 的 `identity.active_identity = identity.pending_identity`），守护进程启动时读到的

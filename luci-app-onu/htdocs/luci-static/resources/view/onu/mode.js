@@ -13,8 +13,26 @@ var callReboot = rpc.declare({
 	expect: { result: 0 }
 });
 
+var LINE_MODES = [
+	[ 'gpon', 'GPON 2.5G/1.25G' ],
+	[ 'xgpon', 'XG-PON 10G/2.5G' ],
+	[ 'xgspon', 'XGS-PON 10G/10G' ],
+	[ 'epon-1g', 'EPON 1G/1G' ],
+	[ 'epon-10g-1g', '10G-EPON 10G/1G' ],
+	[ 'epon-10g-10g', '10G-EPON 10G/10G' ]
+];
+
+function configureModeOption(option) {
+	option.default = 'xgpon';
+	option.rmempty = false;
+	LINE_MODES.forEach(function(mode) {
+		option.value(mode[0], _(mode[1]));
+	});
+	option.description = _('Choose the mode according to the carrier\'s requirements. Changing it requires a system reboot; restarting the PON interface is insufficient.');
+}
+
 function validMode(mode) {
-	return [ 'gpon', 'xgpon', 'xgspon', 'epon-1g', 'epon-10g-1g', 'epon-10g-10g' ].indexOf(mode) !== -1;
+	return LINE_MODES.some(function(entry) { return entry[0] === mode; });
 }
 
 function hardwareMode(line) {
@@ -126,6 +144,7 @@ function banner(items) {
 }
 
 return baseclass.extend({
+	configureModeOption: configureModeOption,
 	needsReboot: needsReboot,
 	banner: banner,
 	confirmReboot: confirmReboot,

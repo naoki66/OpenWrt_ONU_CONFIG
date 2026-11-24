@@ -13,7 +13,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::runtime::{active_serial, parent_interface_mac, parent_xpon_attribute, HostIdentity};
+use crate::runtime::{active_serial, parent_interface_mac, parent_xpon_attribute};
 use crate::transport::{line_is_down, PacketSocket, PACKET_OUTGOING};
 
 use self::control::{start_server, StatusHub};
@@ -35,9 +35,8 @@ pub fn run_agent(interface: &str, mut config: OamConfig, control_socket: &Path) 
     /*
      * The vendor code follows the serial number the line registers with. A
      * driver that cannot report one leaves the identity at its own default
-     * instead of stopping the agent.  Upstream a903fcc additionally feeds the
-     * same serial into OamConfig.active_serial_number, which CTC leaf 0x0001
-     * reports as the 8-byte ONU serial; keep both consumers on one source.
+     * instead of stopping the agent. CTC leaf 0x0001 uses that vendor prefix
+     * alongside the configured model, control-interface MAC and HW/SW versions.
      */
     let serial = match active_serial(interface) {
         Ok(serial) => serial,
@@ -48,8 +47,13 @@ pub fn run_agent(interface: &str, mut config: OamConfig, control_socket: &Path) 
     };
     config.active_serial_number = serial;
     let mut serial = serial;
-    let host = HostIdentity::detect();
-    config.adopt_system_identity(&host, serial.as_ref());
+    config.resolve_identity(serial.as_ref());
+    println!(
+        "OAM identity: hardware_version={} software_version={} firmware_version={}",
+        String::from_utf8_lossy(&config.hardware_version),
+        String::from_utf8_lossy(&config.software_version),
+        String::from_utf8_lossy(&config.firmware_version)
+    );
     let socket = PacketSocket::open(interface)?;
     let service_ready = parent_xpon_attribute(interface, "service_ready")?;
     publish_service_ready(service_ready.as_deref(), false);
@@ -110,7 +114,7 @@ pub fn run_agent(interface: &str, mut config: OamConfig, control_socket: &Path) 
             if let Ok(Some(found)) = active_serial(interface) {
                 serial = Some(found);
                 config.active_serial_number = serial;
-                config.adopt_system_identity(&host, serial.as_ref());
+                config.resolve_identity(serial.as_ref());
                 println!(
                     "OAM identity: serial number latched, vendor_id={}",
                     String::from_utf8_lossy(&config.vendor_id)
