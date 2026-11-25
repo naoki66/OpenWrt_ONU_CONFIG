@@ -262,8 +262,8 @@ msgstr "清除映射失败"
 msgid "Hardware version"
 msgstr "硬件版本"
 
-msgid "Board identity file"
-msgstr "板级镜像"
+msgid "Calibration partition image"
+msgstr "校准分区镜像"
 
 msgid "Board identity fields"
 msgstr "板载身份字段"

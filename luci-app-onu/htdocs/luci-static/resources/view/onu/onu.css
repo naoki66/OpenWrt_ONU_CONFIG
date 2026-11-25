@@ -1364,6 +1364,16 @@
 	justify-content: flex-start;
 }
 
+/*
+ * This is the last row in the card, and Argon gives .cbi-section no vertical
+ * padding: the buttons sat flush on the card's bottom border (measured gap 0).
+ * Restore one section-gap of breathing room below them. id-scoped, so no
+ * other form's last row is touched.
+ */
+#cbi-pon-board-_file_action {
+	padding-block-end: var(--section-gap, 1rem);
+}
+
 .onu-settings .cbi-button,
 .onu-settings .cbi-tabmenu a {
 	max-inline-size: 100%;

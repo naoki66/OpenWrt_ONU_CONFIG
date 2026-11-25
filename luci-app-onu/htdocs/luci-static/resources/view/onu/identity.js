@@ -11,7 +11,7 @@
 'require view.onu.mode as ponMode';
 
 var STYLESHEET = 'view/onu/onu.css';
-var STYLESHEET_REV = '20261125j';
+var STYLESHEET_REV = '20261125k';
 
 /*
  * A backup leaves the device the way the diagnostic package does: the helper
@@ -965,7 +965,7 @@ return view.extend({
 		}
 
 		/* Keep whole-image backup and upload in the same board section. */
-		o = s.option(form.DummyValue, '_file_action', _('Board identity file'));
+		o = s.option(form.DummyValue, '_file_action', _('Calibration partition image'));
 		o.rawhtml = true;
 		o.cfgvalue = function() {
 			return self.renderFileActions(storages, identity);
