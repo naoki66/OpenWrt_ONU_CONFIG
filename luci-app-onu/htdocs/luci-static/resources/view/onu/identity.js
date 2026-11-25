@@ -11,7 +11,7 @@
 'require view.onu.mode as ponMode';
 
 var STYLESHEET = 'view/onu/onu.css';
-var STYLESHEET_REV = '20261125k';
+var STYLESHEET_REV = '20261125m';
 
 /*
  * A backup leaves the device the way the diagnostic package does: the helper

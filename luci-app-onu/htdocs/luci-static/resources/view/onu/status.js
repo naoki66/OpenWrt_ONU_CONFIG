@@ -9,7 +9,7 @@
 'require view.onu.mode as ponMode';
 
 var STYLESHEET = 'view/onu/onu.css';
-var STYLESHEET_REV = '20261125k';
+var STYLESHEET_REV = '20261125m';
 
 /*
  * The PON views follow luci-theme-argon: cards, tables, buttons and the type
@@ -118,6 +118,8 @@ function frontendReading(frontend, field, unit) {
 		return _('Not supported');
 
 	value = Number(frontend[field]);
+	if (frontend[field] == null || frontend[field] === '' || !isFinite(value))
+		return _('Unknown');
 
 	if (noLightReading(field, value))
 		return _('Not ready');
@@ -193,6 +195,7 @@ function displayAuthentication(value) {
 	case 'not-reported': return _('Not reported');
 	case 'not-authenticated': return _('Not authenticated');
 	case 'accepted': return _('Accepted');
+	case 'rejected': return _('Rejected');
 	case 'loid-not-found': return _('LOID does not exist');
 	case 'password-mismatch': return _('LOID exists, but the password is incorrect');
 	case 'loid-conflict': return _('LOID is already authenticated by another ONU');
@@ -234,11 +237,6 @@ function displayVlanMode(value) {
 	case 4: return _('Trunk');
 	default: return _('Not provisioned');
 	}
-}
-
-function displayVlanIds(values) {
-	return Array.isArray(values.vlan_ids) && values.vlan_ids.length > 0
-		? values.vlan_ids.join(', ') : _('Not provisioned');
 }
 
 function displayOmciVlanIds(values) {
@@ -328,8 +326,11 @@ function lifecycleSeverity(value) {
 	switch (value) {
 	case 'operational': return 'ok';
 	case 'error': return 'error';
-	case 'stopped': return '';
-	default: return 'pending';
+	case 'wait-optical-signal':
+	case 'pma-configured':
+	case 'wait-line-sync':
+	case 'protocol-activating': return 'pending';
+	default: return '';
 	}
 }
 
@@ -341,12 +342,20 @@ function booleanSeverity(value) {
 	return '';
 }
 
+/* A false readiness flag is expected while the line is starting or stopped. */
+function lineBooleanSeverity(value, line) {
+	var severity = booleanSeverity(value);
+	if (severity !== 'error')
+		return severity;
+	if (line.lifecycle === 'stopped')
+		return '';
+	return line.lifecycle === 'operational' || line.lifecycle === 'error' ? 'error' : 'pending';
+}
+
 function syncSeverity(value) {
 	if (value === 'in-sync')
 		return 'ok';
-	if (value === 'not-applicable')
-		return '';
-	return 'pending';
+	return value === 'hunt' || value === 'pre-sync' || value === 're-sync' ? 'pending' : '';
 }
 
 function onuStateSeverity(value) {
@@ -354,7 +363,7 @@ function onuStateSeverity(value) {
 		return 'ok';
 	if (value === 'O7')
 		return 'error';
-	return 'pending';
+	return /^O[1-6]$/.test(value || '') || value === 'O2_3' ? 'pending' : '';
 }
 
 function mpcpSeverity(value) {
@@ -362,7 +371,8 @@ function mpcpSeverity(value) {
 		return 'ok';
 	if (value === 'denied')
 		return 'error';
-	return 'pending';
+	return [ 'wait', 'registering', 'register-request', 'register-pending' ].indexOf(value) >= 0 ?
+		'pending' : '';
 }
 
 function authenticationSeverity(value) {
@@ -372,6 +382,7 @@ function authenticationSeverity(value) {
 	case 'not-reported':
 	case 'not-requested': return 'pending';
 	case 'not-authenticated':
+	case 'rejected':
 	case 'loid-not-found':
 	case 'password-mismatch':
 	case 'loid-conflict':
@@ -399,6 +410,7 @@ function opticalSeverity(frontend, line, field, kind) {
 		return 'error';
 
 	if (!Object.prototype.hasOwnProperty.call(frontend, field) ||
+	    frontend[field] == null || frontend[field] === '' ||
 	    line.optical_signal === false || line.optical_signal === 0 ||
 	    line.optical_signal === '0')
 		return '';
@@ -435,6 +447,8 @@ function temperatureSeverity(frontend) {
 	if (frontend.error)
 		return 'error';
 	if (!Object.prototype.hasOwnProperty.call(frontend, 'temperature_celsius'))
+		return '';
+	if (frontend.temperature_celsius == null || frontend.temperature_celsius === '')
 		return '';
 
 	value = Number(frontend.temperature_celsius);
@@ -638,7 +652,7 @@ function backendSeverity(value) {
 function ctcSeverity(value) {
 	if (value === 'operational')
 		return 'ok';
-	if (value === 'passive-wait')
+	if (value === 'passive-wait' || value === 'version-offered')
 		return 'pending';
 	return '';
 }
@@ -657,12 +671,7 @@ function loadProtocolStatus(section, unavailable, invalid) {
 	});
 }
 
-/*
- * The serial number this line registers with: the UCI override when one is set,
- * otherwise the value burned into the board identity. It is shown in the hex
- * form the OLT lists, so the two sides can be compared without converting the
- * vendor prefix by hand.
- */
+/* Normalize the vendor/text form and the driver's eight-byte hex serial. */
 function serialToHex(value) {
 	var text = String(value || '').trim();
 	var vendor, serial;
@@ -755,15 +764,14 @@ function loadBoardSerial() {
 function serialRow(item) {
 	var override = item.section ? item.section.serial_number : null;
 	var value = (override != null && override !== '') ? override : item.boardSerial;
-
-	if (!value)
-		return [ listRow(_('Effective PON SN (hex)'), _('Not reported')) ];
+	var active = String(item.activeSerial || '').trim();
 
 	return [
-		listRow(_('Effective PON SN (hex)'), serialToHex(value)),
-		listRow(_('Serial number (SN)'),
-			notedValue(value,
-				(override != null && override !== '') ? _('UCI override') : _('board identity')))
+		listRow(_('Configured PON SN'), value ? notedValue(value,
+			(override != null && override !== '') ? _('UCI override') : _('board identity')) :
+			_('Unknown')),
+		listRow(_('Active PON SN (hex)'), /^[0-9a-fA-F]{16}$/.test(active) ?
+			serialToHex(active) : (active === 'none' ? _('Not configured') : _('Unknown')))
 	];
 }
 
@@ -780,8 +788,13 @@ function loadStatus() {
 
 		if (!device)
 			return Promise.resolve({ section: section, line: {}, error: _('No device configured') });
-		return L.resolveDefault(fs.exec_direct('/usr/sbin/ponctl',
-			[ '--device', device, 'status', '--json' ]), null).then(function(output) {
+		return Promise.all([
+			L.resolveDefault(fs.exec_direct('/usr/sbin/ponctl',
+				[ '--device', device, 'status', '--json' ]), null),
+			/* The configured SN may be waiting for the next line start. */
+			L.resolveDefault(fs.read('/sys/class/net/' + device + '/xpon/active_serial_number'), null)
+		]).then(function(results) {
+			var output = results[0];
 			var snapshot;
 			try {
 				snapshot = JSON.parse(output);
@@ -794,6 +807,7 @@ function loadStatus() {
 			}
 			return {
 				section: section,
+				activeSerial: results[1],
 				line: snapshot.line,
 				frontend: snapshot.frontend,
 				registration: snapshot.registration,
@@ -901,7 +915,7 @@ function errorBanner(text) {
 }
 
 /*
- * While the optical module does not answer, the three readings show a neutral
+ * While the optical module does not answer, the power readings show a neutral
  * placeholder instead of a red "reading": the red belongs to the banner, not
  * to a number that does not exist.
  */
@@ -994,9 +1008,7 @@ function modeRows(mode) {
  * The module's supply rail and the laser bias current are read from the same
  * optical-module page and answer one question together — whether the module is
  * powered and driven within spec — so they share a row instead of taking two.
- * They belong to the line details rather than to the headline tiles: the tiles
- * answer "is the line up", while these two numbers only become interesting
- * once someone is already looking at the module.
+ * They share the optical-module detail group rather than occupying tiles.
  */
 function moduleSupplyRow(frontend) {
 	var label = _('Module supply voltage / bias current');
@@ -1006,7 +1018,8 @@ function moduleSupplyRow(frontend) {
 		return listRow(label, _('Read failed'), 'error');
 
 	[ [ 'voltage_volts', 'V' ], [ 'tx_bias_ma', 'mA' ] ].forEach(function(reading) {
-		if (Object.prototype.hasOwnProperty.call(frontend, reading[0]))
+		if (frontend[reading[0]] != null && frontend[reading[0]] !== '' &&
+		    isFinite(Number(frontend[reading[0]])))
 			readings.push(Number(frontend[reading[0]]).toFixed(2) + ' ' + reading[1]);
 	});
 
@@ -1017,12 +1030,12 @@ function moduleSupplyRow(frontend) {
 		: _('Not supported'));
 }
 
-/*
- * The optical frontend is neither a link state nor a frame counter, so it gets
- * its own group at the end of the counters fold.
- */
-function frontendRows(frontend) {
-	return [
+/* Hardware readings and calibration share one group in both PON families. */
+function frontendRows(frontend, line) {
+	var rows = [
+		listRow(_('Optical frontend temperature'),
+			frontendReading(frontend, 'temperature_celsius', '°C'), temperatureSeverity(frontend)),
+		moduleSupplyRow(frontend),
 		listRow(_('Calibration state'), ({
 			ready: _('Loaded'), missing: _('Missing'), invalid: _('Invalid format'),
 			'not-required': _('Not required'), unknown: _('Unknown')
@@ -1032,8 +1045,34 @@ function frontendRows(frontend) {
 				'error' : '')),
 		listRow(_('Frontend TX gate enabled'), frontend.error ?
 			_('Read failed') : displayBoolean(frontend.tx_gate_enabled),
-			frontend.error ? 'error' : booleanSeverity(frontend.tx_gate_enabled))
+			frontend.error ? 'error' : lineBooleanSeverity(frontend.tx_gate_enabled, line))
 	];
+	if (frontend.error)
+		rows.push(listRow(_('Optical module read error'), frontend.error, 'error'));
+	return rows;
+}
+
+function serviceState(line, registration, datapath, epon) {
+	var severity = booleanSeverity(datapath.service_ready);
+	var registered = epon ? registration.mpcp_state === 'registered' : registration.onu_state === 'O5';
+	var registrationSeverity = epon ? mpcpSeverity(registration.mpcp_state) :
+		onuStateSeverity(registration.onu_state);
+	if (severity === 'ok')
+		return [ 'ok', _('Ready') ];
+	if (!severity)
+		return [ '', _('Unknown') ];
+	if (line.lifecycle === 'stopped')
+		return [ '', _('Line stopped') ];
+	if (line.lifecycle === 'error' || registrationSeverity === 'error')
+		return [ 'error', _('Not ready') ];
+	return [ 'pending', registered ? _('Waiting for service configuration') :
+		(registrationSeverity ? _('Waiting for registration') : _('Not ready')) ];
+}
+
+function assignedIdentifier(valid, value) {
+	if (valid === false)
+		return _('Not assigned');
+	return valid === true && value != null ? E('var', {}, String(value)) : _('Unknown');
 }
 
 function renderLine(item) {
@@ -1045,8 +1084,8 @@ function renderLine(item) {
 	var mode = getLineModes(item);
 	var epon = isEponMode(mode.shown);
 	var title = _('PON');
-	var tags, tiles, rows, groups;
-	var rxSeverity, txSeverity, tempSeverity;
+	var tags, tiles, rows, groups, identity, service;
+	var rxSeverity, txSeverity, upstreamSeverity;
 
 	if (item.error)
 		return { mode: mode.shown, nodes: [ E('div', { 'class': 'cbi-section' }, [
@@ -1056,7 +1095,8 @@ function renderLine(item) {
 
 	rxSeverity = opticalSeverity(frontend, line, 'rx_power_dbm', 'rx');
 	txSeverity = opticalSeverity(frontend, line, 'tx_power_dbm', 'tx');
-	tempSeverity = temperatureSeverity(frontend);
+	upstreamSeverity = booleanSeverity(registration.upstream_tx_armed);
+	service = serviceState(line, registration, datapath, epon);
 
 	tags = [
 		badge(modeLabel(mode.shown)),
@@ -1064,131 +1104,109 @@ function renderLine(item) {
 	];
 
 	tiles = [
-		metricTile(_('Line state'), displayLifecycle(line.lifecycle),
-			lifecycleSeverity(line.lifecycle)),
 		metricTile(_('Optical signal detected'), displayBoolean(line.optical_signal),
-			booleanSeverity(line.optical_signal)),
+			lineBooleanSeverity(line.optical_signal, line)),
+		metricTile(epon ? _('MPCP state') : _('ONU state'), epon ?
+			displayMpcpState(registration.mpcp_state) : displayOnuState(registration.onu_state),
+			line.lifecycle === 'stopped' ? '' : (epon ?
+				mpcpSeverity(registration.mpcp_state) : onuStateSeverity(registration.onu_state))),
+		metricTile(_('Service state'), service[1], service[0]),
 		readingTile(_('Receive optical power'), frontend,
 			'rx_power_dbm', 'dBm', rxSeverity),
 		readingTile(_('Transmit optical power'), frontend,
 			'tx_power_dbm', 'dBm', txSeverity),
-		readingTile(_('Optical frontend temperature'), frontend,
-			'temperature_celsius', '°C', tempSeverity)
+		metricTile(_('Upstream transmitter'), upstreamSeverity ?
+			(upstreamSeverity === 'ok' ? _('Ready') : _('Not ready')) : _('Unknown'),
+			lineBooleanSeverity(registration.upstream_tx_armed, line))
 	];
 
-	rows = modeRows(mode).concat(serialRow(item));
+	rows = modeRows(mode).concat([
+		listRow(_('Line state'), displayLifecycle(line.lifecycle), lifecycleSeverity(line.lifecycle)),
+		listRow(_('PCS profile'), line.pcs_profile_valid === true ?
+			modeLabel(line.pcs_profile) : (line.pcs_profile_valid === false ?
+				_('Not configured') : _('Unknown')))
+	]);
+	groups = [ { title: _('Line configuration'), rows: rows, split: true } ];
+	rows = [
+		listRow(_('Receiver active'), displayBoolean(line.rx_active),
+			lineBooleanSeverity(line.rx_active, line))
+	];
 
 	if (epon) {
-		/* Same ordering rule as the ITU-T branch: the MPCP state stays in the
-		   always visible grid, the assigned LLID is only a number and lives
-		   with the other line details. */
-		tiles.push(
-			metricTile(_('MPCP state'), displayMpcpState(registration.mpcp_state),
-				mpcpSeverity(registration.mpcp_state))
-		);
-		rows = rows.concat([
-			moduleSupplyRow(frontend),
-			listRow(_('PCS synchronized'), displayBoolean(line.pcs_sync),
-				booleanSeverity(line.pcs_sync)),
-			listRow(_('PCS profile'), line.pcs_profile_valid ?
-				line.pcs_profile : _('Not configured')),
-			listRow(_('LLID0'), registration.llid_valid === true ?
-				E('var', {}, String(registration.llid)) : _('Not assigned')),
-			listRow(_('LLID0 data path configured'),
-				displayBoolean(datapath.data_path_configured),
-				booleanSeverity(datapath.data_path_configured)),
-			listRow(_('Upstream burst transmitter ready'),
-				displayBoolean(registration.upstream_tx_armed),
-				booleanSeverity(registration.upstream_tx_armed))
-		]);
-		groups = [
-			{ title: _('Link events'), rows: [
-				listRow(_('Last start error'), line.last_start_error),
-				listRow(_('Receiver activation count'), counters.rx_start_count),
-				listRow(_('PCS synchronization losses'), counters.sync_losses),
-				listRow(_('PCS recovery attempts'), counters.recoveries),
-				listRow(_('Full PMA reinitializations'), counters.full_reinitializations)
-			], numeric: true, split: true },
-			{ title: _('Registration handshake'), rows: [
-				listRow(_('Discovery Gates received'), counters.discovery_gates),
-				listRow(_('Register Request commands submitted'), counters.register_requests),
-				listRow(_('Register messages received'), counters.register_messages),
-				listRow(_('Register ACKs transmitted'), counters.register_acks),
-				listRow(_('Register NACKs'), counters.register_nacks),
-				listRow(_('MPCP timeouts'), counters.mpcp_timeouts),
-				listRow(_('MAC error conditions'), counters.mac_errors)
-			], numeric: true, split: true },
-			{ title: _('Optical frontend'), rows: frontendRows(frontend),
-				split: true }
-		];
+		rows.push(listRow(_('PCS synchronized'), displayBoolean(line.pcs_sync),
+			lineBooleanSeverity(line.pcs_sync, line)));
 	} else {
-		/*
-		 * The ONU state is the one protocol state that stays in the grid: it
-		 * answers whether the ONU reached the OLT at all. The GTC/XGTC state
-		 * is only the frame synchronization underneath it, so it belongs with
-		 * the other line details, right after PHY ready — where it sat before
-		 * the card rework, and where EPON keeps its PCS synchronization.
-		 */
-		tiles.push(
-			metricTile(_('ONU state'), displayOnuState(registration.onu_state),
-				onuStateSeverity(registration.onu_state))
-		);
 		rows = rows.concat([
-			moduleSupplyRow(frontend),
 			listRow(_('PHY ready'), displayBoolean(line.phy_ready),
-				booleanSeverity(line.phy_ready)),
+				lineBooleanSeverity(line.phy_ready, line)),
 			listRow(mode.shown === 'gpon' ? _('GTC state') : _('XGTC state'),
-				displaySync(line.xgtc_sync), syncSeverity(line.xgtc_sync)),
-			listRow(_('ONU-ID'), registration.onu_id_valid === true ?
-				E('var', {}, String(registration.onu_id)) : _('Not assigned')),
-			listRow(_('Kernel data path configured'),
-				displayBoolean(datapath.data_path_configured),
-				booleanSeverity(datapath.data_path_configured)),
-			listRow(_('Service ready'), displayBoolean(datapath.service_ready),
-				booleanSeverity(datapath.service_ready)),
-			listRow(_('Upstream burst transmitter ready'),
-				displayBoolean(registration.upstream_tx_armed),
-				booleanSeverity(registration.upstream_tx_armed))
+				displaySync(line.xgtc_sync), line.lifecycle === 'stopped' ? '' : syncSeverity(line.xgtc_sync))
 		]);
+	}
+	rows.push(listRow(epon ? _('LLID0 data path configured') : _('Kernel data path configured'),
+		displayBoolean(datapath.data_path_configured),
+		line.lifecycle !== 'error' && booleanSeverity(datapath.service_ready) === 'error' &&
+			booleanSeverity(datapath.data_path_configured) === 'error' ? service[0] :
+			lineBooleanSeverity(datapath.data_path_configured, line)));
+	groups.push({ title: _('Link readiness'), rows: rows, split: true });
 
-		/*
-		 * status reports both the epoch the MAC is running and the credential
-		 * the next line start will arm; showing both stops a stored but not yet
-		 * transmitted Registration-ID from looking unconfigured.
-		 */
-		rows.push(listRow(_('Registration-ID armed'),
+	identity = [ listRow(epon ? _('LLID0') : _('ONU-ID'), epon ?
+		assignedIdentifier(registration.llid_valid, registration.llid) :
+		assignedIdentifier(registration.onu_id_valid, registration.onu_id)) ]
+		.concat(serialRow(item));
+	identity.push(listRow(_('SN armed'), displayBoolean(registration.serial_configured),
+		registration.serial_configured === true ? 'ok' : ''));
+	if (Object.prototype.hasOwnProperty.call(registration, 'serial_pending_configured'))
+		identity.push(listRow(_('SN configured for next start'),
+			displayBoolean(registration.serial_pending_configured)));
+	if (Object.prototype.hasOwnProperty.call(registration, 'serial_pending_reload'))
+		identity.push(listRow(_('SN pending reload'), displayBoolean(registration.serial_pending_reload),
+			registration.serial_pending_reload === true ? 'pending' : ''));
+	if (!epon) {
+		identity.push(listRow(_('Registration-ID armed'),
 			armedRegistrationId(registration),
 			registration.registration_id_configured === true ? 'ok' :
 				(registration.registration_id_pending_configured === true ?
 					'pending' : '')));
-
+		if (Object.prototype.hasOwnProperty.call(registration, 'registration_id_pending_configured'))
+			identity.push(listRow(_('Registration-ID configured for next start'),
+				displayBoolean(registration.registration_id_pending_configured)));
 		if (Object.prototype.hasOwnProperty.call(registration,
 			'registration_id_pending_reload')) {
-			rows.push(listRow(_('Registration-ID pending reload'),
+			identity.push(listRow(_('Registration-ID pending reload'),
 				displayBoolean(registration.registration_id_pending_reload),
 				registration.registration_id_pending_reload === true ?
 					'pending' : ''));
 		}
-		groups = [
-			{ title: _('Link events'), rows: [
-				listRow(_('Last start error'), line.last_start_error),
-				listRow(_('Receiver activation count'), counters.rx_start_count),
-				listRow(_('Line synchronization losses'), counters.sync_losses),
-				listRow(_('Receiver recovery attempts'), counters.recoveries),
-				listRow(_('Full PMA reinitializations'), counters.full_reinitializations)
-			], numeric: true, split: true },
-			{ title: _('Frame counters'), rows: [
-				listRow(_('Downstream transport frames'), counters.xgtc_rx),
-				listRow(_('Downstream PLOAMd received'), counters.ploamd_rx),
-				listRow(_('Downstream GEM frames'), counters.xgem_rx),
-				listRow(_('Upstream bursts transmitted'), counters.upstream_bursts_tx),
-				listRow(_('Upstream PLOAMu transmitted'), counters.ploamu_tx),
-				listRow(_('Upstream GEM frames'), counters.xgem_tx)
-			], numeric: true, split: true },
-			{ title: _('Optical frontend'), rows: frontendRows(frontend),
-				split: true }
-		];
 	}
+	groups.push({ title: _('Registration identity'), rows: identity, split: true });
+	groups.push({ title: _('Link events'), rows: [
+		listRow(_('Last start error'), line.last_start_error === 0 ? _('None') : line.last_start_error,
+			line.last_start_error ? 'error' : ''),
+		listRow(_('Receiver activation count'), counters.rx_start_count),
+		listRow(epon ? _('PCS synchronization losses') : _('Line synchronization losses'), counters.sync_losses),
+		listRow(epon ? _('PCS recovery attempts') : _('Receiver recovery attempts'), counters.recoveries),
+		listRow(_('Full PMA reinitializations'), counters.full_reinitializations)
+	], numeric: true, split: true });
+	groups.push(epon ?
+		{ title: _('Registration handshake'), rows: [
+			listRow(_('Discovery Gates received'), counters.discovery_gates),
+			listRow(_('Register Request commands submitted'), counters.register_requests),
+			listRow(_('Register messages received'), counters.register_messages),
+			listRow(_('Register ACKs transmitted'), counters.register_acks),
+			listRow(_('Register NACKs'), counters.register_nacks),
+			listRow(_('MPCP timeouts'), counters.mpcp_timeouts),
+			listRow(_('MAC error conditions'), counters.mac_errors)
+		], numeric: true, split: true } :
+		{ title: _('Frame counters'), rows: [
+			listRow(_('Downstream transport frames'), counters.xgtc_rx),
+			listRow(_('Downstream PLOAMd received'), counters.ploamd_rx),
+			listRow(_('Downstream GEM frames'), counters.xgem_rx),
+			listRow(_('Upstream bursts transmitted'), counters.upstream_bursts_tx),
+			listRow(_('Upstream PLOAMu transmitted'), counters.ploamu_tx),
+			listRow(_('Upstream GEM frames'), counters.xgem_tx)
+		], numeric: true, split: true });
+	groups.push({ title: _('Optical frontend'), rows: frontendRows(frontend, line), split: true });
 
 	return { mode: mode.shown, nodes: [
 		E('div', { 'class': 'cbi-section' }, [
@@ -1196,13 +1214,7 @@ function renderLine(item) {
 			frontend.error ? errorBanner(
 				_('The optical module did not answer. Power and temperature readings are unavailable.')) : '',
 			metricGrid(tiles),
-			/*
-			 * Line details and the counters are one fold, details first: both
-			 * are read in the same moment — when the headline metrics say
-			 * something is off — so keeping the details outside the fold only
-			 * pushed the card taller at rest.
-			 */
-			detailFold(_('Line details'), [ { title: null, rows: rows, split: true } ].concat(groups),
+			detailFold(_('Line details'), groups,
 				item.section['.name'] + '-counters')
 		])
 	] };
@@ -1276,11 +1288,36 @@ function renderOmci(item, registration) {
 	]);
 }
 
+function oamStage(values) {
+	var carrier = booleanSeverity(values.channel_available);
+	var ieee = booleanSeverity(values.ieee_discovery_completed);
+
+	if (carrier !== 'ok')
+		return carrier ? [ 'pending', _('Waiting for line readiness') ] : [ '', _('Unknown') ];
+	if (ieee !== 'ok')
+		return ieee ? [ 'pending', _('Waiting for IEEE OAM discovery') ] : [ '', _('Unknown') ];
+	if (values.operator !== 'ctc')
+		return [ 'ok', _('Operational') ];
+	if (values.ctc_discovery_state !== 'operational')
+		return [ ctcSeverity(values.ctc_discovery_state), displayCtcDiscovery(values.ctc_discovery_state) ];
+	return [ authenticationSeverity(values.authentication_status),
+		displayAuthentication(values.authentication_status) ];
+}
+
+function displayVlanIds(values) {
+	if (Array.isArray(values.vlan_ids) && values.vlan_ids.length)
+		return values.vlan_ids.join(', ');
+	return values.vlan_mode == null ? _('Not provisioned') : _('No explicit VLAN IDs');
+}
+
 function renderOam(item) {
 	var values = item.values;
 	var title = _('EPON OAM');
 	var ctc = values.operator === 'ctc';
-	var tiles, rows, tags;
+	var tiles, rows, tags, stage;
+	var instance = item.section['.name'] + '-oam';
+	var carrier = booleanSeverity(values.channel_available);
+	var ieee = booleanSeverity(values.ieee_discovery_completed);
 
 	if (item.error)
 		return E('div', { 'class': 'cbi-section' }, [
@@ -1288,47 +1325,53 @@ function renderOam(item) {
 			errorBanner(item.error)
 		]);
 
-	tags = [
-		badge(_('EPON OAM')),
-		stateLabel(booleanSeverity(values.channel_available),
-			displayBoolean(values.channel_available))
-	];
+	stage = oamStage(values);
+	tags = [ badge(ctc ? _('CTC (China Telecom)') : _('IEEE 802.3ah')),
+		stateLabel(stage[0], stage[1]) ];
 
 	tiles = [
-		metricTile(_('LLID OAM channel online'), displayBoolean(values.channel_available),
-			booleanSeverity(values.channel_available)),
-		metricTile(_('IEEE OAM discovery completed'),
-			displayBoolean(values.ieee_discovery_completed),
-			booleanSeverity(values.ieee_discovery_completed)),
+		metricTile(_('OAM carrier state'), carrier === 'ok' ? _('Ready') :
+			(carrier ? _('Not ready') : _('Unknown')), carrier ?
+			(carrier === 'ok' ? 'ok' : 'pending') : ''),
+		metricTile(_('IEEE OAM discovery'), ieee === 'ok' ? _('Completed') :
+			(ieee ? (carrier === 'ok' ? _('Waiting for discovery') :
+				_('Waiting for line readiness')) : _('Unknown')),
+			ieee ? (ieee === 'ok' ? 'ok' : 'pending') : ''),
 		metricTile(_('CTC discovery'), ctc ?
 			displayCtcDiscovery(values.ctc_discovery_state) : _('Not applicable'),
 			ctc ? ctcSeverity(values.ctc_discovery_state) : ''),
 		metricTile(_('LOID authentication'), ctc ?
 			displayAuthentication(values.authentication_status) : _('Not applicable'),
-			ctc ? authenticationSeverity(values.authentication_status) : '')
+			ctc ? authenticationSeverity(values.authentication_status) : ''),
+		metricTile(_('Negotiated CTC version'), ctc ? (values.ctc_version == null ?
+			_('Not negotiated') : '0x' + Number(values.ctc_version).toString(16)) :
+			_('Not applicable'), ctc ? (values.ctc_version == null ? 'pending' : 'ok') : ''),
+		metricTile(_('OAM messages RX / TX'), _('%s / %s').format(
+			values.rx_messages == null ? '—' : values.rx_messages,
+			values.tx_messages == null ? '—' : values.tx_messages))
 	];
 
 	rows = [
 		listRow(_('Configured OAM profile'), ctc ?
 			_('CTC (China Telecom)') : _('IEEE 802.3ah')),
-		listRow(_('CTC version'), values.ctc_version == null ?
-			_('Not negotiated') : '0x' + Number(values.ctc_version).toString(16)),
-	/* EPON OAM always authenticates by LOID; print the one actually presented. */
-	listRow(_('LOID configured locally'),
-		(values.loid === undefined) ? displayBoolean(values.loid_configured) :
-			(values.loid ? values.loid : _('Not configured')),
-		values.loid_configured ? 'ok' : ''),
-		listRow(_('CTC VLAN mode'), displayVlanMode(values.vlan_mode)),
-		listRow(_('CTC VLAN IDs'), displayVlanIds(values)),
-		listRow(_('Received OAM messages'), values.rx_messages),
+		/* This is the credential actually presented by the OAM agent. */
+		listRow(_('LOID configured locally'),
+			(values.loid === undefined) ? displayBoolean(values.loid_configured) :
+				(values.loid ? values.loid : _('Not configured')),
+			values.loid_configured ? 'ok' : ''),
+		listRow(_('Last CTC VLAN object'), ctc ? (values.vlan_object == null ?
+			_('Not provisioned') : values.vlan_object) : _('Not applicable')),
+		listRow(_('Last CTC VLAN mode'), ctc ? displayVlanMode(values.vlan_mode) : _('Not applicable')),
+		listRow(_('CTC VLAN IDs'), ctc ? displayVlanIds(values) : _('Not applicable')),
 		listRow(_('OAM parse errors'), values.parse_errors)
 	];
-
+	if (ctc && values.authentication_status === 'rejected')
+		rows.push(listRow(_('Authentication failure code'), values.authentication_failure == null ?
+			_('Not reported') : '0x' + Number(values.authentication_failure).toString(16), 'error'));
 	return E('div', { 'class': 'cbi-section' }, [
 		cardHeader(title, tags, 'settings-2'),
 		metricGrid(tiles),
-		detailFold(_('Protocol details'), [ { title: null, rows: rows, split: true } ],
-			item.section['.name'] + '-oam')
+		detailFold(_('Protocol details'), [ { title: null, rows: rows, split: true } ], instance)
 	]);
 }
 

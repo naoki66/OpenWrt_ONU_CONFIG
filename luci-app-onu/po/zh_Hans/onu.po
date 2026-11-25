@@ -440,6 +440,9 @@ msgstr "注册过程"
 msgid "Optical frontend"
 msgstr "光模块"
 
+msgid "Optical module read error"
+msgstr "光模块读取错误码"
+
 msgid "Not configured"
 msgstr "未配置"
 
@@ -526,8 +529,8 @@ msgstr "序列号（SN）"
 msgid "Software version"
 msgstr "软件版本"
 
-msgid "Service ready"
-msgstr "业务已就绪"
+msgid "Service state"
+msgstr "业务状态"
 
 msgid "The value must contain between %d and %d bytes."
 msgstr "该值必须为 %d 到 %d 字节。"
@@ -544,8 +547,8 @@ msgstr "MAC 发送 PLOAMu"
 msgid "Upstream bursts transmitted"
 msgstr "MAC 发送上行突发"
 
-msgid "Upstream burst transmitter ready"
-msgstr "上行突发发送已就绪"
+msgid "Upstream transmitter"
+msgstr "上行发送"
 
 msgid "Use 16 hexadecimal digits or VEND followed by 8 hexadecimal digits."
 msgstr "请输入 16 位十六进制，或四字符 VEND 加八位十六进制序列号。"
@@ -602,8 +605,41 @@ msgstr "等待 CTC 发现"
 msgid "CTC version offered"
 msgstr "已上报 CTC 版本"
 
-msgid "Effective PON SN (hex)"
-msgstr "实际上报的 PON SN（十六进制）"
+msgid "Active PON SN (hex)"
+msgstr "当前生效的 PON SN（十六进制）"
+
+msgid "Configured PON SN"
+msgstr "配置的 PON SN"
+
+msgid "Waiting for service configuration"
+msgstr "等待业务配置"
+
+msgid "Waiting for registration"
+msgstr "等待注册"
+
+msgid "Line configuration"
+msgstr "线路配置"
+
+msgid "Receiver active"
+msgstr "接收器已启动"
+
+msgid "Link readiness"
+msgstr "链路就绪状态"
+
+msgid "Registration identity"
+msgstr "注册与身份"
+
+msgid "SN armed"
+msgstr "SN 已锁存"
+
+msgid "SN configured for next start"
+msgstr "下次线路启动已配置 SN"
+
+msgid "SN pending reload"
+msgstr "SN 待线路重启生效"
+
+msgid "Registration-ID configured for next start"
+msgstr "下次线路启动已配置 Registration-ID"
 
 msgid "UCI override"
 msgstr "UCI 覆盖值"
@@ -641,17 +677,11 @@ msgstr "OAM 状态响应格式无效"
 msgid "CTC discovery"
 msgstr "CTC 发现"
 
-msgid "CTC version"
-msgstr "CTC 版本"
-
-msgid "Received OAM messages"
-msgstr "OAM 接收报文"
-
 msgid "OAM parse errors"
 msgstr "OAM 解析错误"
 
-msgid "CTC VLAN mode"
-msgstr "CTC VLAN 模式"
+msgid "Last CTC VLAN mode"
+msgstr "最近下发的 CTC VLAN 模式"
 
 msgid "CTC VLAN IDs"
 msgstr "CTC VLAN ID"
@@ -830,11 +860,44 @@ msgstr "GTC 状态"
 msgid "LOID configured locally"
 msgstr "本机已配置 LOID"
 
-msgid "LLID OAM channel online"
-msgstr "LLID OAM 通道在线"
+msgid "OAM carrier state"
+msgstr "OAM 承载状态"
 
-msgid "IEEE OAM discovery completed"
-msgstr "IEEE OAM 发现已完成"
+msgid "IEEE OAM discovery"
+msgstr "IEEE OAM 发现"
+
+msgid "Ready"
+msgstr "已就绪"
+
+msgid "Completed"
+msgstr "已完成"
+
+msgid "Rejected"
+msgstr "认证失败"
+
+msgid "Waiting for line readiness"
+msgstr "等待线路就绪"
+
+msgid "Waiting for IEEE OAM discovery"
+msgstr "等待 IEEE OAM 发现"
+
+msgid "Negotiated CTC version"
+msgstr "CTC 协商版本"
+
+msgid "OAM messages RX / TX"
+msgstr "OAM 报文收 / 发"
+
+msgid "%s / %s"
+msgstr "%s / %s"
+
+msgid "Last CTC VLAN object"
+msgstr "最近下发的 CTC VLAN 对象"
+
+msgid "Authentication failure code"
+msgstr "认证失败码"
+
+msgid "No explicit VLAN IDs"
+msgstr "未指定 VLAN ID"
 
 msgid "Configured OAM profile"
 msgstr "配置的 OAM 协议"
