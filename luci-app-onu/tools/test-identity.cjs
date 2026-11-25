@@ -38,14 +38,14 @@ function setup(mode = 'xgpon', permission = true) {
 		querySelectorAll: () => [],
 		querySelector: selector => cards[selector.replace('#cbi-pon-', '')] || null
 	};
-	const option = (section, tab, name) => {
-		const o = { section, tab, option: name, deps: [], values: [],
+	const option = (section, tab, name, title) => {
+		const o = { section, tab, option: name, title, deps: [], values: [],
 			value(value) { this.values.push(value); },
-			depends(key, value) { this.deps.push([key, value]); },
+			depends(key, value) { this.deps.push(typeof key === 'object' ? key : { [key]: value }); },
 			formvalue: sid => name === 'mode' ? state.mode : uci.get('pon', sid, name),
 			checkDepends(sid) {
-				return !this.deps.length || this.deps.some(([key, value]) =>
-					uci.get('pon', sid, key) === value);
+				return !this.deps.length || this.deps.some(dependency =>
+					Object.entries(dependency).every(([key, value]) => uci.get('pon', sid, key) === value));
 			},
 			renderWidget(sectionId, index, value) {
 				const input = { value, attrs: {}, setAttribute(key, value) { this.attrs[key] = value; } };
@@ -61,8 +61,8 @@ function setup(mode = 'xgpon', permission = true) {
 			this.children = []; state.map = this; }
 		section(type, name) {
 			const section = { name, children: [], tabs: [], tab: name => section.tabs.push(name),
-				option: (type, name) => option(section, null, name),
-				taboption: (tab, type, name) => option(section, tab, name),
+				option: (type, name, title) => option(section, null, name, title),
+				taboption: (tab, type, name, title) => option(section, tab, name, title),
 				formvalue: (sid, key) => uci.get('pon', sid, key) };
 			this.children.push(section);
 			return section;
@@ -101,9 +101,49 @@ test('one editor contains line identity, credentials, compatibility and board st
 	assert.equal(get('omci', 'equipment_id').tab, 'identity');
 	assert.equal(get('omci', 'omcc_version').tab, 'compatibility');
 	assert.equal(get('oam', 'loid_padding').tab, 'compatibility');
+	assert.equal(get('oam', 'chipset_id').tab, 'identity');
+	for (const name of ['ctc_identity_38', 'vendor_id', 'model', 'hardware_version', 'software_version'])
+		assert.equal(get('oam', name).tab, 'compatibility');
+	assert.equal(get('oam', 'equipment_id'), undefined);
+	assert.equal(get('oam', 'firmware_version').tab, 'identity');
+	assert.equal(get('oam', 'firmware_version').title, 'Software version');
+	assert.equal(get('oam', 'ge_ports'), undefined);
 	assert.ok(get('pon_identity', '_file_action'));
 	assert.equal(state.map.children.flatMap(s => s.children)
 		.filter(o => o.option === 'mode').length, 1);
+});
+
+test('38-byte compatibility fields require explicit CTC opt-in and retain stored values', async () => {
+	const { api, state, get } = setup('epon-10g-1g');
+	await api.render({});
+	const toggle = get('oam', 'ctc_identity_38');
+	assert.equal(toggle.default, '0');
+	assert.equal(toggle.rmempty, false);
+	assert.equal(toggle.checkDepends('oam0'), true);
+	for (const name of ['vendor_id', 'model', 'hardware_version', 'software_version']) {
+		const option = get('oam', name);
+		state.data.oam0[name] = 'ABCD';
+		for (const value of [undefined, '0', '1']) {
+			state.data.oam0.ctc_identity_38 = value;
+			assert.equal(option.checkDepends('oam0'), value === '1', name);
+		}
+		state.data.oam0.operator = 'ieee';
+		assert.equal(option.checkDepends('oam0'), false);
+		state.data.oam0.operator = 'ctc';
+		state.mode = 'xgpon';
+		assert.equal(option.checkDepends('oam0'), false);
+		state.mode = 'epon-10g-1g';
+		state.data.oam0.ctc_identity_38 = '0';
+		assert.equal(option.retain, true);
+		assert.equal(option.formvalue('oam0'), 'ABCD');
+	}
+	assert.equal(get('oam', 'firmware_version').checkDepends('oam0'), true);
+	assert.equal(get('oam', 'chipset_id').checkDepends('oam0'), true);
+	state.data.oam0.ctc_identity_38 = '1';
+	assert.equal(get('oam', 'chipset_id').checkDepends('oam0'), true);
+	state.data.oam0.operator = 'ieee';
+	assert.equal(toggle.checkDepends('oam0'), false);
+	assert.equal(get('oam', 'chipset_id').checkDepends('oam0'), false);
 });
 
 test('mode changes reveal populated protocol forms without validating inactive credentials', async () => {
@@ -149,8 +189,8 @@ test('identity limits accept wire boundaries and reject overlong and non-ASCII v
 		['omci', 'hardware_version', 14, 1], ['omci', 'software_version', 14, 1],
 		['omci', 'loid', 24, 1], ['omci', 'loid_password', 12, 1],
 		['oam', 'vendor_id', 4, 4], ['oam', 'model', 4, 4],
-		['oam', 'equipment_id', 16, 1], ['oam', 'hardware_version', 8, 1],
-		['oam', 'software_version', 16, 1], ['oam', 'firmware_version', 127, 1],
+		['oam', 'software_version', 16, 1], ['oam', 'hardware_version', 8, 1],
+		['oam', 'firmware_version', 127, 1],
 		['oam', 'loid', 24, 1], ['oam', 'loid_password', 12, 1]
 	]) {
 		const option = get(section, name);

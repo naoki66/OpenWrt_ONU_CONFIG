@@ -37,6 +37,7 @@ config oam 'line0_oam'
 	option operator 'ctc'
 	option ctc_oui '111111'
 	option ctc_versions '21 30'
+	option ctc_identity_38 '0'
 	option vendor_id ''
 	option model ''
 	option equipment_id ''
@@ -46,7 +47,6 @@ config oam 'line0_oam'
 	option chipset_id ''
 	option loid ''
 	option loid_password ''
-	option ge_ports '1'
 ```
 
 `mode` accepts `gpon`, `xgpon`, `xgspon`, `epon-1g`, `epon-10g-1g` and `epon-10g-10g`. An empty value keeps the current driver mode. Changing the hardware mode requires a system reboot. `omcc_version` accepts `0x86`, `0xa0`, `0xa8`, `0xb0` and `0xb4`, in either case, and defaults to `0xb0`.
@@ -160,21 +160,33 @@ SET 的含义。同一实例重新下发只替换自身规则，透明模式不�
 清空全部实例。此处吸收上游 PR #14 的状态汇总修复，HGU 仍保留标签交由 Linux
 VLAN/netifd 策略处理。
 
-OMCI reports `equipment_id` as the 20-byte ONU2-G Equipment ID, using `AN7581-XG-PON-ONU` when unset or empty. Legacy OMCI `model` options are ignored. For both OMCI and EPON OAM, unset or empty `hardware_version` and `software_version` report `V2.0`; OAM `firmware_version` also defaults to `V2.0`. Explicit versions take priority. For OMCI and EPON OAM, an explicit four-byte `vendor_id` takes priority. Otherwise the advertised vendor ID follows the first four bytes of the active PON serial, with `ZTEG` as the fallback. This does not change the PLOAM serial.
+OMCI reports `equipment_id` as the 20-byte ONU2-G Equipment ID, using `AN7581-XG-PON-ONU` when unset or empty. Legacy OMCI `model` options are ignored. Unset or empty hardware/software versions default to `V2.0`, as does EPON OAM's independent `firmware_version`. Explicit versions take priority. For OMCI and the optional 38-byte EPON identity block, an explicit four-byte `vendor_id` takes priority. Otherwise the advertised vendor ID follows the first four bytes of the active PON serial, with `ZTEG` as the fallback. This does not change the registration serial.
 
 OMCI advertises the CTC LOID Authentication ME (`0xfffa`) by default. Password mode keeps its LOID credential fields empty. Set `disable_ctc_loid_auth` to `1` if the OLT attempts LOID authentication on a line that uses only the PLOAM Registration-ID.
 
 In password mode, an empty `registration_id` inherits the driver default: the module parameter when set, otherwise 36 zero bytes. Use `none` to force 36 zero bytes. LOID mode still clears the PLOAM Registration-ID.
 
-OMCI 的设备标识（`equipment_id`）作为 ONU2-G 的 20 字节 Equipment ID 上报，未设置或留空时使用 `AN7581-XG-PON-ONU`。旧的 OMCI `model` 配置不再参与取值。OMCI 和 EPON OAM 的硬件版本、软件版本未设置或留空时均上报 `V2.0`；OAM 的 `firmware_version` 同样默认 `V2.0`。显式填写的版本优先。OMCI 和 EPON OAM 的厂商 ID 优先使用配置的四字节 `vendor_id`，否则取注册序列号的前四个字节，再回退到 `ZTEG`。
+OMCI 的设备标识（`equipment_id`）作为 ONU2-G 的 20 字节 Equipment ID 上报，未设置或留空时使用 `AN7581-XG-PON-ONU`。旧的 OMCI `model` 配置不再参与取值。硬件、软件版本未设置或留空时均默认 `V2.0`；EPON OAM 独立的 `firmware_version` 也默认 `V2.0`，显式填写的版本优先。OMCI 及可选的 EPON 38 字节身份块优先使用配置的四字节 `vendor_id`，否则取注册序列号的前四个字节，再回退到 `ZTEG`。这些设置不改变注册 SN。
 
 `/etc/config/pon` remains the configuration file across the LuCI identity-page merge. On first boot and PON start/reload, `airoha-ponctl` migrates legacy `xpon.registration_id` into the linked OMCI section, infers a missing `auth_mode` using the same LOID/password rule as the daemon, and maps a valid `onu_capa` to an unset `onu_type`. Nonempty new options take precedence; `none` explicitly clears the Registration-ID. Before committing changes, the original file is backed up to `/etc/pon.pre-identity-migration` with mode 0600. Explicit line modes, serials, credentials and identity overrides are preserved.
 
 身份页合并后继续使用 `/etc/config/pon`。首次启动及 PON 启动/重载时，`airoha-ponctl` 迁移旧 `xpon.registration_id` 到关联 OMCI 段，按后端已有规则推断缺失的 `auth_mode`，并把有效 `onu_capa` 补入未设置的 `onu_type`。新字段非空值优先；`none` 表示显式清空 Registration-ID。提交前把原配置备份为 `/etc/pon.pre-identity-migration`，权限 0600；保留已有模式、SN、凭据及身份覆写。
 
-CTC OAM ONU SN (branch `0xc7`, leaf `0x0001`) returns the active 8-byte registration serial (four vendor bytes and four serial bytes), following upstream `a903fcc` (2026-11-16). An explicit `vendor_id` does not replace bytes of an active serial. When no active serial is available, the response falls back to the resolved vendor ID plus the last four bytes of the control-interface MAC. The separate firmware leaf (`0x0002`) reports `firmware_version`. The former 38-byte composite identity is no longer sent in the serial leaf; model, equipment ID and hardware/software version settings remain stored for compatibility. OLT compatibility still requires testing on hardware.
+CTC OAM ONU SN (branch `0xc7`, leaf `0x0001`) defaults to the active 8-byte registration serial (four vendor bytes and four serial bytes), following upstream `a903fcc` (2026-11-16). An explicit `vendor_id` does not replace bytes of an active serial. When no active serial is available, the response falls back to the resolved vendor ID plus the last four bytes of the control-interface MAC. Setting `ctc_identity_38 '1'` explicitly selects a 38-byte response instead: vendor ID (4), model (4, default `AN75`), control-interface MAC (6), hardware version (8), software version (16). Fixed-width strings are zero-padded or truncated to their wire widths. This option never changes the actual registration serial. The separate firmware leaf (`0x0002`) always reports `firmware_version`. Legacy OAM `equipment_id` remains readable but is not sent in either format. OLT compatibility still requires testing on hardware.
 
-CTC OAM ONU SN（branch `0xc7`、leaf `0x0001`）跟进上游 2026-11-16 的 `a903fcc`，应答为实际生效的 8 字节注册 SN（厂商 4 字节＋序号 4 字节）。显式 `vendor_id` 不覆盖已生效 SN 的前缀；没有生效 SN 时，才使用解析后的厂商 ID 加控制接口 MAC 的末四字节回退。独立的固件叶子（`0x0002`）上报 `firmware_version`。原 38 字节组合身份不再写入 SN 叶子；型号、设备标识和硬件/软件版本设置仍保留，以兼容已有配置。与具体 OLT 的兼容性仍需实测。
+CTC OAM ONU SN（branch `0xc7`、leaf `0x0001`）默认跟进上游 2026-11-16 的 `a903fcc`，应答为实际生效的 8 字节注册 SN（厂商 4 字节＋序号 4 字节）。显式 `vendor_id` 不覆盖已生效 SN 的前缀；没有生效 SN 时，才使用解析后的厂商 ID 加控制接口 MAC 的末四字节回退。只有显式配置 `ctc_identity_38 '1'` 才改为 38 字节：厂商 ID（4）＋型号（4，默认 `AN75`）＋控制接口 MAC（6）＋硬件版本（8）＋软件版本（16）。定长字符串不足补零、超长截断，该选项不修改实际注册 SN。独立的固件叶子（`0x0002`）始终上报 `firmware_version`。旧 OAM `equipment_id` 仍可读取，但不进入这两种格式。与具体 OLT 的兼容性仍需实测。
+
+LuCI exposes `firmware_version` as the EPON Software version (1–127 ASCII characters, default `V2.0`) on the identity tab. The Compatibility tab contains the 38-byte switch (off by default). Vendor ID, CTC model code, hardware version and `software_version` (1–16 ASCII characters) appear there only when CTC and the switch are enabled. Hidden values are retained when switching back to 8 bytes. The two software-version settings populate independent responses.
+
+For CTC, the identity tab also exposes `chipset_id` (16 hex digits, leaf `0x0003`), independently of the 38-byte switch. Registration SN remains in Line settings; capability values retain the backend's fixed profile.
+
+LuCI 在「设备标识」中将 EPON 的 `firmware_version` 显示为「软件版本」（1–127 个 ASCII 字符，默认 `V2.0`）。「兼容设置」新增默认关闭的 38 字节开关；厂商 ID、CTC 型号代码、硬件版本及 `software_version`（1–16 个 ASCII 字符）均移入此处，仅在 CTC 且开关开启时显示。切回 8 字节时保留隐藏字段的存储值。两个软件版本输入项分别控制独立的应答。
+
+CTC 协议下，「设备标识」还可设置 `chipset_id`（16 个十六进制数字，叶子 `0x0003`），不依赖 38 字节开关。注册 SN 仍在「线路设置」中维护；设备能力值沿用后端固定配置。
+
+EPON Ethernet port count is fixed at four in the backend and has no LuCI editor or shipped UCI option. Legacy `ge_ports` options are ignored. Both CTC capability leaves (`0x0004` and `0x0007`) always report four ports; the port bitmap in `0x0004` is `0x0f`.
+
+EPON 以太网口数量在后端固定为 4，LuCI 不提供编辑入口，出厂 UCI 模板也不再提供此选项。旧配置中的 `ge_ports` 会被忽略。CTC 能力叶子 `0x0004`、`0x0007` 始终上报四口，`0x0004` 的端口位图固定为 `0x0f`。
 
 ## CLI
 

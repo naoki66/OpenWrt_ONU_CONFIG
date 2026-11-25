@@ -15,6 +15,7 @@ pub struct OamConfig {
     pub operator: String,
     pub ctc_oui: [u8; 3],
     pub ctc_versions: Vec<u8>,
+    pub ctc_identity_38: bool,
     /// Resolved vendor ID reported over OAM.
     pub vendor_id: Vec<u8>,
     vendor_id_override: Option<Vec<u8>>,
@@ -27,7 +28,6 @@ pub struct OamConfig {
     pub loid: Vec<u8>,
     pub(crate) loid_padding: LoidPadding,
     pub loid_password: Vec<u8>,
-    pub ge_ports: u8,
     pub active_serial_number: Option<[u8; 8]>,
 }
 
@@ -37,6 +37,7 @@ impl Default for OamConfig {
             operator: "ctc".to_owned(),
             ctc_oui: [0x11, 0x11, 0x11],
             ctc_versions: vec![0x21, 0x30],
+            ctc_identity_38: false,
             vendor_id: Vec::new(),
             vendor_id_override: None,
             model: b"AN75".to_vec(),
@@ -48,7 +49,6 @@ impl Default for OamConfig {
             loid: Vec::new(),
             loid_padding: LoidPadding::Leading,
             loid_password: Vec::new(),
-            ge_ports: 1,
             active_serial_number: None,
         }
     }
@@ -76,6 +76,7 @@ impl OamConfig {
 
     pub fn from_section(section: &Section) -> io::Result<Self> {
         let mut config = Self::default();
+        config.ctc_identity_38 = section.option("ctc_identity_38") == Some("1");
         config.loid_padding = LoidPadding::from_section(section, config.loid_padding);
         config.vendor_id_override = crate::runtime::vendor_id_override(section.option("vendor_id"));
 
@@ -112,11 +113,6 @@ impl OamConfig {
         {
             config.chipset_id = parse_hex_array(value.as_bytes(), "chipset_id")?;
         }
-        if let Some(value) = section.option("ge_ports").filter(|value| !value.is_empty()) {
-            config.ge_ports = value.parse::<u8>().map_err(|_| {
-                io::Error::new(io::ErrorKind::InvalidData, "ge_ports must be an integer")
-            })?;
-        }
 
         config.validate()?;
         Ok(config)
@@ -142,7 +138,22 @@ impl OamConfig {
         self.operator == "ctc"
     }
 
-    /// CTC leaf 0x0001 carries the active 8-byte registration serial.
+    /// Preserve the deployed 8-byte response unless composite identity is enabled.
+    pub fn onu_information(&self, source_mac: [u8; 6]) -> Vec<u8> {
+        if !self.ctc_identity_38 {
+            return self.onu_serial(source_mac).to_vec();
+        }
+
+        let mut information = Vec::with_capacity(38);
+        information.extend_from_slice(&fixed_width(&self.vendor_id, 4));
+        information.extend_from_slice(&fixed_width(&self.model, 4));
+        information.extend_from_slice(&source_mac);
+        information.extend_from_slice(&fixed_width(&self.hardware_version, 8));
+        information.extend_from_slice(&fixed_width(&self.software_version, 16));
+        information
+    }
+
+    /// The compatibility switch never changes the active registration serial.
     pub fn onu_serial(&self, source_mac: [u8; 6]) -> [u8; 8] {
         if let Some(serial) = self.active_serial_number {
             return serial;
@@ -316,6 +327,51 @@ mod tests {
         oam.resolve_identity(Some(b"GTKM\x10\x50\x2e\x88"));
 
         assert_eq!(oam.vendor_id, b"GTKM");
+        oam.ctc_identity_38 = true;
+        assert_eq!(&oam.onu_information([0; 6])[..4], b"GTKM");
+    }
+
+    #[test]
+    fn composite_identity_requires_explicit_opt_in() {
+        for (suffix, enabled) in [
+            ("", false),
+            ("\toption ctc_identity_38 ''\n", false),
+            ("\toption ctc_identity_38 '0'\n", false),
+            ("\toption ctc_identity_38 '1'\n", true),
+        ] {
+            let uci = PonConfig::parse(&format!("config oam 'test'\n{suffix}")).unwrap();
+            let mut config = OamConfig::from_section(uci.section("test", "oam").unwrap()).unwrap();
+            let serial = *b"HWTC1234";
+            config.active_serial_number = Some(serial);
+            config.resolve_identity(Some(&serial));
+            assert_eq!(config.ctc_identity_38, enabled);
+            assert_eq!(config.onu_information([0; 6]).len(), if enabled { 38 } else { 8 });
+            if !enabled {
+                assert_eq!(config.onu_information([0; 6]), b"HWTC1234");
+            }
+        }
+    }
+
+    #[test]
+    fn composite_identity_bounds_each_field_without_changing_registration_serial() {
+        let mut config = OamConfig::default();
+        config.active_serial_number = Some(*b"HWTC1234");
+        config.vendor_id = b"ABCDextra".to_vec();
+        config.model = b"MODEL".to_vec();
+        config.hardware_version = b"123456789".to_vec();
+        config.software_version = b"1234567890abcdefextra".to_vec();
+        let mac = [2, 3, 4, 5, 6, 7];
+
+        assert_eq!(config.onu_information(mac), b"HWTC1234");
+        config.ctc_identity_38 = true;
+        let mut expected = b"ABCDMODE".to_vec();
+        expected.extend_from_slice(&mac);
+        expected.extend_from_slice(b"123456781234567890abcdef");
+        assert_eq!(config.onu_information(mac), expected);
+        assert_eq!(config.onu_serial(mac), *b"HWTC1234");
+        config.ctc_identity_38 = false;
+        assert_eq!(config.onu_information(mac), b"HWTC1234");
+        assert_eq!(config.active_serial_number, Some(*b"HWTC1234"));
     }
 
     #[test]

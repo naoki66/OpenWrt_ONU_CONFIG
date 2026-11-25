@@ -36,6 +36,9 @@ const LEAF_ONU_CAPABILITIES_2: u16 = 0x0007;
 const LEAF_ONU_CAPABILITIES_3: u16 = 0x000c;
 const LEAF_VLAN: u16 = 0x0021;
 
+// The advertised four-port inventory is fixed, including for legacy UCI files.
+const ETHERNET_PORT_COUNT: u8 = 4;
+
 const SET_OK: u8 = 0x80;
 const BAD_PARAMETERS: u8 = 0x86;
 const NO_RESOURCE: u8 = 0x87;
@@ -487,7 +490,7 @@ impl CtcSession {
         }
 
         match leaf {
-            LEAF_ONU_SN if object.is_none() => Ok(config.onu_serial(source_mac).to_vec()),
+            LEAF_ONU_SN if object.is_none() => Ok(config.onu_information(source_mac)),
             LEAF_FIRMWARE_VERSION if object.is_none() => {
                 Ok(config.firmware_version.iter().copied().take(127).collect())
             }
@@ -495,8 +498,8 @@ impl CtcSession {
             LEAF_ONU_CAPABILITIES_1 if object.is_none() => {
                 let mut value = vec![0; 26];
                 value[0] = 0x01;
-                value[1] = config.ge_ports;
-                for port in 0..config.ge_ports.min(64) {
+                value[1] = ETHERNET_PORT_COUNT;
+                for port in 0..ETHERNET_PORT_COUNT {
                     value[2 + 7 - (port as usize / 8)] |= 1 << (port % 8);
                 }
                 value[21] = 8;
@@ -511,7 +514,7 @@ impl CtcSession {
                 value.extend_from_slice(&1u32.to_be_bytes());
                 value.extend_from_slice(&[0, 0, 1, 0, 1]);
                 value.extend_from_slice(&0u32.to_be_bytes());
-                value.extend_from_slice(&(config.ge_ports as u16).to_be_bytes());
+                value.extend_from_slice(&(ETHERNET_PORT_COUNT as u16).to_be_bytes());
                 Ok(value)
             }
             LEAF_ONU_CAPABILITIES_3 if object.is_none() => Ok(vec![0, 0, 1]),
@@ -725,6 +728,73 @@ mod tests {
             assert_eq!(&outcome.response[12..16], &[0xc7, 0, 2, 4]);
             assert_eq!(&outcome.response[16..20], if configured { b"V4.0" } else { b"V2.0" });
             assert_eq!(&outcome.response[20..], &[0]);
+        }
+    }
+
+    #[test]
+    fn composite_identity_get_encodes_38_bytes_and_independent_firmware() {
+        for (suffix, vendor, model, hardware, software) in [
+            ("", "HWTC", "AN75", "V2.0", "V2.0"),
+            ("\toption vendor_id 'ABCD'\n\toption model 'TEST'\n\toption hardware_version 'H1'\n\toption software_version 'S2'\n",
+             "ABCD", "TEST", "H1", "S2"),
+        ] {
+            let input = format!("config oam 'test'\n\toption ctc_identity_38 '1'\n\toption firmware_version 'F3'\n{suffix}");
+            let uci = crate::config::PonConfig::parse(&input).unwrap();
+            let mut config = OamConfig::from_section(uci.section("test", "oam").unwrap()).unwrap();
+            let serial = *b"HWTC\xa0\x42\xf6\xad";
+            config.active_serial_number = Some(serial);
+            config.resolve_identity(Some(&serial));
+            let mac = [0x02, 0x11, 0x22, 0x33, 0x44, 0x55];
+            let mut expected = vec![0xc7, 0, 1, 38];
+            expected.extend_from_slice(vendor.as_bytes());
+            expected.extend_from_slice(model.as_bytes());
+            expected.extend_from_slice(&mac);
+            let mut hardware_bytes = [0; 8];
+            hardware_bytes[..hardware.len()].copy_from_slice(hardware.as_bytes());
+            expected.extend_from_slice(&hardware_bytes);
+            let mut software_bytes = [0; 16];
+            software_bytes[..software.len()].copy_from_slice(software.as_bytes());
+            expected.extend_from_slice(&software_bytes);
+            expected.extend_from_slice(&[0xc7, 0, 2, 2, b'F', b'3', 0]);
+            let mut session = authenticated_session(&config);
+            let request = [0xc7, 0, 1, 0xc7, 0, 2, 0];
+            assert_eq!(session.handle_get(&request, &config, mac).unwrap().response, expected);
+
+            config.ctc_identity_38 = false;
+            let mut expected = vec![0xc7, 0, 1, 8];
+            expected.extend_from_slice(&serial);
+            expected.extend_from_slice(&[0xc7, 0, 2, 2, b'F', b'3', 0]);
+            assert_eq!(session.handle_get(&request, &config, mac).unwrap().response, expected);
+            assert_eq!(config.active_serial_number, Some(serial));
+        }
+    }
+
+    #[test]
+    fn capabilities_get_always_reports_four_ports_ignoring_legacy_overrides() {
+        for suffix in [
+            "",
+            "\toption ge_ports ''\n",
+            "\toption ge_ports '4'\n",
+            "\toption ge_ports '1'\n",
+            "\toption ge_ports '64'\n",
+            "\toption ge_ports 'invalid'\n",
+        ] {
+            let input = format!("config oam 'test'\n{suffix}");
+            let uci = crate::config::PonConfig::parse(&input).unwrap();
+            let config = OamConfig::from_section(uci.section("test", "oam").unwrap()).unwrap();
+            let mut session = authenticated_session(&config);
+            let outcome = session
+                .handle_get(&[0xc7, 0, 4, 0xc7, 0, 7, 0], &config, [0; 6])
+                .unwrap();
+
+            assert_eq!(&outcome.response[..4], &[0xc7, 0, 4, 26]);
+            let capabilities_1 = &outcome.response[4..30];
+            assert_eq!(capabilities_1[1], 4);
+            assert_eq!(&capabilities_1[2..10], &[0, 0, 0, 0, 0, 0, 0, 0x0f]);
+            assert_eq!(&outcome.response[30..34], &[0xc7, 0, 7, 15]);
+            let capabilities_2 = &outcome.response[34..49];
+            assert_eq!(&capabilities_2[13..15], &[0, 4]);
+            assert_eq!(&outcome.response[49..], &[0]);
         }
     }
 

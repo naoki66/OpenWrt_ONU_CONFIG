@@ -1830,6 +1830,12 @@ msgstr "EPON 设置"
 msgid "CTC model code"
 msgstr "CTC 型号代码"
 
+msgid "38-byte ONU information"
+msgstr "38 字节设备信息"
+
+msgid "Disabled: report the actual 8-byte registration SN. Enabled: report vendor ID, model, MAC address, and hardware/software versions."
+msgstr "关闭时上报实际的 8 字节注册 SN；开启后上报厂商标识符、型号代码、MAC 地址及硬件和软件版本。"
+
 msgid "OAM protocol"
 msgstr "OAM 协议"
 

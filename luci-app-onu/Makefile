@@ -220,7 +220,11 @@ PKG_VERSION:=0.1.0
 # 63: enforce identity field limits and preserve contextual translations.
 # 64: size dropdowns and text inputs separately within responsive cards.
 # 65: remove IPTV status details and keep its enable flag in service settings.
-PKG_RELEASE:=65
+# 66: regroup EPON identity fields, hide the Ethernet port count and expose
+#     the wire-backed firmware version as Software version.
+# 67: opt in to 38-byte CTC ONU information and gate its compatibility fields.
+# 68: move chipset ID to the EPON identity tab; keep Ethernet count hidden.
+PKG_RELEASE:=68
 
 PKG_LICENSE:=Apache-2.0 GPL-2.0-only
 

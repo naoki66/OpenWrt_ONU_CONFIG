@@ -33,10 +33,9 @@ pub use self::config::OamConfig;
 pub fn run_agent(interface: &str, mut config: OamConfig, control_socket: &Path) -> io::Result<()> {
     let source_mac = parent_interface_mac(interface)?;
     /*
-     * The vendor code follows the serial number the line registers with. A
-     * driver that cannot report one leaves the identity at its own default
-     * instead of stopping the agent. CTC leaf 0x0001 uses that vendor prefix
-     * alongside the configured model, control-interface MAC and HW/SW versions.
+     * The default CTC response preserves the active registration serial.
+     * The optional 38-byte response reports a separate vendor ID, model,
+     * parent-interface MAC and HW/SW versions without changing that serial.
      */
     let serial = match active_serial(interface) {
         Ok(serial) => serial,
@@ -48,6 +47,10 @@ pub fn run_agent(interface: &str, mut config: OamConfig, control_socket: &Path) 
     config.active_serial_number = serial;
     let mut serial = serial;
     config.resolve_identity(serial.as_ref());
+    println!(
+        "OAM ONU information format: {} bytes",
+        if config.ctc_identity_38 { 38 } else { 8 }
+    );
     println!(
         "OAM identity: hardware_version={} software_version={} firmware_version={}",
         String::from_utf8_lossy(&config.hardware_version),

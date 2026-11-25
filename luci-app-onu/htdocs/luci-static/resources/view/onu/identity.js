@@ -85,14 +85,15 @@ function validateSerialNumber(sectionId, value) {
 	return _('Use 16 hexadecimal digits or VEND followed by 8 hexadecimal digits.');
 }
 
-function addVendorId(section) {
-	var option = section.taboption('identity', form.Value, 'vendor_id', _('Vendor ID'));
+function addVendorId(section, tab) {
+	var option = section.taboption(tab || 'identity', form.Value, 'vendor_id', _('Vendor ID'));
 
 	option.rmempty = true;
 	option.placeholder = _('From serial number');
 	option.validate = asciiLength(4, 4);
 	option.description = _('Leave empty to derive from the PON serial number; fallback: ZTEG.');
 	limitAscii(option, 4, 4);
+	return option;
 }
 
 function addIdentityVersion(section, name, label, width, tab) {
@@ -103,6 +104,12 @@ function addIdentityVersion(section, name, label, width, tab) {
 	option.validate = asciiLength(1, width);
 	option.description = _('Default: V2.0.');
 	limitAscii(option, 1, width);
+	return option;
+}
+
+function requireCompositeIdentity(option) {
+	option.depends({ operator: 'ctc', ctc_identity_38: '1' });
+	return option;
 }
 
 function limitAscii(option, minimum, maximum) {
@@ -794,31 +801,33 @@ return view.extend({
 		configureLoidPadding(o);
 		o.depends('operator', 'ctc');
 
-		addVendorId(s);
+		o = s.taboption('compatibility', form.Flag, 'ctc_identity_38', _('38-byte ONU information'));
+		o.default = '0';
+		o.rmempty = false;
+		o.depends('operator', 'ctc');
+		o.description = _('Disabled: report the actual 8-byte registration SN. Enabled: report vendor ID, model, MAC address, and hardware/software versions.');
+
+		requireCompositeIdentity(addVendorId(s, 'compatibility'));
 
 		o = s.taboption('compatibility', form.Value, 'model', _('CTC model code'));
 		o.rmempty = true;
+		o.placeholder = 'AN75';
 		o.validate = asciiLength(4, 4);
 		limitAscii(o, 4, 4);
+		requireCompositeIdentity(o);
 
-		o = s.taboption('compatibility', form.Value, 'equipment_id', _('Equipment ID'));
-		o.rmempty = true;
-		o.validate = asciiLength(1, 16);
-		limitAscii(o, 1, 16);
-
-		addIdentityVersion(s, 'hardware_version', _('Hardware version'), 8, 'compatibility');
-		addIdentityVersion(s, 'software_version', _('Software version'), 16, 'compatibility');
-		addIdentityVersion(s, 'firmware_version', _('Firmware version'), 127);
+		requireCompositeIdentity(addIdentityVersion(s, 'hardware_version', _('Hardware version'), 8, 'compatibility'));
+		requireCompositeIdentity(addIdentityVersion(s, 'software_version', _('Software version'), 16, 'compatibility'));
+		/* Keep the wire-backed firmware_version key for existing configurations. */
+		addIdentityVersion(s, 'firmware_version', _('Software version'), 127);
 
 		o = s.taboption('identity', form.Value, 'chipset_id', _('Chipset ID'));
 		o.rmempty = true;
+		o.placeholder = '0000758100000000';
 		o.validate = validateChipsetId;
 		o.description = _('16 hexadecimal digits.');
+		o.depends('operator', 'ctc');
 		onuFields.limit(o, 16);
-
-		o = s.taboption('identity', form.Value, 'ge_ports', _('Ethernet port count'));
-		o.default = '1';
-		o.datatype = 'range(1,64)';
 
 		/*
 		 * The board flash half of the page. It is built as form sections rather
