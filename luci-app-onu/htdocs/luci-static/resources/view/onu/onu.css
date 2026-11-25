@@ -1,5 +1,5 @@
 /* Older Argon versions still get menu icons while visiting an ONU page. */
-@import url("../../menu.d/onu.css?v=20261124b");
+@import url("../../menu.d/onu.css?v=20261125p");
 
 /*
  * SPDX-License-Identifier: Apache-2.0
@@ -1290,6 +1290,19 @@
 	width: var(--onu-field-width);
 	inline-size: var(--onu-field-width);
 	min-width: 0;
+	max-width: 100%;
+	box-sizing: border-box;
+}
+
+/* LuCI's touch renderer sets inline left/right offsets to span the viewport.
+ * With Argon's persistent iPad sidebar, the option labels then sit behind the
+ * sidebar. Keep this list aligned with its control on touch and desktop alike.
+ * !important overrides only those two offsets written by ui.Dropdown. */
+.onu-settings .cbi-dropdown[open] > ul.dropdown {
+	left: 0 !important;
+	right: auto !important;
+	width: 100%;
+	min-width: 100%;
 	max-width: 100%;
 	box-sizing: border-box;
 }

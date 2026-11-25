@@ -21,7 +21,7 @@ var STYLESHEET = 'view/onu/onu.css';
  * onu.css changes (the built package gets a new URL with every release anyway,
  * this is what makes the incremental work visible before that).
  */
-var STYLESHEET_REV = '20261125n';
+var STYLESHEET_REV = '20261125p';
 
 /*
  * The pace lives in the helper, not here, and it is deliberately slow: a BRAS

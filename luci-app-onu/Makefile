@@ -224,9 +224,16 @@ PKG_VERSION:=0.1.0
 #     the wire-backed firmware version as Software version.
 # 67: opt in to 38-byte CTC ONU information and gate its compatibility fields.
 # 68: move chipset ID to the EPON identity tab; keep Ethernet count hidden.
-PKG_RELEASE:=68
+# 69: preserve menu icon CSS during packaging and keep touch LAN choices
+#     beside their control instead of underneath Argon's sidebar.
+PKG_RELEASE:=69
 
 PKG_LICENSE:=Apache-2.0 GPL-2.0-only
+
+# The LuCI CSSTidy 1.3 host tool drops @supports blocks, including the menu
+# icon pseudo-elements, and corrupts modern selectors in onu.css. Ship both
+# stylesheets verbatim even when CONFIG_LUCI_CSSTIDY is enabled globally.
+LUCI_MINIFY_CSS:=0
 
 # Scripts under root/usr/libexec and root/etc/init.d must keep their executable
 # bit - 0755 in git. luci.mk copies root/ with $(CP), which preserves the mode,
