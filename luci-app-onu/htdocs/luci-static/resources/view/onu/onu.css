@@ -429,12 +429,9 @@
 	color: var(--muted-text, #626f80);
 }
 
-/* Diagnostic actions live inside the PON line card as one row: the framework
- * toggle on the left, download / restart on the right. The card has no padding
- * of its own, so the block carries one inset for breathing room on every side.
- * The toggle's .cbi-value is a framework node moved here intact; within this
- * bar only its visual layout is flattened - label left, box beside it, and its
- * description suppressed because that text is repeated in the note below. */
+/* Keep the capture setting above a separate block of immediate actions.
+ * The framework toggle moves intact; its description is shown once below it.
+ * One inset aligns labels, explanations and buttons with the card content. */
 .onu-debug-actions {
 	min-width: 0;
 	max-width: 100%;
@@ -444,11 +441,12 @@
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	justify-content: space-between;
+	justify-content: flex-start;
 	gap: var(--control-gap, 0.5rem) var(--field-gap, 1rem);
 }
 .onu-debug-bar > .cbi-value {
 	flex: 0 1 auto;
+	flex-direction: row;
 	width: auto;
 	min-width: 0;
 	padding: 0;
@@ -464,21 +462,34 @@
 }
 .onu-debug-bar > .cbi-value > .cbi-value-field {
 	flex: 0 1 auto;
+	width: auto;
 }
 .onu-debug-bar > .cbi-value .cbi-value-description {
 	display: none;
 }
-.onu-debug-bar > .cbi-page-actions {
+.onu-debug-tools {
+	display: grid;
+	gap: var(--control-gap, 0.5rem);
+	margin-block-start: var(--field-gap, 1rem);
+	padding-block-start: var(--field-gap, 1rem);
+	border-block-start: 1px solid var(--border-muted, #e9ecef);
+}
+.onu-debug-tools > .cbi-page-actions {
+	justify-content: flex-start;
 	padding: 0;
 }
-.onu-debug-bar > .cbi-page-actions > .cbi-button {
+.onu-debug-tools > .cbi-page-actions > .cbi-button {
 	flex: 0 1 auto;
 }
-.onu-debug-note {
-	margin-block-start: 0.5rem;
+.onu-debug-actions .onu-debug-note {
+	margin: 0.5rem 0 0;
+	padding: 0;
 	font-size: 0.75rem;
 	line-height: 1.5;
 	color: var(--muted-text, #626f80);
+}
+.onu-debug-tools > .onu-debug-note {
+	margin: 0;
 }
 
 .onu-tags {

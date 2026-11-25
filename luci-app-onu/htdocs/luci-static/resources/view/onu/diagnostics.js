@@ -21,7 +21,7 @@ var STYLESHEET = 'view/onu/onu.css';
  * onu.css changes (the built package gets a new URL with every release anyway,
  * this is what makes the incremental work visible before that).
  */
-var STYLESHEET_REV = '20261125m';
+var STYLESHEET_REV = '20261125n';
 
 /*
  * The pace lives in the helper, not here, and it is deliberately slow: a BRAS
@@ -181,7 +181,7 @@ return view.extend({
 	handleRestart: function() {
 		var button = document.getElementById('pon-debug-restart');
 
-		if (!window.confirm(_('The PON line and OMCI/OAM interfaces will be stopped and restarted. Continue?')))
+		if (!window.confirm(_('Restart the PON link and OMCI/OAM interfaces? Service will be briefly interrupted.')))
 			return;
 
 		button.disabled = true;
@@ -481,7 +481,7 @@ return view.extend({
 	},
 
 	/*
-	 * Refresh the dial card and the VLAN scan status chips from one snapshot.
+	 * Refresh the dial diagnosis and its WAN status chips from one snapshot.
 	 */
 	fetchContext: function() {
 		var self = this;
@@ -603,6 +603,16 @@ return view.extend({
 	},
 
 	renderDialDiagnosis: function() {
+		var makeChip = function(label) {
+			return E('span', { 'class': 'onu-scan__chip' }, [
+				E('span', { 'class': 'onu-scan__chip-label' }, label),
+				E('span', { 'class': 'onu-scan__chip-value' }, '—')
+			]);
+		};
+
+		this.ctxService = makeChip(_('Service'));
+		this.ctxTraffic = makeChip(_('Traffic'));
+		this.ctxRoute = makeChip(_('Route'));
 		this.dialStatus = E('strong', {}, _('Reading WAN status…'));
 		this.dialAdvice = E('p', { 'class': 'onu-scan__note' });
 		this.dialEvidence = E('p', { 'class': 'onu-scan__meta' });
@@ -615,6 +625,9 @@ return view.extend({
 		return E('div', { 'class': 'cbi-section onu-scan', 'id': 'pon-pppoe-diagnosis' }, [
 			E('h3', { 'data-onu-icon': 'scan-line' }, _('PPPoE dial diagnosis')),
 			E('p', { 'class': 'cbi-section-descr' }, _('Reads WAN status and recent dial logs without reconnecting.')),
+			E('div', { 'class': 'onu-scan__ctx' }, [
+				this.ctxService, this.ctxTraffic, this.ctxRoute
+			]),
 			E('div', { 'role': 'status', 'aria-live': 'polite' }, [
 				this.dialStatus, this.dialAdvice, this.dialEvidence
 			]),
@@ -703,7 +716,7 @@ return view.extend({
 		}
 		else if (data.state === 'idle') {
 			this.scanStat.textContent = '';
-			this.scanSummary.textContent = _('No scan has been run since the last boot.');
+			this.scanSummary.textContent = _('No scan has run yet. Select a range, then start a scan.');
 			this.scanSummary.classList.remove('onu-scan__summary--error');
 		}
 		else {
@@ -728,13 +741,14 @@ return view.extend({
 		this.scanHits.replaceChildren.apply(this.scanHits, this.renderHitRows(hits));
 		this.scanHitsWrap.setAttribute('aria-rowcount', String(hits.length + 1));
 		this.scanHitsWrap.style.display = hits.length ? '' : 'none';
-		this.scanEmpty.style.display = hits.length ? 'none' : '';
+		this.scanEmpty.style.display = !hits.length &&
+			(running || data.state === 'done' || data.state === 'stopped') ? '' : 'none';
 
 		/* The "absence is not proof" caveat only belongs to a finished sweep:
 		 * while it runs, an empty list just means it has not got there yet. */
 		this.scanEmpty.textContent = running
 			? _('No answer yet.')
-			: _('No response. VLANs not provisioned by the OLT may not answer.');
+			: _('No reply received. The VLAN may not be provisioned, or the upstream device may not respond.');
 
 		this.scanObserved.replaceChildren.apply(this.scanObserved, this.renderObservedRows(observed));
 		this.scanObservedRow.style.display = observed.length ? '' : 'none';
@@ -858,17 +872,6 @@ return view.extend({
 		this.scanObservedEmpty = E('p', { 'class': 'onu-scan__meta', 'style': 'display:none' },
 			_('No traffic observed. Turn on the set-top box or change channel, then try again.'));
 
-		var makeChip = function(label) {
-			return E('span', { 'class': 'onu-scan__chip' }, [
-				E('span', { 'class': 'onu-scan__chip-label' }, label),
-				E('span', { 'class': 'onu-scan__chip-value' }, '—')
-			]);
-		};
-
-		this.ctxService = makeChip(_('Service'));
-		this.ctxTraffic = makeChip(_('Traffic'));
-		this.ctxRoute = makeChip(_('Route'));
-
 		this.scanStart = E('button', {
 			'class': 'cbi-button cbi-button-action',
 			'id': 'pon-vlan-scan-start',
@@ -889,26 +892,22 @@ return view.extend({
 				E('span', { 'class': 'pull-right' }, this.scanBadge)
 			]),
 			E('p', { 'class': 'cbi-section-descr' },
-				_('Discover service VLANs without submitting account credentials.')),
-
-			E('div', { 'class': 'onu-scan__ctx' }, [
-				this.ctxService, this.ctxTraffic, this.ctxRoute
-			]),
+				_('Find VLANs with PPPoE or DHCP replies without submitting an internet account or password.')),
 
 			row(_('Range'), [
-				option('radio', null, 'common', _('Common operator VLANs'), true),
+				option('radio', null, 'common', _('Common VLANs (recommended)'), true),
 				option('radio', null, 'full', _('Full range 1-4094')),
 				option('radio', null, 'custom', _('Custom')),
 				rangeInputs
-			], _('Start with common VLANs. A full scan may take hours; frequent scans may trigger ISP rate limits.')),
+			], _('Try common VLANs first. Scanning all VLANs may take hours; frequent scans may trigger ISP rate limits.')),
 
 			row(_('Probes'), [
 				option('checkbox', 'pon-vlan-scan-pppoe', null, _('PPPoE discovery'), true),
-				option('checkbox', 'pon-vlan-scan-dhcp', null, _('DHCP request'), true)
-			], _('Enable DHCP probing for IPoE service.')),
+				option('checkbox', 'pon-vlan-scan-dhcp', null, _('DHCP probe'), true)
+			], _('Use PPPoE for dial-up service and DHCP for IPoE. Both may be selected.')),
 
 			row(_('Also probe'), [
-				option('checkbox', 'pon-vlan-scan-untagged', null, _('Untagged uplink'), true),
+				option('checkbox', 'pon-vlan-scan-untagged', null, _('Untagged service'), true),
 				option('checkbox', 'pon-vlan-scan-inuse', null, _('Include the VLAN in use'))
 			], _('Untagged probing uses PPPoE only. The active VLAN is skipped by default.')),
 
@@ -956,20 +955,18 @@ return view.extend({
 
 		ensureStylesheet();
 
-		m = new form.Map('airoha-pon-debug', _('Network diagnostics'),
+		m = new form.Map('airoha-pon-debug', _('PON diagnostics'),
 			_('Inspect connectivity, discover VLANs and collect diagnostic data.'));
 		m.chain('pon');
 		m.readonly = !L.hasViewPermission();
 
 		this.map = m;
 
-		s = m.section(form.NamedSection, 'capture', 'capture', _('PON diagnostics'));
-
-
+		s = m.section(form.NamedSection, 'capture', 'capture', _('Link diagnostics'));
 		o = s.option(form.Flag, 'enabled', _('Packet capture'));
 		o.default = o.disabled;
 		o.rmempty = false;
-		o.description = _('Enabling capture restarts the PON link and briefly interrupts service.');
+		o.description = _('Save and apply to enable capture. This restarts the PON link and briefly interrupts service.');
 
 		return m.render().then(L.bind(function(map) {
 			map.classList.add('onu-settings');
@@ -983,35 +980,36 @@ return view.extend({
 			if (ponH3)
 				ponH3.setAttribute('data-onu-icon', 'radio-tower');
 
-			/* One operation bar: the debug toggle on the left, the two actions
-			 * on the right. The toggle is the framework-rendered .cbi-value; move
-			 * that whole node (bindings travel with it) into the bar and let CSS
-			 * lay its label / checkbox / note out horizontally. The package note
-			 * is appended as small print underneath. */
+			/* Keep the framework toggle and its bindings intact. Its apply note
+			 * stays next to the setting; package contents and immediate actions
+			 * form a separate block below it. */
 			if (ponSection) {
 				var enableField = ponCard && ponCard.querySelector('.cbi-value[data-name="enabled"]');
 				var enableDesc = enableField && enableField.querySelector('.cbi-value-description');
 				var bar = E('div', { 'class': 'onu-debug-actions' }, [
-					E('div', { 'class': 'onu-debug-bar' }, [
-						enableField,
+					E('div', { 'class': 'onu-debug-bar' }, [ enableField ]),
+					E('p', { 'class': 'onu-debug-note' },
+						enableDesc ? enableDesc.textContent : ''),
+					E('div', { 'class': 'onu-debug-tools' }, [
+						E('p', { 'class': 'onu-debug-note' },
+							_('Export PON status, system logs and network configuration, including any saved packet captures.')),
 						E('div', { 'class': 'cbi-page-actions' }, [
 							E('button', {
+								'type': 'button',
 								'class': 'cbi-button cbi-button-action',
 								'id': 'pon-debug-download',
 								'disabled': m.readonly || null,
 								'click': ui.createHandlerFn(this, 'handleDownload')
-							}, _('Download diagnostic package')),
+							}, _('Export diagnostic package')),
 							E('button', {
+								'type': 'button',
 								'class': 'cbi-button cbi-button-negative',
 								'id': 'pon-debug-restart',
 								'disabled': m.readonly || null,
 								'click': ui.createHandlerFn(this, 'handleRestart')
-							}, _('Restart PON line'))
+							}, _('Restart link'))
 						])
-					]),
-					E('p', { 'class': 'onu-debug-note' },
-						(enableDesc && enableDesc.textContent ? enableDesc.textContent + ' ' : '') +
-						_('The package contains raw packet captures, PON state, system logs and network configuration.'))
+					])
 				]);
 
 				ponSection.appendChild(bar);

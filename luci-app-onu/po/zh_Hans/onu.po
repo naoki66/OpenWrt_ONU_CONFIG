@@ -43,8 +43,8 @@ msgstr "已应用"
 msgid "Custom"
 msgstr "自定义"
 
-msgid "DHCP request"
-msgstr "DHCP 请求"
+msgid "DHCP probe"
+msgstr "DHCP 探测"
 
 msgid "DHCP server answered"
 msgstr "有 DHCP 服务器应答"
@@ -62,7 +62,7 @@ msgid "IGMP upstream VLAN"
 msgstr "IGMP 上行 VLAN"
 
 msgid "Include the VLAN in use"
-msgstr "含当前在用 VLAN"
+msgstr "包含当前上网 VLAN"
 
 msgid "IPTV"
 msgstr "IPTV"
@@ -70,8 +70,8 @@ msgstr "IPTV"
 msgid "Lease %s offered"
 msgstr "分配到地址 %s"
 
-msgid "No scan has been run since the last boot."
-msgstr "本次启动后尚未探测。"
+msgid "No scan has run yet. Select a range, then start a scan."
+msgstr "尚未探测。选择范围后，点击“开始探测”。"
 
 msgid "No VLAN tag"
 msgstr "不带 VLAN 标签"
@@ -89,7 +89,7 @@ msgid "Probe"
 msgstr "探测方式"
 
 msgid "Probed uplink: %s"
-msgstr "探测的上行口：%s"
+msgstr "探测接口：%s"
 
 msgid "Probes"
 msgstr "探测协议"
@@ -104,13 +104,13 @@ msgid "Scan failed: %s"
 msgstr "探测失败：%s"
 
 msgid "Scan finished: %s VLANs checked in %s, %s answers."
-msgstr "探测完成：共探测 %s 个 VLAN，用时 %s，%s 处应答。"
+msgstr "探测完成：已检查 %s 个 VLAN，耗时 %s，收到 %s 条应答。"
 
 msgid "Scan is starting."
-msgstr "探测即将开始。"
+msgstr "正在启动探测…"
 
 msgid "Scan stopped after %s of %s VLANs, %s answers."
-msgstr "探测已停止：完成 %s / %s 个 VLAN，%s 处应答。"
+msgstr "探测已停止：已检查 %s / %s 个 VLAN，收到 %s 条应答。"
 
 msgid "Server %s"
 msgstr "服务器 %s"
@@ -151,8 +151,8 @@ msgstr "模式未知"
 msgid "Untagged"
 msgstr "无标签"
 
-msgid "Untagged uplink"
-msgstr "无标签上行"
+msgid "Untagged service"
+msgstr "无标签业务"
 
 msgid "Use as internet VLAN"
 msgstr "用作上网 VLAN"
@@ -164,7 +164,7 @@ msgid "VLAN"
 msgstr "VLAN"
 
 msgid "VLAN %s is skipped because the internet service already uses it."
-msgstr "VLAN %s 已跳过：上网业务正在使用它。"
+msgstr "已跳过当前上网 VLAN %s；如需探测，请勾选“包含当前上网 VLAN”。"
 
 msgid "VLAN %s was filled in from the VLAN detection result. Check the remaining fields and save."
 msgstr "VLAN %s 已从探测结果填入，请确认其余字段后保存。"
@@ -190,8 +190,8 @@ msgstr "PON 线路已停止"
 msgid "Authentication"
 msgstr "认证"
 
-msgid "Download diagnostic package"
-msgstr "下载诊断包"
+msgid "Export diagnostic package"
+msgstr "导出诊断包"
 
 msgid "PON restart completed."
 msgstr "PON 已重启。"
@@ -199,8 +199,8 @@ msgstr "PON 已重启。"
 msgid "PON restart failed."
 msgstr "PON 重启失败。"
 
-msgid "Restart PON line"
-msgstr "重启 PON 线路"
+msgid "Restart link"
+msgstr "重启链路"
 
 msgid "Same as multicast traffic"
 msgstr "与组播流量相同"
@@ -208,11 +208,11 @@ msgstr "与组播流量相同"
 msgid "IPTV service VLAN"
 msgstr "IPTV 业务 VLAN"
 
-msgid "The package contains raw packet captures, PON state, system logs and network configuration."
-msgstr "诊断包包含原始抓包、PON 状态、系统日志和网络配置。"
+msgid "Export PON status, system logs and network configuration, including any saved packet captures."
+msgstr "导出 PON 状态、系统日志和网络配置，并附带已有的抓包文件。"
 
-msgid "The PON line and OMCI/OAM interfaces will be stopped and restarted. Continue?"
-msgstr "PON 线路和 OMCI/OAM 接口将被停止并重新启动。是否继续？"
+msgid "Restart the PON link and OMCI/OAM interfaces? Service will be briefly interrupted."
+msgstr "将重启 PON 链路及 OMCI/OAM 接口，业务会短暂中断。是否继续？"
 
 msgid "Unable to create diagnostic package: %s"
 msgstr "无法生成诊断包：%s"
@@ -1493,8 +1493,8 @@ msgstr "模块电压/电流"
 msgid "Scan stopped: %s"
 msgstr "探测已停止：%s"
 
-msgid "Common operator VLANs"
-msgstr "运营商常见 VLAN"
+msgid "Common VLANs (recommended)"
+msgstr "常用 VLAN（推荐）"
 
 msgid "%d multicast"
 msgstr "组播 %d"
@@ -1518,7 +1518,7 @@ msgid "Preparing the scan."
 msgstr "正在准备探测。"
 
 msgid "No answer yet."
-msgstr "暂无应答。"
+msgstr "正在探测，暂未收到应答。"
 
 msgid "Observed"
 msgstr "下行观察"
@@ -1785,7 +1785,7 @@ msgstr "校准数据"
 msgid "Default: V2.0."
 msgstr "默认 V2.0。"
 
-msgid "Overview"
+msgid "Status overview"
 msgstr "状态概览"
 
 msgid "Internet settings"
@@ -1797,8 +1797,8 @@ msgstr "IPTV 设置"
 msgid "Voice settings"
 msgstr "语音设置"
 
-msgid "Network diagnostics"
-msgstr "网络诊断"
+msgid "PON diagnostics"
+msgstr "PON诊断"
 
 msgid "Identity settings"
 msgstr "身份设置"
@@ -2055,29 +2055,29 @@ msgstr "规则用 | 分隔；留空使用服务器规则。"
 msgid "Inspect connectivity, discover VLANs and collect diagnostic data."
 msgstr "检查连接、探测 VLAN 并导出诊断信息。"
 
-msgid "Enabling capture restarts the PON link and briefly interrupts service."
-msgstr "启用抓包将重启 PON 链路并短暂中断业务。"
+msgid "Save and apply to enable capture. This restarts the PON link and briefly interrupts service."
+msgstr "启用抓包需保存并应用，期间会重启 PON 链路并短暂中断业务。"
 
 msgid "Packet capture"
-msgstr "报文抓取"
+msgstr "报文抓包"
 
-msgid "PON diagnostics"
+msgid "Link diagnostics"
 msgstr "链路诊断"
 
-msgid "Discover service VLANs without submitting account credentials."
-msgstr "探测业务 VLAN，不提交账号凭据。"
+msgid "Find VLANs with PPPoE or DHCP replies without submitting an internet account or password."
+msgstr "查找有 PPPoE 或 DHCP 应答的 VLAN，不提交上网账号和密码。"
 
-msgid "Start with common VLANs. A full scan may take hours; frequent scans may trigger ISP rate limits."
-msgstr "建议先探测常用 VLAN；全量探测可能耗时数小时，频繁探测可能触发运营商限速。"
+msgid "Try common VLANs first. Scanning all VLANs may take hours; frequent scans may trigger ISP rate limits."
+msgstr "建议先选常用 VLAN；探测全部 VLAN 可能耗时数小时，频繁探测可能触发运营商限速。"
 
-msgid "Enable DHCP probing for IPoE service."
-msgstr "IPoE 业务请勾选 DHCP 探测。"
+msgid "Use PPPoE for dial-up service and DHCP for IPoE. Both may be selected."
+msgstr "拨号业务选 PPPoE，自动获取地址（IPoE）选 DHCP；可同时勾选。"
 
 msgid "Untagged probing uses PPPoE only. The active VLAN is skipped by default."
-msgstr "无标签仅探测 PPPoE，默认跳过当前在用 VLAN。"
+msgstr "无标签业务仅探测 PPPoE；默认跳过当前上网 VLAN。"
 
-msgid "No response. VLANs not provisioned by the OLT may not answer."
-msgstr "暂无应答，OLT 未下发的 VLAN 可能无法响应。"
+msgid "No reply received. The VLAN may not be provisioned, or the upstream device may not respond."
+msgstr "未收到应答，可能是 VLAN 未开通，或上联设备未响应。"
 
 msgid "Tags are listed outer / inner. Observed traffic does not confirm service availability."
 msgstr "标签按外层 / 内层显示；观测到流量不代表业务可用。"

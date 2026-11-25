@@ -9,7 +9,7 @@
 'require view.onu.mode as ponMode';
 
 var STYLESHEET = 'view/onu/onu.css';
-var STYLESHEET_REV = '20261125m';
+var STYLESHEET_REV = '20261125n';
 
 /*
  * The PON views follow luci-theme-argon: cards, tables, buttons and the type
@@ -1419,7 +1419,7 @@ return view.extend({
 		}, '');
 		var lastFault = '';
 		var root = E('div', { 'class': 'cbi-map' }, [
-			E('h2', { 'data-onu-icon': 'activity' }, _('Overview')),
+			E('h2', { 'data-onu-icon': 'activity' }, _('Status overview')),
 			E('div', { 'class': 'cbi-map-descr' },
 				_('Live PON line status, optical readings and registration details reported by the ONU.')),
 			live,

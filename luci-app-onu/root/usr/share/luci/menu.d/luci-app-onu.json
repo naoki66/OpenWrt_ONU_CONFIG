@@ -7,7 +7,7 @@
 		}
 	},
 	"admin/onu/status": {
-		"title": "Overview",
+		"title": "Status overview",
 		"order": 10,
 		"action": {
 			"type": "view",
@@ -59,7 +59,7 @@
 		}
 	},
 	"admin/onu/diagnostics": {
-		"title": "Network diagnostics",
+		"title": "PON diagnostics",
 		"order": 50,
 		"action": {
 			"type": "view",
