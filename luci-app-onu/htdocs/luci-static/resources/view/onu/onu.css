@@ -103,15 +103,20 @@
 		mask: var(--onu-icon-src, none) center/contain no-repeat;
 	}
 
-	/* Page title (h2) uses the same glyph set, one step larger to match its type. */
+	/* Page title (h2) must track the theme's heading size: the theme owns the
+	 * h2 font-size, so 1em keeps the glyph at the same 77-92% of the CJK ink
+	 * height (measured) no matter how a theme or a zoom level scales the title.
+	 * A fixed px box drifts to a sliver when a theme enlarges h2, and a second
+	 * px size in the narrow-screen query undid the scaling on phones. The gap
+	 * lives on the icon's trailing side only, so the title itself does not shift. */
 	.cbi-map > h2[data-onu-icon]::before {
 		content: '';
 		display: inline-block;
 		flex: none;
-		inline-size: 20px;
-		block-size: 20px;
-		margin-inline-start: .625rem;
-		vertical-align: -0.3em;
+		inline-size: 1em;
+		block-size: 1em;
+		margin-inline: 0 .32em;
+		vertical-align: -.08em;
 		background-color: currentColor;
 		-webkit-mask: var(--onu-icon-src, none) center/contain no-repeat;
 		mask: var(--onu-icon-src, none) center/contain no-repeat;
@@ -151,11 +156,6 @@
 		inline-size: 16px;
 		block-size: 16px;
 		margin-inline-start: .375rem;
-	}
-	.cbi-map > h2[data-onu-icon]::before {
-		inline-size: 18px;
-		block-size: 18px;
-		margin-inline-start: .5rem;
 	}
 }
 
