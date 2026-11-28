@@ -113,10 +113,10 @@
 		content: '';
 		display: inline-block;
 		flex: none;
-		inline-size: 1em;
-		block-size: 1em;
+		inline-size: 1.1em;
+		block-size: 1.1em;
 		margin-inline: 0 .32em;
-		vertical-align: -.08em;
+		vertical-align: -.16em;
 		background-color: currentColor;
 		-webkit-mask: var(--onu-icon-src, none) center/contain no-repeat;
 		mask: var(--onu-icon-src, none) center/contain no-repeat;
