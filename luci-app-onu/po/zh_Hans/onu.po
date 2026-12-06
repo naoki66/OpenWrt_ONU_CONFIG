@@ -244,9 +244,6 @@ msgstr "MAC 接收 PLOAMd"
 msgid "Equipment ID"
 msgstr "设备型号"
 
-msgid "Firmware version"
-msgstr "固件版本"
-
 msgid "Error"
 msgstr "错误"
 
@@ -691,9 +688,6 @@ msgstr "芯片 ID"
 
 msgid "Use 16 hexadecimal digits."
 msgstr "请输入 16 位十六进制。"
-
-msgid "Ethernet port count"
-msgstr "以太网口数量"
 
 msgid "Board MAC address"
 msgstr "板载 MAC 地址"

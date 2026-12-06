@@ -226,7 +226,8 @@ PKG_VERSION:=0.1.0
 # 68: move chipset ID to the EPON identity tab; keep Ethernet count hidden.
 # 69: preserve menu icon CSS during packaging and keep touch LAN choices
 #     beside their control instead of underneath Argon's sidebar.
-PKG_RELEASE:=69
+# 70: validate static voice network values in the backend and reject unknown modes.
+PKG_RELEASE:=70
 
 PKG_LICENSE:=Apache-2.0 GPL-2.0-only
 

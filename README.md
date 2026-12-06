@@ -86,6 +86,11 @@ GPON 与 1G EPON 暂时仅在 `mode.js` 的下拉选项列表中注释；底层�
   8 字节实际注册 SN 应答，保留本地 V2.0 默认值、厂商配置及链路恢复逻辑。
   / Restored upstream active-serial reporting in CTC leaf 0x0001 while retaining local identity defaults and recovery.
 
+## 验证 / Validation
+
+在 Linux 或 WSL 环境运行 `bash test.sh`，执行可用的静态检查、前端与 Python 测试、Shell 回归和 Rust 测试。
+需要 OpenWrt `uci`、Rust `cargo` 或隔离网络命名空间的测试会在对应工具缺失时标记为跳过。
+
 ## 致谢 / Acknowledgments
 
 感谢上游 [pbs05/openwrt-pon-userspace](https://github.com/pbs05/openwrt-pon-userspace) 及全体贡献者：

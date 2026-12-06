@@ -85,6 +85,8 @@ warn() {
 	logger -t voice "$*"
 }
 
+. /usr/libexec/voice-validation.sh
+
 validate_ifname() {
 	local name="$1"
 
@@ -123,10 +125,7 @@ load_voice_network() {
 	config_get VN_GATEWAY network gateway
 	config_get VN_DNS network dns
 
-	case "$VN_MODE" in
-		route|bridge|trunk) ;;
-		*) VN_MODE='route' ;;
-	esac
+	normalize_voice_mode
 }
 
 # An interface name has to stay within 15 characters, which the kernel enforces
@@ -146,8 +145,7 @@ validate_config() {
 				dhcp)
 					;;
 				static)
-					[ -n "$VN_IPADDR" ] || fail "A static voice interface needs an IP address"
-					[ -n "$VN_NETMASK" ] || fail "A static voice interface needs a subnet mask"
+					validate_voice_static_config
 					;;
 				*)
 					fail "Unknown IP assignment protocol $VN_PROTO"
